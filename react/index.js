@@ -394,55 +394,76 @@ function featureWhy(f) {
   return byWords[f.by] || f.by;
 }
 
-// postGated posts to a route behind serve's confirm gate (mankit's feature switches) and reads the answer: a 428 Question ({ question }),
-// a problem's detail ({ problem }, such as refused feature_locked) or the answer that went through ({ data }); confirm is the Question's id, sent with the yes.
-async function postGated(url, confirm) {
+// postGated posts to a route behind serve's confirm gate (mankit's feature switches and license add) and reads the answer: a 428 Question ({ question }),
+// a problem's detail ({ problem }, such as refused feature_locked) or the answer that went through ({ data }); confirm is the Question's id, sent with the yes, and body, when given, goes as JSON.
+async function postGated(url, confirm, body) {
   let res;
+  const headers = { Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
   try {
-    res = await fetch(confirm ? url + "?confirm=" + encodeURIComponent(confirm) : url, { method: "POST", credentials: "same-origin", headers: { Accept: "application/json" } });
+    res = await fetch(confirm ? url + (url.includes("?") ? "&" : "?") + "confirm=" + encodeURIComponent(confirm) : url, { method: "POST", credentials: "same-origin", headers, body });
   } catch (err) {
     return { problem: "The page could not reach the server (" + err.message + ")" };
   }
-  const body = await res.json().catch(() => null);
-  if (res.status === 428 && body && body.kind === "Question" && body.data && body.data.id) return { question: body.data };
+  const answer = await res.json().catch(() => null);
+  if (res.status === 428 && answer && answer.kind === "Question" && answer.data && answer.data.id) return { question: answer.data };
   if (!res.ok) {
-    const p = body && body.errors && body.errors[0];
+    const p = answer && answer.errors && answer.errors[0];
     return { problem: (p && (p.detail || p.message)) || "The server answered " + res.status + (res.statusText ? " " + res.statusText : "") };
   }
-  return { data: body && body.data };
+  return { data: answer && answer.data };
 }
 
+// useGate is a part's posts through serve's gate (postGated), as kit.js's post does: send(req) posts req.url with req.body and ignores presses while a post is out (busy is req.key);
+// a Question asks in the kit's Dialog (req.label on the yes, req.name to type for type_name) and posts again with confirm=<its id>; a problem's detail is kept to show; req.done gets what went through.
+function useGate(id) {
+  const out = useRef(false);
+  const [busy, setBusy] = useState(null);
+  const [asking, setAsking] = useState(null);
+  const [problem, setProblem] = useState("");
+  const [typed, setTyped] = useState("");
+  const send = async (req, confirm) => {
+    if (out.current) return;
+    out.current = true;
+    setBusy(req.key);
+    setProblem("");
+    const got = await postGated(req.url, confirm, req.body);
+    out.current = false;
+    setBusy(null);
+    if (got.question) {
+      setTyped("");
+      return setAsking({ req, q: got.question });
+    }
+    if (got.problem) return setProblem(got.problem);
+    req.done(got.data);
+  };
+  const name = asking && asking.q.style === "type_name" ? asking.req.name : "";
+  const named = !name || typed.trim() === name;
+  const dialog = asking ? h(Dialog, { id, title: asking.q.detail, open: true, confirm: { label: asking.req.label, variant: "primary", disabled: !named },
+    onClose: () => setAsking(null), onConfirm: () => named && send(asking.req, asking.q.id) },
+    name ? h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-name" }, "Type ", h("code", null, name), " to go ahead"),
+      h("div", { className: "ui-input" }, h("input", { id: id + "-name", value: typed, onChange: (e) => setTyped(e.target.value), autoComplete: "off", spellCheck: false, autoCapitalize: "off" }))) : null) : null;
+  return { send, busy, problem, setProblem, dialog };
+}
+
+const said = (problem) => (problem ? h("div", { className: "ui-box", "data-tone": "bad", role: "alert" }, problem) : null);
+
 // FeatureSwitch is a feature row's on/off switch, drawn from license show's row; a row a license locks (by: license, as the State column says) has a locked switch that says why and can still take focus.
-function FeatureSwitch({ feature: f, onPress }) {
+function FeatureSwitch({ feature: f, busy, onPress }) {
   const name = f.title || f.id;
   if (f.by === "license") {
     return h("button", { className: "ui-license-switch", type: "button", role: "switch", "aria-checked": String(f.on), "aria-disabled": "true", title: "Locked: " + featureWhy(f), onClick: () => {} }, h(Icon, { name: "lock" }), h("span", { className: "ui-sr" }, name));
   }
-  return h("button", { className: "ui-license-switch", type: "button", role: "switch", "aria-checked": String(f.on), onClick: onPress }, h("span", { className: "ui-sr" }, name));
+  return h("button", { className: "ui-license-switch", type: "button", role: "switch", "aria-checked": String(f.on), "aria-busy": busy ? "true" : undefined, onClick: onPress }, h("span", { className: "ui-sr" }, name));
 }
 
 // LicenseFeatures is the features table of license show: its features and counts as given, and with switches an on/off switch per row.
 // A switch posts to mankit's POST /api/features/<id>/enable or /disable; serve's Question (428) asks in the kit's Dialog and the post goes again with confirm=<its id>;
-// a problem's detail shows in the table; a switch that went through calls switches.onSwitched with the feature list, else reloads the page.
+// a problem's detail shows in the table; a switch that went through calls switches.onSwitched with the feature list, else reloads the page. While a post is out, its switch is aria-busy and presses are ignored.
 export function LicenseFeatures({ features = [], counts = {}, switches }) {
-  const prefix = useId();
-  const [asking, setAsking] = useState(null);
-  const [problem, setProblem] = useState("");
-  const [typed, setTyped] = useState("");
-  const press = async (f, confirm) => {
-    setProblem("");
-    const got = await postGated("/api/features/" + f.id + "/" + (f.on ? "disable" : "enable"), confirm);
-    if (got.question) {
-      setTyped("");
-      return setAsking({ f, q: got.question });
-    }
-    if (got.problem) return setProblem(got.problem);
-    if (switches && switches.onSwitched) return switches.onSwitched(got.data);
-    window.location.reload();
-  };
-  const name = asking && asking.q.style === "type_name" ? asking.f.id : "";
-  const named = !name || typed.trim() === name;
-  const id = prefix + "switch";
+  const gate = useGate(useId() + "switch");
+  const press = (f) => gate.send({ key: f.id, url: "/api/features/" + f.id + "/" + (f.on ? "disable" : "enable"), label: "Switch " + (f.on ? "off" : "on"), name: f.id,
+    done: (list) => (switches && switches.onSwitched ? switches.onSwitched(list) : window.location.reload()) });
   return h("div", { className: "ui-list ui-license-features", role: "region", "aria-label": "Features", tabIndex: 0 },
     h("div", { className: "ui-license-head" }, h("h3", null, "Features"),
       h("span", null, `${counts.free ?? 0} free`), h("span", null, `${counts.enterprise ?? 0} enterprise`), h("span", null, `${counts.on ?? 0} on`), h("span", null, `${counts.locked ?? 0} locked`)),
@@ -456,18 +477,50 @@ export function LicenseFeatures({ features = [], counts = {}, switches }) {
           h("td", null, f.on ? dot(f.missing && f.missing.length ? "warn" : "good", "On") : f.by === "license" ? dot("warn", "Locked", true) : dot("none", "Off")),
           h("td", null, featureWhy(f)),
           h("td", null, ent ? fromWords[f.from] || "none" : "free, no license needed", ent && f.until ? h(Fragment, null, " · until ", h("code", null, f.until)) : null),
-          switches ? h("td", null, h(FeatureSwitch, { feature: f, onPress: () => press(f) })) : null);
+          switches ? h("td", null, h(FeatureSwitch, { feature: f, busy: gate.busy === f.id, onPress: () => press(f) })) : null);
       }))),
     h("p", { className: "ui-license-note" }, "Locked means the feature is enterprise and no valid license or trial names it. What it already made stays readable. Free features never need a license."),
-    problem ? h("div", { className: "ui-box", "data-tone": "bad", role: "alert" }, problem) : null,
-    asking ? h(Dialog, { id, title: asking.q.detail, open: true, confirm: { label: "Switch " + (asking.f.on ? "off" : "on"), variant: "primary", disabled: !named },
-      onClose: () => setAsking(null), onConfirm: () => named && press(asking.f, asking.q.id) },
-      name ? h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-name" }, "Type ", h("code", null, name), " to go ahead"),
-        h("div", { className: "ui-input" }, h("input", { id: id + "-name", value: typed, onChange: (e) => setTyped(e.target.value), autoComplete: "off", spellCheck: false, autoCapitalize: "off" }))) : null) : null);
+    said(gate.problem),
+    gate.dialog);
 }
 
-// License is the License and features section of a Settings page: the app's license show (show) and license list (list) as given, the build's version, and the app's buttons.
-export function License({ show = {}, list = {}, version, switches, actions = [] }) {
+// LicenseAdd is the add-license part, as "ui/license-add" draws it: a button that opens a form to pick a license file or paste it, kept for this app or for every app it names.
+// It posts the file as the body to mankit's POST /api/licenses (?org=true for every app it names) the way a switch posts: serve's Question asks in the kit's Dialog, a refusal's detail shows in the form,
+// and a license that was taken calls onAdded with license show's answer, else reloads the page.
+export function LicenseAdd({ id = "license-add", label = "Add a license", variant, open, onAdded }) {
+  const gate = useGate(id + "-ask");
+  const file = useRef(null);
+  const pasted = useRef(null);
+  const org = useRef(null);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (gate.busy) return;
+    const picked = file.current.files && file.current.files[0];
+    let text;
+    try {
+      text = picked ? await picked.text() : pasted.current.value;
+    } catch (err) {
+      return gate.setProblem("The file could not be read (" + err.message + ")");
+    }
+    if (!text.trim()) return gate.setProblem("Pick a license file or paste it first.");
+    gate.send({ key: "add", url: "/api/licenses" + (org.current.checked ? "?org=true" : ""), body: text, label: "Add the license", name: "license",
+      done: (show) => (onAdded ? onAdded(show) : window.location.reload()) });
+  };
+  return h("details", { className: "ui-license-add", open },
+    h("summary", { className: "ui-btn", "data-variant": variant || undefined }, label),
+    h("form", { className: "ui-license-add-form", method: "dialog", "aria-label": "Add a license", "aria-busy": gate.busy ? "true" : undefined, onSubmit: submit },
+      h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-file" }, "License file"), h("input", { id: id + "-file", type: "file", accept: ".license,.json,application/json", ref: file })),
+      h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-text" }, "Or paste it"), h("textarea", { className: "ui-license-add-text", id: id + "-text", rows: 4, spellCheck: false, autoComplete: "off", ref: pasted })),
+      h("fieldset", { className: "ui-license-add-place" }, h("legend", null, "Keep it"),
+        h("label", { className: "ui-check" }, h("input", { type: "radio", name: id + "-place", value: "app", defaultChecked: true }), h("span", null, "for this app")),
+        h("label", { className: "ui-check" }, h("input", { type: "radio", name: id + "-place", value: "org", ref: org }), h("span", null, "for every app it names"))),
+      h("div", { className: "ui-license-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary" }, "Add the license")),
+      said(gate.problem)),
+    gate.dialog);
+}
+
+// License is the License and features section of a Settings page: the app's license show (show) and license list (list) as given, the build's version, the add-license part's props (add) and the app's buttons.
+export function License({ show = {}, list = {}, version, switches, add, actions = [] }) {
   const { state, endedOn, sentence, warn, build = {}, license, features = [], counts } = show;
   const { licenses = [], refused = [] } = list;
   const w = licenseWords[state] || { title: state, line: "" };
@@ -495,7 +548,7 @@ export function License({ show = {}, list = {}, version, switches, actions = [] 
           : [fact("For", "—"), fact("Place", "—"), fact("Until", "—"), fact("Signed by key", "—")],
         show.trial ? fact("Trial", show.trial.ended ? h(Fragment, null, "ended on ", h("code", null, show.trial.until)) : h(Fragment, null, `${show.trial.daysLeft} days left · until `, h("code", null, show.trial.until))) : null,
         fact("This build", build.release ? h(Fragment, null, "release", code(version), " (prod)") : h(Fragment, null, "PREVIEW", code(version)))),
-      actions.length ? h("div", { className: "ui-license-acts" },
+      add || actions.length ? h("div", { className: "ui-license-acts" }, add ? h(LicenseAdd, add) : null,
         actions.map((a) => h(Button, { key: a.label, ...a }))) : null),
     features.length ? h(LicenseFeatures, { features, counts, switches }) : null);
 }
@@ -505,24 +558,24 @@ export function LicenseBadge({ state, warn }) {
   return h("span", { className: "ui-pill ui-license-badge", "data-tone": warn ? "warn" : undefined }, badgeWords[state] || state);
 }
 
-// LicensePanel is the License panel of the top bar, from the License section's parts: the badge, license show's sentence as given, the app's buttons and the features.
-export function LicensePanel({ show = {}, actions = [] }) {
+// LicensePanel is the License panel of the top bar, from the License section's parts: the badge, license show's sentence as given, the add-license part, the app's buttons and the features.
+export function LicensePanel({ show = {}, add, actions = [] }) {
   const { state, warn, sentence, features = [], counts } = show;
   return h("div", { className: "ui-license-panel", "data-state": state },
     h("div", { className: "ui-license-top" }, h("b", { className: "ui-pop-title" }, "License"), h(LicenseBadge, { state, warn })),
     sentence ? h("p", { className: "ui-license-sentence" }, sentence) : null,
-    actions.length ? h("div", { className: "ui-license-acts" }, actions.map((a) => h(Button, { key: a.label, ...a }))) : null,
+    add || actions.length ? h("div", { className: "ui-license-acts" }, add ? h(LicenseAdd, add) : null, actions.map((a) => h(Button, { key: a.label, ...a }))) : null,
     features.length ? h(LicenseFeatures, { features, counts }) : null);
 }
 
 // LicenseLight is the license badge of the top bar: license show's word as a link to href (the app's Settings page) that opens the License panel.
-export function LicenseLight({ id = "license", href = "#", show = {}, actions, open: initial = false }) {
+export function LicenseLight({ id = "license", href = "#", show = {}, add, actions, open: initial = false }) {
   const { open, box, btn, onKeyDown, toggle, space } = usePop(initial);
   return h("div", { className: "ui-light ui-license-light", ref: box, onKeyDown },
     h("a", { className: "ui-light-btn", href, ref: btn, role: "button", "aria-controls": id + "-pop", "aria-expanded": String(open), "aria-haspopup": "dialog", title: "License", onClick: toggle, onKeyDown: space },
       h("span", { className: "ui-sr" }, "License: "), h(LicenseBadge, { state: show.state, warn: show.warn }), show.sentence ? h("span", { className: "ui-sr" }, ". " + show.sentence) : null),
     h("div", { className: "ui-pop ui-license-pop", id: id + "-pop", role: "dialog", "aria-label": "License", tabIndex: -1, hidden: !open, ref: (el) => { if (el && open && !el.contains(document.activeElement)) el.focus(); } },
-      h(LicensePanel, { show, actions })));
+      h(LicensePanel, { show, add, actions })));
 }
 
 export function Drawer({ id, title, open, onClose, children }) {

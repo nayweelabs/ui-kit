@@ -12,7 +12,18 @@
 <div><dt>For</dt><dd>Ada Example</dd></div><div><dt>Place</dt><dd>this app</dd></div><div><dt>Lines</dt><dd>Designer 1</dd></div><div><dt>Until</dt><dd>never ends</dd></div><div><dt>Signed by key</dt><dd><code>test-2026</code></dd></div>
 <div><dt>This build</dt><dd>release <code>v9.4.1</code> (prod)</dd></div>
 </dl>
-<div class="ui-license-acts"><a class="ui-btn" href="#add-license">Replace the license</a><a class="ui-btn" href="#license-file">Show the license file</a></div>
+<div class="ui-license-acts"><details class="ui-license-add">
+<summary class="ui-btn">Replace the license</summary>
+<form class="ui-license-add-form" method="dialog" aria-label="Add a license" data-ui-license-add data-ui-post="/api/licenses" data-ui-post-name="license" data-ui-post-label="Add the license">
+<div class="ui-field"><label for="license-add-file">License file</label><input id="license-add-file" type="file" accept=".license,.json,application/json"></div>
+<div class="ui-field"><label for="license-add-text">Or paste it</label><textarea class="ui-license-add-text" id="license-add-text" rows="4" spellcheck="false" autocomplete="off"></textarea></div>
+<fieldset class="ui-license-add-place"><legend>Keep it</legend>
+<label class="ui-check"><input type="radio" name="license-add-place" value="app" checked><span>for this app</span></label>
+<label class="ui-check"><input type="radio" name="license-add-place" value="org"><span>for every app it names</span></label>
+</fieldset>
+<div class="ui-license-acts"><button class="ui-btn" type="submit" data-variant="primary">Add the license</button></div>
+</form>
+</details><a class="ui-btn" href="#license-file">Show the license file</a></div>
 </div>
 <div class="ui-list ui-license-features" role="region" aria-label="Features" tabindex="0">
 <div class="ui-license-head"><h3>Features</h3><span>4 free</span><span>2 enterprise</span><span>4 on</span><span>0 locked</span></div>

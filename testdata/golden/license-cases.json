@@ -32,16 +32,14 @@
   "props": {
    "actions": [
     {
-     "href": "#add-license",
-     "label": "Add a dev license",
-     "variant": ""
-    },
-    {
      "href": "#license-file",
      "label": "Show the license file",
      "variant": ""
     }
    ],
+   "add": {
+    "label": "Add a dev license"
+   },
    "list": {
     "licenses": [
      {
@@ -162,16 +160,15 @@
   "props": {
    "actions": [
     {
-     "href": "#add-license",
-     "label": "Add the renewed license",
-     "variant": "primary"
-    },
-    {
      "href": "#license-file",
      "label": "Show the license file",
      "variant": ""
     }
    ],
+   "add": {
+    "label": "Add the renewed license",
+    "variant": "primary"
+   },
    "list": {
     "licenses": [
      {
@@ -280,16 +277,15 @@
   "props": {
    "actions": [
     {
-     "href": "#add-license",
-     "label": "Add the renewed license",
-     "variant": "primary"
-    },
-    {
      "href": "#license-file",
      "label": "Show the license file",
      "variant": ""
     }
    ],
+   "add": {
+    "label": "Add the renewed license",
+    "variant": "primary"
+   },
    "list": {
     "licenses": [
      {
@@ -402,13 +398,7 @@
  "free": {
   "template": "ui/license",
   "props": {
-   "actions": [
-    {
-     "href": "#add-license",
-     "label": "Add a license",
-     "variant": ""
-    }
-   ],
+   "add": {},
    "list": {
     "licenses": [],
     "refused": []
@@ -491,16 +481,14 @@
   "props": {
    "actions": [
     {
-     "href": "#add-license",
-     "label": "Replace the license",
-     "variant": ""
-    },
-    {
      "href": "#license-file",
      "label": "Show the license file",
      "variant": ""
     }
    ],
+   "add": {
+    "label": "Replace the license"
+   },
    "list": {
     "licenses": [
      {
@@ -650,13 +638,10 @@
  "panel-licensed": {
   "template": "ui/license-light",
   "props": {
-   "actions": [
-    {
-     "href": "#add-license",
-     "label": "Add a license",
-     "variant": ""
-    }
-   ],
+   "add": {
+    "id": "license-panel-licensed-add",
+    "open": true
+   },
    "href": "#license",
    "id": "license-panel-licensed",
    "open": true,
@@ -753,13 +738,9 @@
  "panel-trial-last-days": {
   "template": "ui/license-light",
   "props": {
-   "actions": [
-    {
-     "href": "#add-license",
-     "label": "Add a license",
-     "variant": ""
-    }
-   ],
+   "add": {
+    "id": "license-panel-trial-add"
+   },
    "href": "#license",
    "id": "license-panel-trial",
    "open": true,
@@ -848,13 +829,9 @@
  "trial": {
   "template": "ui/license",
   "props": {
-   "actions": [
-    {
-     "href": "#add-license",
-     "label": "Add a license",
-     "variant": "primary"
-    }
-   ],
+   "add": {
+    "variant": "primary"
+   },
    "list": {
     "licenses": [],
     "refused": []
@@ -945,13 +922,7 @@
  "trial-ended": {
   "template": "ui/license",
   "props": {
-   "actions": [
-    {
-     "href": "#add-license",
-     "label": "Add a license",
-     "variant": ""
-    }
-   ],
+   "add": {},
    "list": {
     "licenses": [],
     "refused": []
@@ -1039,13 +1010,10 @@
  "trial-last-days": {
   "template": "ui/license",
   "props": {
-   "actions": [
-    {
-     "href": "#add-license",
-     "label": "Add a license",
-     "variant": "primary"
-    }
-   ],
+   "add": {
+    "open": true,
+    "variant": "primary"
+   },
    "list": {
     "licenses": [],
     "refused": []

@@ -83,7 +83,7 @@ function page(href, children, fetched = {}) {
   };
   go(href);
   location.reload = () => { location.reloaded = (location.reloaded || 0) + 1; };
-  const fetches = [];
+  const fetches = [], sent = [];
   const document = {
     documentElement: new El("html"), readyState: "complete",
     querySelectorAll: (s) => body.querySelectorAll(s), querySelector: (s) => body.querySelector(s),
@@ -96,8 +96,9 @@ function page(href, children, fetched = {}) {
       fetches.push(url);
       // A POST is answered by fetched.post(url), a status and a JSON body, as serve answers a change.
       if (opts && opts.method === "POST") {
-        const [status, body] = fetched.post(url);
-        return Promise.resolve({ ok: status < 300, status, statusText: "", json: () => (body === undefined ? Promise.reject(new Error("no JSON")) : Promise.resolve(body)) });
+        sent.push({ url, body: opts.body, headers: opts.headers });
+        const [status, body, statusText = ""] = fetched.post(url);
+        return Promise.resolve({ ok: status < 300, status, statusText, json: () => (body === undefined ? Promise.reject(new Error("no JSON")) : Promise.resolve(body)) });
       }
       const text = fetched[url];
       const headers = { get: (k) => (k === "UI-Read-At" ? fetched.readAt || null : null) };
@@ -119,7 +120,7 @@ function page(href, children, fetched = {}) {
     for (const h of order) { if (e.stopped) break; h.fn(e); }
     return e;
   };
-  return { location, fetches, fire };
+  return { location, fetches, sent, fire };
 }
 
 // The control room's bar, product tabs and lazy GitHub light, drawn for /product/kanban?tab=prs.
@@ -509,5 +510,121 @@ test("a switch that went through inside a lazy section reloads only that section
   p.fire("click", btn);
   await tick();
   assert.deepEqual(p.fetches.slice(-2), ["/api/features/tracing/enable", "/part/settings/license"]);
+  assert.equal(p.location.reloaded, undefined);
+});
+
+// serve's gate answers, and what the kit makes of each, shared with react/confirm.test.js.
+const gateAnswers = JSON.parse(readFileSync(new URL("../testdata/gate-answers.json", import.meta.url), "utf8")).cases;
+
+for (const c of gateAnswers) {
+  test(`a switch reads ${c.name} as React does`, async () => {
+    const { btn, table } = switchTable("tracing", true);
+    const p = page("http://localhost/settings", [table], { post: () => [c.status, c.body, c.statusText] });
+    p.fire("click", btn);
+    await tick();
+    const dlg = table.parent.querySelector("dialog.ui-dialog");
+    const alert = table.querySelector("[role=alert]");
+    if (c.want.question) {
+      assert.ok(dlg && dlg.open, "the Question is asked");
+      assert.equal(dlg.querySelector(".ui-dialog-title").textContent, c.want.question.detail);
+      assert.equal(dlg.querySelector("[data-ui-name]").hidden, !c.want.question.typeName);
+      assert.equal(alert, null);
+    } else {
+      assert.ok(!dlg || !dlg.open, "nothing is asked");
+      assert.equal(alert ? alert.textContent : null, c.want.problem || null);
+    }
+    assert.equal(p.location.reloaded, c.want.done ? 1 : undefined);
+    assert.equal(btn.getAttribute("aria-busy"), null, "the switch is free again");
+  });
+}
+
+// The add-license part as ui/license-add draws it: a file input, a textarea and the place radios in a form marked for kit.js.
+function addForm({ pasted = "", file, org = false } = {}) {
+  const input = new El("input", { id: "license-add-file", type: "file" });
+  input.files = file ? [{ text: () => Promise.resolve(file) }] : [];
+  const text = new El("textarea", { id: "license-add-text" });
+  text.value = pasted;
+  const app = new El("input", { type: "radio", name: "license-add-place", value: "app" });
+  const all = new El("input", { type: "radio", name: "license-add-place", value: "org" });
+  app.checked = !org;
+  all.checked = org;
+  const form = new El("form", { class: "ui-license-add-form", method: "dialog", "data-ui-license-add": "", "data-ui-post": "/api/licenses", "data-ui-post-name": "license", "data-ui-post-label": "Add the license" },
+    [input, text, new El("fieldset", {}, [app, all]), new El("button", { class: "ui-btn", type: "submit" })]);
+  form.method = "dialog";
+  return new El("details", { class: "ui-license-add" }, [form]);
+}
+const licenseFile = '{"apiVersion":"elderlygate/mankit/license/v1","kind":"License","data":{"id":"lic-20261201-ada"}}';
+const taken = { kind: "LicenseShow", data: { state: "licensed" }, errors: [] };
+
+test("adding a license posts the pasted file as the body, asks serve's Question, then posts it again with confirm=<its id> and reloads", async () => {
+  const part = addForm({ pasted: licenseFile });
+  const form = part.querySelector("form");
+  const answers = [[428, askedQuestion("q-7")], [200, taken]];
+  const p = page("http://localhost/settings", [part], { post: () => answers.shift() });
+  assert.ok(p.fire("submit", form).prevented, "the form itself sends nothing");
+  assert.equal(form.getAttribute("aria-busy"), "true");
+  p.fire("submit", form);
+  await tick();
+  assert.equal(p.sent.length, 1, "a busy form posts nothing more");
+  assert.deepEqual(JSON.parse(JSON.stringify(p.sent[0])), { url: "/api/licenses", body: licenseFile, headers: { Accept: "application/json", "Content-Type": "application/json" } });
+  const dlg = part.parent.querySelector("dialog.ui-dialog");
+  assert.ok(dlg.open);
+  assert.equal(dlg.querySelector("button[value='confirm']").textContent, "Add the license");
+  dlg.querySelector("button[value='confirm']").click();
+  await tick();
+  assert.deepEqual(p.sent.map((s) => [s.url, s.body]), [["/api/licenses", licenseFile], ["/api/licenses?confirm=q-7", licenseFile]]);
+  assert.equal(p.location.reloaded, 1);
+  assert.equal(form.getAttribute("aria-busy"), null);
+});
+
+test("a picked license file is sent as it is, and for every app it names the post carries ?org=true, then &confirm=", async () => {
+  const part = addForm({ file: licenseFile, pasted: "ignored", org: true });
+  const answers = [[428, askedQuestion("q-8")], [200, taken]];
+  const p = page("http://localhost/settings", [part], { post: () => answers.shift() });
+  p.fire("submit", part.querySelector("form"));
+  await tick();
+  part.parent.querySelector("dialog.ui-dialog button[value='confirm']").click();
+  await tick();
+  assert.deepEqual(p.sent.map((s) => [s.url, s.body]), [["/api/licenses?org=true", licenseFile], ["/api/licenses?org=true&confirm=q-8", licenseFile]]);
+});
+
+test("a refused license file shows its detail in the form, asks nothing and reloads nothing", async () => {
+  const part = addForm({ pasted: licenseFile });
+  const detail = "the license file's signature does not match what it holds";
+  const p = page("http://localhost/settings", [part], { post: () => [400, { kind: "Error", data: null, errors: [{ type: "refused", reason: "signature", detail }] }] });
+  p.fire("submit", part.querySelector("form"));
+  await tick();
+  assert.equal(part.parent.querySelector("dialog.ui-dialog"), null);
+  assert.equal(part.querySelector("form [role=alert]").textContent, detail);
+  assert.equal(p.location.reloaded, undefined);
+});
+
+test("Cancel on the add Question posts nothing more, and an empty form posts nothing at all", async () => {
+  const part = addForm({ pasted: licenseFile });
+  const p = page("http://localhost/settings", [part], { post: () => [428, askedQuestion("q-9")] });
+  p.fire("submit", part.querySelector("form"));
+  await tick();
+  answer(part.parent.querySelector("dialog.ui-dialog"), "cancel");
+  await tick();
+  assert.equal(p.sent.length, 1);
+  assert.equal(p.location.reloaded, undefined);
+
+  const empty = addForm({ pasted: "  " });
+  const q = page("http://localhost/settings", [empty], { post: () => [200, taken] });
+  q.fire("submit", empty.querySelector("form"));
+  await tick();
+  assert.equal(q.sent.length, 0);
+  assert.equal(empty.querySelector("form [role=alert]").textContent, "Pick a license file or paste it first.");
+  assert.equal(empty.querySelector("form").getAttribute("aria-busy"), null);
+});
+
+test("a license taken inside a lazy section reloads only that section", async () => {
+  const part = addForm({ pasted: licenseFile });
+  const box = new El("div", { class: "ui-lazy", "data-ui-src": "/part/settings/license" }, [new El("section", { class: "ui-section" }, [part])]);
+  const p = page("http://localhost/settings", [box], { post: () => [200, taken] });
+  await tick();
+  p.fire("submit", part.querySelector("form"));
+  await tick();
+  assert.deepEqual(p.fetches.slice(-2), ["/api/licenses", "/part/settings/license"]);
   assert.equal(p.location.reloaded, undefined);
 });

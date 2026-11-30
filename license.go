@@ -14,7 +14,19 @@ type License struct {
 	List     LicenseList `json:"list"`               // GET /api/licenses, as `<app> license list` answers
 	Version  string      `json:"version,omitempty"`  // the version of the running build, as the page already has it
 	Switches bool        `json:"switches,omitempty"` // an on/off switch on each feature row; without it the rows have none
-	Actions  []Button    `json:"-"`                  // the app's own buttons, such as Add a license
+	Add      *LicenseAdd `json:"add,omitempty"`      // the add-license part, first of the actions
+	Actions  []Button    `json:"-"`                  // the app's own buttons, such as Show the license file
+}
+
+// LicenseAdd is the add-license part ("ui/license-add") of the License section and the License panel: a button that opens a form where the person picks a license file or pastes it,
+// and keeps it for this app or, with "for every app it names", in the org folder. kit.js posts the file's content as the body (JSON) to mankit's license route, POST /api/licenses, with ?org=true for the org folder,
+// through serve's confirm gate as a feature switch does: it asks the gate's Question (428) in the kit's dialog, then posts again with confirm=<its id>, shows a refusal's detail (such as a bad signature, answered 400 before any question) in the form,
+// and reloads the section once the license is taken. A plain form cannot send a JSON body, so without kit.js (or React) the form sends nothing.
+type LicenseAdd struct {
+	ID      string `json:"id,omitempty"`      // names the form's fields ("license-add" when empty); give each part on one page its own
+	Label   string `json:"label,omitempty"`   // the button's words ("Add a license" when empty)
+	Variant string `json:"variant,omitempty"` // the button's variant, such as primary
+	Open    bool   `json:"open,omitempty"`    // draws the form open
 }
 
 // LicenseFeatures is the features table ("ui/license-features"): license show's features and counts, and with Switches an on/off switch per row.
@@ -38,13 +50,14 @@ func (s LicenseShow) Table() LicenseFeatures {
 }
 
 // LicenseLight is the license badge of the top bar ("ui/license-light"), set on kit.Bar.License: license show's word, Free, Trial or Licensed, in the warn colour when Show.Warn is set (ADR-L3).
-// It is a link to Href, the app's Settings page; kit.js opens the License panel under it instead ("ui/license-panel"), drawn from the License section's parts: the badge, Show.Sentence as given, the app's Actions and the features table.
+// It is a link to Href, the app's Settings page; kit.js opens the License panel under it instead ("ui/license-panel"), drawn from the License section's parts: the badge, Show.Sentence as given, the add-license part (Add), the app's Actions and the features table.
 // Show is GET /api/license as it is. ID names the panel ("license" when empty); Open draws it open.
 type LicenseLight struct {
 	ID      string      `json:"id,omitempty"`
 	Href    string      `json:"href,omitempty"`
 	Show    LicenseShow `json:"show"`
-	Actions []Button    `json:"-"` // the app's own buttons, such as Add a license
+	Add     *LicenseAdd `json:"add,omitempty"` // the add-license part, first of the actions
+	Actions []Button    `json:"-"`             // the app's own buttons
 	Open    bool        `json:"open,omitempty"`
 }
 
