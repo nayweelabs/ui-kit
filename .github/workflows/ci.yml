@@ -46,6 +46,11 @@ jobs:
       - name: test
         if: steps.scope.outputs.code == 'true'
         run: go test -race -count=1 ./...
+      # The license types' guard is a module of its own, so the kit's module never requires contracts (V-12).
+      - name: contract test
+        if: steps.scope.outputs.code == 'true'
+        working-directory: contracttest
+        run: go vet ./... && go test -race -count=1 ./...
       - name: tokens.css is generated from tokens.json
         if: steps.scope.outputs.code == 'true'
         run: |

@@ -70,18 +70,18 @@ export interface ConfirmSettingsProps {
   action?: string; types?: string[]; app?: Record<string, string>; system?: string[]; hidden?: { name: string; value: string }[]; save?: ButtonProps; onSubmit?: (data: FormData) => void;
 }
 export interface Location { label: string; path: string; note?: string }
-// The license answers' types; a Go test holds each one's fields to the contracts schemas (mankit/v3 license-show and license-list).
+// The license answers' types; what each field means is said in the contracts schemas (mankit/v3 license-show and license-list), and contracttest holds each field's name, optional mark and type to them.
 export interface LicenseWindow { of: number }
 export interface LicenseBuild { release: boolean }
 export interface LicenseFile { id: string; place: "org" | "app"; for: string; lines?: Record<string, number[]>; issued: string; until?: string; daysLeft?: number; ended: boolean; keyId: string; window?: LicenseWindow; active: boolean }
 export interface LicenseTrial { until: string; daysLeft: number; ended: boolean; window?: LicenseWindow }
-export interface RefusedFile { id?: string; file: string; type: string; reason: string }
+export interface RefusedFile { id?: string; file: string; type: "refused"; reason: string }
 export interface FeatureValue { name: string; purpose: string }
-export interface LicenseFeature { id: string; title: string; covers: string; needs?: FeatureValue[]; tier: "free" | "enterprise"; on: boolean; by?: string; startsOff?: boolean; missing?: FeatureValue[]; from: "license" | "trial" | "none"; until?: string }
+export interface LicenseFeature { id: string; title: string; covers: string; needs?: FeatureValue[]; tier: "free" | "enterprise"; on: boolean; by?: string; startsOff?: true; missing?: FeatureValue[]; from: "license" | "trial" | "none"; until?: string }
 export interface LicenseCounts { free: number; enterprise: number; on: number; locked: number }
-export interface LicenseShow { state: "free" | "trial" | "licensed" | string; endedOn?: string; sentence?: string; warn?: boolean; build: LicenseBuild; license?: LicenseFile; trial?: LicenseTrial; counts: LicenseCounts; features: LicenseFeature[] }
+export interface LicenseShow { state: "free" | "trial" | "licensed"; endedOn?: string; sentence?: string; warn?: boolean; build: LicenseBuild; license?: LicenseFile; trial?: LicenseTrial; counts: LicenseCounts; features: LicenseFeature[] }
 export interface LicenseList { licenses: LicenseFile[]; refused: RefusedFile[] }
-export interface LicenseProps { show: LicenseShow; list?: LicenseList; version?: string; trial?: string; actions?: ButtonProps[] }
+export interface LicenseProps { show: LicenseShow; list?: LicenseList; version?: string; actions?: ButtonProps[] }
 export interface LocationsProps { home?: string; items?: Location[] }
 export interface DrawerProps { id: string; title: string; open?: boolean; onClose?: () => void; children?: ReactNode }
 export interface LightDetail { label: string; value: string }
