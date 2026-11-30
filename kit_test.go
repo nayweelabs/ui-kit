@@ -467,7 +467,7 @@ func TestActionTypesAreTheSameInGoReactAndMankit(t *testing.T) {
 // A closing word the kit has no words for is drawn as given, since by is an open word in the contracts schema; so is a state it does not know.
 func TestLicenseDrawsAnUnknownWordAsGiven(t *testing.T) {
 	var b bytes.Buffer
-	err := kit.Render(&b, "ui/license", kit.License{State: "public", Build: kit.LicenseBuild{Release: true}, Features: []kit.LicenseFeature{{ID: "share", Tier: "enterprise", By: "public_mode", From: "none"}}})
+	err := kit.Render(&b, "ui/license", kit.License{Show: kit.LicenseShow{State: "public", Build: kit.LicenseBuild{Release: true}, Features: []kit.LicenseFeature{{ID: "share", Tier: "enterprise", By: "public_mode", From: "none"}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -478,14 +478,14 @@ func TestLicenseDrawsAnUnknownWordAsGiven(t *testing.T) {
 	}
 }
 
-// The ended headline's date is license show's endedOn, decoded with the rest of the answer; without one it is the plain headline.
+// The ended headline's date is license show's endedOn, decoded with the rest of the answer; without one it is the state's headline.
 func TestLicenseEndedHeadlineTakesEndedOnFromTheAnswer(t *testing.T) {
 	for answer, want := range map[string]string{
-		`{"state":"ended","endedOn":"2026-11-10","build":{"release":true}}`: `<b class="ui-license-title">License ended on <code>2026-11-10</code></b>`,
-		`{"state":"ended","build":{"release":true}}`:                        `<b class="ui-license-title">License ended</b>`,
+		`{"state":"free","endedOn":"2026-11-10","warn":true,"build":{"release":true}}`: `<b class="ui-license-title">License ended on <code>2026-11-10</code></b>`,
+		`{"state":"free","build":{"release":true}}`:                                    `<b class="ui-license-title">Enterprise features are locked</b>`,
 	} {
 		var l kit.License
-		if err := json.Unmarshal([]byte(answer), &l); err != nil {
+		if err := json.Unmarshal([]byte(answer), &l.Show); err != nil {
 			t.Fatal(err)
 		}
 		var b bytes.Buffer
@@ -509,8 +509,7 @@ func TestGoldenLicenseCasesForReact(t *testing.T) {
 		if c.Part != "license" {
 			continue
 		}
-		l := c.Items[0].Data.(kit.License)
-		b, err := json.Marshal(l)
+		b, err := json.Marshal(c.Items[0].Data)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -518,12 +517,7 @@ func TestGoldenLicenseCasesForReact(t *testing.T) {
 		if err := json.Unmarshal(b, &props); err != nil {
 			t.Fatal(err)
 		}
-		if l.Version != "" {
-			props["version"] = l.Version
-		}
-		if l.Trial != "" {
-			props["trial"] = l.Trial
-		}
+		l, _ := c.Items[0].Data.(kit.License)
 		var actions []map[string]string
 		for _, a := range l.Actions {
 			actions = append(actions, map[string]string{"label": a.Label, "href": a.Href, "variant": a.Variant})
@@ -551,5 +545,20 @@ func TestGoldenLicenseCasesForReact(t *testing.T) {
 	}
 	if !bytes.Equal(got, want) {
 		t.Error("testdata/golden/license-cases.json differs from the license cases; run go test -run Golden -update")
+	}
+}
+
+// A license with lines and an end date (the kit's types allow both) draws its lines apart from "until <date>", in the row and in the facts; react/license.test.js asserts the same markup.
+func TestLicenseDrawsLinesApartFromUntil(t *testing.T) {
+	file := kit.LicenseFile{ID: "lic-1", Place: "app", For: "Ada Example", Lines: map[string][]int{"": {7}, "designer": {1}}, Until: "2027-10-31", DaysLeft: new(335), KeyID: "k", Active: true}
+	var b bytes.Buffer
+	err := kit.Render(&b, "ui/license", kit.License{Show: kit.LicenseShow{State: "licensed", Build: kit.LicenseBuild{Release: true}, License: &file}, List: kit.LicenseList{Licenses: []kit.LicenseFile{file}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`<span>Designer 1</span><span class="ui-item-sub">until <code>2027-10-31</code></span>`, `<div><dt>Lines</dt><dd>Designer 1</dd></div><div><dt>Until</dt><dd><code>2027-10-31</code></dd></div>`} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("license lacks %q:\n%s", want, b.String())
+		}
 	}
 }

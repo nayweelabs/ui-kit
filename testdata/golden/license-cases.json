@@ -14,7 +14,7 @@
    "features": [
     {
      "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
-     "from": "org",
+     "from": "license",
      "id": "telemetry",
      "missing": [
       {
@@ -25,12 +25,9 @@
      "on": true,
      "startsOff": true,
      "tier": "enterprise",
-     "title": "Telemetry",
-     "until": "2027-11-19"
+     "title": "Telemetry"
     }
    ],
-   "licenses": null,
-   "refused": null,
    "state": ""
   }
  },
@@ -49,96 +46,117 @@
      "variant": ""
     }
    ],
-   "build": {
-    "release": false
+   "list": {
+    "licenses": [
+     {
+      "active": true,
+      "daysLeft": 43,
+      "ended": false,
+      "for": "Ada Example",
+      "id": "lic-20261120-dev",
+      "issued": "2026-11-20",
+      "keyId": "dev-1",
+      "place": "app",
+      "until": "2027-01-01"
+     }
+    ],
+    "refused": [
+     {
+      "file": "/home/ada/.config/elderlygate/licenses/lic-20261101-org.license",
+      "id": "lic-20261101-org",
+      "reason": "other_build",
+      "type": "refused"
+     },
+     {
+      "file": "/home/ada/.config/elderlygate/designer-dev/license",
+      "id": "old-app",
+      "reason": "retired_kind",
+      "type": "refused"
+     }
+    ]
    },
-   "counts": {
-    "enterprise": 2,
-    "free": 4,
-    "locked": 0,
-    "on": 3
-   },
-   "features": [
-    {
-     "covers": "GET /api/events, the live stream of what changed",
-     "from": "product",
-     "id": "events",
-     "on": true,
-     "startsOff": true,
-     "tier": "enterprise",
-     "title": "Live events",
-     "until": "2027-01-01"
+   "show": {
+    "build": {
+     "release": false
     },
-    {
-     "by": "default",
-     "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
-     "from": "product",
-     "id": "telemetry",
-     "on": false,
-     "startsOff": true,
-     "tier": "enterprise",
-     "title": "Telemetry",
-     "until": "2027-01-01"
+    "counts": {
+     "enterprise": 2,
+     "free": 4,
+     "locked": 0,
+     "on": 3
     },
-    {
-     "covers": "apply, edit, connect, delete, focus, the design files and word lists",
-     "from": "none",
-     "id": "edit",
-     "on": true,
-     "tier": "free",
-     "title": "Edit"
-    },
-    {
-     "covers": "moving, tidying and arranging boxes and lines",
-     "from": "none",
-     "id": "layout",
-     "on": true,
-     "tier": "free",
-     "title": "Layout"
-    },
-    {
-     "by": "default",
-     "covers": "saved requests, runs and suites",
-     "from": "none",
-     "id": "tracing",
-     "on": false,
-     "startsOff": true,
-     "tier": "free",
-     "title": "Tracing"
-    },
-    {
-     "by": "switch",
-     "covers": "reading a project’s code into documents",
-     "from": "none",
-     "id": "workshop",
-     "on": false,
-     "tier": "free",
-     "title": "Workshop"
-    }
-   ],
-   "licenses": [
-    {
+    "features": [
+     {
+      "covers": "GET /api/events, the live stream of what changed",
+      "from": "license",
+      "id": "events",
+      "on": true,
+      "startsOff": true,
+      "tier": "enterprise",
+      "title": "Live events",
+      "until": "2027-01-01"
+     },
+     {
+      "by": "default",
+      "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
+      "from": "license",
+      "id": "telemetry",
+      "on": false,
+      "startsOff": true,
+      "tier": "enterprise",
+      "title": "Telemetry",
+      "until": "2027-01-01"
+     },
+     {
+      "covers": "apply, edit, connect, delete, focus, the design files and word lists",
+      "from": "none",
+      "id": "edit",
+      "on": true,
+      "tier": "free",
+      "title": "Edit"
+     },
+     {
+      "covers": "moving, tidying and arranging boxes and lines",
+      "from": "none",
+      "id": "layout",
+      "on": true,
+      "tier": "free",
+      "title": "Layout"
+     },
+     {
+      "by": "default",
+      "covers": "saved requests, runs and suites",
+      "from": "none",
+      "id": "tracing",
+      "on": false,
+      "startsOff": true,
+      "tier": "free",
+      "title": "Tracing"
+     },
+     {
+      "by": "switch",
+      "covers": "reading a project’s code into documents",
+      "from": "none",
+      "id": "workshop",
+      "on": false,
+      "tier": "free",
+      "title": "Workshop"
+     }
+    ],
+    "license": {
+     "active": true,
      "daysLeft": 43,
      "ended": false,
      "for": "Ada Example",
+     "id": "lic-20261120-dev",
+     "issued": "2026-11-20",
      "keyId": "dev-1",
-     "kind": "product",
+     "place": "app",
      "until": "2027-01-01"
-    }
-   ],
-   "refused": [
-    {
-     "file": "/home/ada/.config/elderlygate/license",
-     "reason": "other_build",
-     "type": "refused"
     },
-    {
-     "file": "/home/ada/.config/elderlygate/designer-dev/license",
-     "reason": "wrong_place",
-     "type": "refused"
-    }
-   ],
-   "state": "licensed",
+    "sentence": "Licensed to Ada Example until 2027-01-01.",
+    "state": "licensed"
+   },
    "version": "main@3d91aef"
   }
  },
@@ -157,85 +175,105 @@
      "variant": ""
     }
    ],
-   "build": {
-    "release": true
+   "list": {
+    "licenses": [
+     {
+      "active": true,
+      "daysLeft": 0,
+      "ended": true,
+      "for": "Example Ltd",
+      "id": "lic-20261101-org",
+      "issued": "2026-11-01",
+      "keyId": "test-2026",
+      "place": "org",
+      "until": "2026-11-10"
+     }
+    ],
+    "refused": []
    },
-   "counts": {
-    "enterprise": 2,
-    "free": 4,
-    "locked": 2,
-    "on": 2
-   },
-   "endedOn": "2026-11-10",
-   "features": [
-    {
-     "by": "license",
-     "covers": "GET /api/events, the live stream of what changed",
-     "from": "none",
-     "id": "events",
-     "on": false,
-     "startsOff": true,
-     "tier": "enterprise",
-     "title": "Live events"
+   "show": {
+    "build": {
+     "release": true
     },
-    {
-     "by": "license",
-     "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
-     "from": "none",
-     "id": "telemetry",
-     "on": false,
-     "startsOff": true,
-     "tier": "enterprise",
-     "title": "Telemetry"
+    "counts": {
+     "enterprise": 2,
+     "free": 4,
+     "locked": 2,
+     "on": 2
     },
-    {
-     "covers": "apply, edit, connect, delete, focus, the design files and word lists",
-     "from": "none",
-     "id": "edit",
-     "on": true,
-     "tier": "free",
-     "title": "Edit"
-    },
-    {
-     "covers": "moving, tidying and arranging boxes and lines",
-     "from": "none",
-     "id": "layout",
-     "on": true,
-     "tier": "free",
-     "title": "Layout"
-    },
-    {
-     "by": "default",
-     "covers": "saved requests, runs and suites",
-     "from": "none",
-     "id": "tracing",
-     "on": false,
-     "startsOff": true,
-     "tier": "free",
-     "title": "Tracing"
-    },
-    {
-     "by": "switch",
-     "covers": "reading a project’s code into documents",
-     "from": "none",
-     "id": "workshop",
-     "on": false,
-     "tier": "free",
-     "title": "Workshop"
-    }
-   ],
-   "licenses": [
-    {
+    "endedOn": "2026-11-10",
+    "features": [
+     {
+      "by": "license",
+      "covers": "GET /api/events, the live stream of what changed",
+      "from": "none",
+      "id": "events",
+      "on": false,
+      "startsOff": true,
+      "tier": "enterprise",
+      "title": "Live events"
+     },
+     {
+      "by": "license",
+      "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
+      "from": "none",
+      "id": "telemetry",
+      "on": false,
+      "startsOff": true,
+      "tier": "enterprise",
+      "title": "Telemetry"
+     },
+     {
+      "covers": "apply, edit, connect, delete, focus, the design files and word lists",
+      "from": "none",
+      "id": "edit",
+      "on": true,
+      "tier": "free",
+      "title": "Edit"
+     },
+     {
+      "covers": "moving, tidying and arranging boxes and lines",
+      "from": "none",
+      "id": "layout",
+      "on": true,
+      "tier": "free",
+      "title": "Layout"
+     },
+     {
+      "by": "default",
+      "covers": "saved requests, runs and suites",
+      "from": "none",
+      "id": "tracing",
+      "on": false,
+      "startsOff": true,
+      "tier": "free",
+      "title": "Tracing"
+     },
+     {
+      "by": "switch",
+      "covers": "reading a project’s code into documents",
+      "from": "none",
+      "id": "workshop",
+      "on": false,
+      "tier": "free",
+      "title": "Workshop"
+     }
+    ],
+    "license": {
+     "active": true,
      "daysLeft": 0,
      "ended": true,
      "for": "Example Ltd",
-     "keyId": "test-2026-a",
-     "kind": "org",
+     "id": "lic-20261101-org",
+     "issued": "2026-11-01",
+     "keyId": "test-2026",
+     "place": "org",
      "until": "2026-11-10"
-    }
-   ],
-   "refused": [],
-   "state": "ended",
+    },
+    "sentence": "The license for Example Ltd ended on 2026-11-10.",
+    "state": "free",
+    "warn": true
+   },
    "version": "v9.4.1"
   }
  },
@@ -254,88 +292,197 @@
      "variant": ""
     }
    ],
-   "build": {
-    "release": true
+   "list": {
+    "licenses": [
+     {
+      "active": true,
+      "daysLeft": 12,
+      "ended": false,
+      "for": "Example Ltd",
+      "id": "lic-20261101-org",
+      "issued": "2026-11-01",
+      "keyId": "test-2026",
+      "place": "org",
+      "until": "2026-12-01",
+      "window": {
+       "of": 14
+      }
+     }
+    ],
+    "refused": []
    },
-   "counts": {
-    "enterprise": 2,
-    "free": 4,
-    "locked": 0,
-    "on": 3
-   },
-   "features": [
-    {
-     "covers": "GET /api/events, the live stream of what changed",
-     "from": "org",
-     "id": "events",
-     "on": true,
-     "startsOff": true,
-     "tier": "enterprise",
-     "title": "Live events",
-     "until": "2026-12-01"
+   "show": {
+    "build": {
+     "release": true
     },
-    {
-     "by": "default",
-     "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
-     "from": "org",
-     "id": "telemetry",
-     "on": false,
-     "startsOff": true,
-     "tier": "enterprise",
-     "title": "Telemetry",
-     "until": "2026-12-01"
+    "counts": {
+     "enterprise": 2,
+     "free": 4,
+     "locked": 0,
+     "on": 3
     },
-    {
-     "covers": "apply, edit, connect, delete, focus, the design files and word lists",
-     "from": "none",
-     "id": "edit",
-     "on": true,
-     "tier": "free",
-     "title": "Edit"
-    },
-    {
-     "covers": "moving, tidying and arranging boxes and lines",
-     "from": "none",
-     "id": "layout",
-     "on": true,
-     "tier": "free",
-     "title": "Layout"
-    },
-    {
-     "by": "default",
-     "covers": "saved requests, runs and suites",
-     "from": "none",
-     "id": "tracing",
-     "on": false,
-     "startsOff": true,
-     "tier": "free",
-     "title": "Tracing"
-    },
-    {
-     "by": "switch",
-     "covers": "reading a project’s code into documents",
-     "from": "none",
-     "id": "workshop",
-     "on": false,
-     "tier": "free",
-     "title": "Workshop"
-    }
-   ],
-   "licenses": [
-    {
+    "features": [
+     {
+      "covers": "GET /api/events, the live stream of what changed",
+      "from": "license",
+      "id": "events",
+      "on": true,
+      "startsOff": true,
+      "tier": "enterprise",
+      "title": "Live events",
+      "until": "2026-12-01"
+     },
+     {
+      "by": "default",
+      "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
+      "from": "license",
+      "id": "telemetry",
+      "on": false,
+      "startsOff": true,
+      "tier": "enterprise",
+      "title": "Telemetry",
+      "until": "2026-12-01"
+     },
+     {
+      "covers": "apply, edit, connect, delete, focus, the design files and word lists",
+      "from": "none",
+      "id": "edit",
+      "on": true,
+      "tier": "free",
+      "title": "Edit"
+     },
+     {
+      "covers": "moving, tidying and arranging boxes and lines",
+      "from": "none",
+      "id": "layout",
+      "on": true,
+      "tier": "free",
+      "title": "Layout"
+     },
+     {
+      "by": "default",
+      "covers": "saved requests, runs and suites",
+      "from": "none",
+      "id": "tracing",
+      "on": false,
+      "startsOff": true,
+      "tier": "free",
+      "title": "Tracing"
+     },
+     {
+      "by": "switch",
+      "covers": "reading a project’s code into documents",
+      "from": "none",
+      "id": "workshop",
+      "on": false,
+      "tier": "free",
+      "title": "Workshop"
+     }
+    ],
+    "license": {
+     "active": true,
      "daysLeft": 12,
      "ended": false,
      "for": "Example Ltd",
-     "keyId": "test-2026-a",
-     "kind": "org",
+     "id": "lic-20261101-org",
+     "issued": "2026-11-01",
+     "keyId": "test-2026",
+     "place": "org",
      "until": "2026-12-01",
      "window": {
       "of": 14
      }
+    },
+    "sentence": "Licensed to Example Ltd until 2026-12-01.",
+    "state": "licensed",
+    "warn": true
+   },
+   "version": "v9.4.1"
+  }
+ },
+ "free": {
+  "template": "ui/license",
+  "props": {
+   "actions": [
+    {
+     "href": "#add-license",
+     "label": "Add a license",
+     "variant": ""
     }
    ],
-   "refused": [],
-   "state": "ending",
+   "list": {
+    "licenses": [],
+    "refused": []
+   },
+   "show": {
+    "build": {
+     "release": true
+    },
+    "counts": {
+     "enterprise": 2,
+     "free": 4,
+     "locked": 2,
+     "on": 2
+    },
+    "features": [
+     {
+      "by": "license",
+      "covers": "GET /api/events, the live stream of what changed",
+      "from": "none",
+      "id": "events",
+      "on": false,
+      "startsOff": true,
+      "tier": "enterprise",
+      "title": "Live events"
+     },
+     {
+      "by": "license",
+      "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
+      "from": "none",
+      "id": "telemetry",
+      "on": false,
+      "startsOff": true,
+      "tier": "enterprise",
+      "title": "Telemetry"
+     },
+     {
+      "covers": "apply, edit, connect, delete, focus, the design files and word lists",
+      "from": "none",
+      "id": "edit",
+      "on": true,
+      "tier": "free",
+      "title": "Edit"
+     },
+     {
+      "covers": "moving, tidying and arranging boxes and lines",
+      "from": "none",
+      "id": "layout",
+      "on": true,
+      "tier": "free",
+      "title": "Layout"
+     },
+     {
+      "by": "default",
+      "covers": "saved requests, runs and suites",
+      "from": "none",
+      "id": "tracing",
+      "on": false,
+      "startsOff": true,
+      "tier": "free",
+      "title": "Tracing"
+     },
+     {
+      "by": "switch",
+      "covers": "reading a project’s code into documents",
+      "from": "none",
+      "id": "workshop",
+      "on": false,
+      "tier": "free",
+      "title": "Workshop"
+     }
+    ],
+    "state": "free"
+   },
    "version": "v9.4.1"
   }
  },
@@ -354,98 +501,124 @@
      "variant": ""
     }
    ],
-   "build": {
-    "release": true
+   "list": {
+    "licenses": [
+     {
+      "active": true,
+      "ended": false,
+      "for": "Ada Example",
+      "id": "lic-20261201-ada",
+      "issued": "2026-12-01",
+      "keyId": "test-2026",
+      "lines": {
+       "designer": [
+        1
+       ]
+      },
+      "place": "app"
+     },
+     {
+      "active": false,
+      "daysLeft": 338,
+      "ended": false,
+      "for": "Example Ltd",
+      "id": "lic-20261101-org",
+      "issued": "2026-11-01",
+      "keyId": "test-2026",
+      "place": "org",
+      "until": "2027-10-31"
+     }
+    ],
+    "refused": []
    },
-   "counts": {
-    "enterprise": 2,
-    "free": 4,
-    "locked": 0,
-    "on": 4
+   "show": {
+    "build": {
+     "release": true
+    },
+    "counts": {
+     "enterprise": 2,
+     "free": 4,
+     "locked": 0,
+     "on": 4
+    },
+    "features": [
+     {
+      "covers": "GET /api/events, the live stream of what changed",
+      "from": "license",
+      "id": "events",
+      "on": true,
+      "startsOff": true,
+      "tier": "enterprise",
+      "title": "Live events"
+     },
+     {
+      "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
+      "from": "license",
+      "id": "telemetry",
+      "missing": [
+       {
+        "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
+        "purpose": "where telemetry is sent"
+       }
+      ],
+      "on": true,
+      "startsOff": true,
+      "tier": "enterprise",
+      "title": "Telemetry"
+     },
+     {
+      "covers": "apply, edit, connect, delete, focus, the design files and word lists",
+      "from": "none",
+      "id": "edit",
+      "on": true,
+      "tier": "free",
+      "title": "Edit"
+     },
+     {
+      "covers": "moving, tidying and arranging boxes and lines",
+      "from": "none",
+      "id": "layout",
+      "on": true,
+      "tier": "free",
+      "title": "Layout"
+     },
+     {
+      "by": "default",
+      "covers": "saved requests, runs and suites",
+      "from": "none",
+      "id": "tracing",
+      "on": false,
+      "startsOff": true,
+      "tier": "free",
+      "title": "Tracing"
+     },
+     {
+      "by": "switch",
+      "covers": "reading a project’s code into documents",
+      "from": "none",
+      "id": "workshop",
+      "on": false,
+      "tier": "free",
+      "title": "Workshop"
+     }
+    ],
+    "license": {
+     "active": true,
+     "ended": false,
+     "for": "Ada Example",
+     "id": "lic-20261201-ada",
+     "issued": "2026-12-01",
+     "keyId": "test-2026",
+     "lines": {
+      "designer": [
+       1
+      ]
+     },
+     "place": "app"
+    },
+    "sentence": "Licensed to Ada Example · Designer 1",
+    "state": "licensed"
    },
-   "features": [
-    {
-     "covers": "GET /api/events, the live stream of what changed",
-     "from": "both",
-     "id": "events",
-     "on": true,
-     "startsOff": true,
-     "tier": "enterprise",
-     "title": "Live events",
-     "until": "2027-11-19"
-    },
-    {
-     "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
-     "from": "org",
-     "id": "telemetry",
-     "missing": [
-      {
-       "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
-       "purpose": "where telemetry is sent"
-      }
-     ],
-     "on": true,
-     "startsOff": true,
-     "tier": "enterprise",
-     "title": "Telemetry",
-     "until": "2027-11-19"
-    },
-    {
-     "covers": "apply, edit, connect, delete, focus, the design files and word lists",
-     "from": "none",
-     "id": "edit",
-     "on": true,
-     "tier": "free",
-     "title": "Edit"
-    },
-    {
-     "covers": "moving, tidying and arranging boxes and lines",
-     "from": "none",
-     "id": "layout",
-     "on": true,
-     "tier": "free",
-     "title": "Layout"
-    },
-    {
-     "by": "default",
-     "covers": "saved requests, runs and suites",
-     "from": "none",
-     "id": "tracing",
-     "on": false,
-     "startsOff": true,
-     "tier": "free",
-     "title": "Tracing"
-    },
-    {
-     "by": "switch",
-     "covers": "reading a project’s code into documents",
-     "from": "none",
-     "id": "workshop",
-     "on": false,
-     "tier": "free",
-     "title": "Workshop"
-    }
-   ],
-   "licenses": [
-    {
-     "daysLeft": 365,
-     "ended": false,
-     "for": "Example Ltd",
-     "keyId": "test-2026-a",
-     "kind": "org",
-     "until": "2027-11-19"
-    },
-    {
-     "daysLeft": 102,
-     "ended": false,
-     "for": "Example Ltd",
-     "keyId": "test-2026-a",
-     "kind": "product",
-     "until": "2027-03-01"
-    }
-   ],
-   "refused": [],
-   "state": "licensed",
    "version": "v9.4.1"
   }
  },
@@ -473,92 +646,7 @@
      "title": "Live events"
     }
    ],
-   "licenses": null,
-   "refused": null,
    "state": ""
-  }
- },
- "none": {
-  "template": "ui/license",
-  "props": {
-   "actions": [
-    {
-     "href": "#add-license",
-     "label": "Add a license",
-     "variant": ""
-    }
-   ],
-   "build": {
-    "release": true
-   },
-   "counts": {
-    "enterprise": 2,
-    "free": 4,
-    "locked": 2,
-    "on": 2
-   },
-   "features": [
-    {
-     "by": "license",
-     "covers": "GET /api/events, the live stream of what changed",
-     "from": "none",
-     "id": "events",
-     "on": false,
-     "startsOff": true,
-     "tier": "enterprise",
-     "title": "Live events"
-    },
-    {
-     "by": "license",
-     "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
-     "from": "none",
-     "id": "telemetry",
-     "on": false,
-     "startsOff": true,
-     "tier": "enterprise",
-     "title": "Telemetry"
-    },
-    {
-     "covers": "apply, edit, connect, delete, focus, the design files and word lists",
-     "from": "none",
-     "id": "edit",
-     "on": true,
-     "tier": "free",
-     "title": "Edit"
-    },
-    {
-     "covers": "moving, tidying and arranging boxes and lines",
-     "from": "none",
-     "id": "layout",
-     "on": true,
-     "tier": "free",
-     "title": "Layout"
-    },
-    {
-     "by": "default",
-     "covers": "saved requests, runs and suites",
-     "from": "none",
-     "id": "tracing",
-     "on": false,
-     "startsOff": true,
-     "tier": "free",
-     "title": "Tracing"
-    },
-    {
-     "by": "switch",
-     "covers": "reading a project’s code into documents",
-     "from": "none",
-     "id": "workshop",
-     "on": false,
-     "tier": "free",
-     "title": "Workshop"
-    }
-   ],
-   "licenses": [],
-   "refused": [],
-   "state": "none",
-   "trial": "https://example.com/trial-key",
-   "version": "v9.4.1"
   }
  },
  "trial": {
@@ -569,95 +657,91 @@
      "href": "#add-license",
      "label": "Add a license",
      "variant": "primary"
-    },
-    {
-     "href": "#license-file",
-     "label": "Show the license file",
-     "variant": ""
     }
    ],
-   "build": {
-    "release": true
+   "list": {
+    "licenses": [],
+    "refused": []
    },
-   "counts": {
-    "enterprise": 2,
-    "free": 4,
-    "locked": 0,
-    "on": 3
-   },
-   "features": [
-    {
-     "covers": "GET /api/events, the live stream of what changed",
-     "from": "trial",
-     "id": "events",
-     "on": true,
-     "startsOff": true,
-     "tier": "enterprise",
-     "title": "Live events",
-     "until": "2026-12-03"
+   "show": {
+    "build": {
+     "release": true
     },
-    {
-     "by": "default",
-     "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
-     "from": "trial",
-     "id": "telemetry",
-     "on": false,
-     "startsOff": true,
-     "tier": "enterprise",
-     "title": "Telemetry",
-     "until": "2026-12-03"
+    "counts": {
+     "enterprise": 2,
+     "free": 4,
+     "locked": 0,
+     "on": 3
     },
-    {
-     "covers": "apply, edit, connect, delete, focus, the design files and word lists",
-     "from": "none",
-     "id": "edit",
-     "on": true,
-     "tier": "free",
-     "title": "Edit"
-    },
-    {
-     "covers": "moving, tidying and arranging boxes and lines",
-     "from": "none",
-     "id": "layout",
-     "on": true,
-     "tier": "free",
-     "title": "Layout"
-    },
-    {
-     "by": "default",
-     "covers": "saved requests, runs and suites",
-     "from": "none",
-     "id": "tracing",
-     "on": false,
-     "startsOff": true,
-     "tier": "free",
-     "title": "Tracing"
-    },
-    {
-     "by": "switch",
-     "covers": "reading a project’s code into documents",
-     "from": "none",
-     "id": "workshop",
-     "on": false,
-     "tier": "free",
-     "title": "Workshop"
-    }
-   ],
-   "licenses": [
-    {
+    "features": [
+     {
+      "covers": "GET /api/events, the live stream of what changed",
+      "from": "trial",
+      "id": "events",
+      "on": true,
+      "startsOff": true,
+      "tier": "enterprise",
+      "title": "Live events",
+      "until": "2026-12-03"
+     },
+     {
+      "by": "default",
+      "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
+      "from": "trial",
+      "id": "telemetry",
+      "on": false,
+      "startsOff": true,
+      "tier": "enterprise",
+      "title": "Telemetry",
+      "until": "2026-12-03"
+     },
+     {
+      "covers": "apply, edit, connect, delete, focus, the design files and word lists",
+      "from": "none",
+      "id": "edit",
+      "on": true,
+      "tier": "free",
+      "title": "Edit"
+     },
+     {
+      "covers": "moving, tidying and arranging boxes and lines",
+      "from": "none",
+      "id": "layout",
+      "on": true,
+      "tier": "free",
+      "title": "Layout"
+     },
+     {
+      "by": "default",
+      "covers": "saved requests, runs and suites",
+      "from": "none",
+      "id": "tracing",
+      "on": false,
+      "startsOff": true,
+      "tier": "free",
+      "title": "Tracing"
+     },
+     {
+      "by": "switch",
+      "covers": "reading a project’s code into documents",
+      "from": "none",
+      "id": "workshop",
+      "on": false,
+      "tier": "free",
+      "title": "Workshop"
+     }
+    ],
+    "sentence": "Trial: 10 days left, until 2026-12-03.",
+    "state": "trial",
+    "trial": {
      "daysLeft": 10,
      "ended": false,
-     "for": "Ada Example",
-     "keyId": "test-2026-a",
-     "kind": "trial",
      "until": "2026-12-03",
      "window": {
       "of": 14
      }
     }
-   ],
-   "refused": [],
-   "state": "trial",
+   },
    "version": "v9.4.1"
   }
  },
@@ -669,92 +753,185 @@
      "href": "#add-license",
      "label": "Add a license",
      "variant": ""
-    },
-    {
-     "href": "#license-file",
-     "label": "Show the license file",
-     "variant": ""
     }
    ],
-   "build": {
-    "release": true
+   "list": {
+    "licenses": [],
+    "refused": []
    },
-   "counts": {
-    "enterprise": 2,
-    "free": 4,
-    "locked": 2,
-    "on": 2
-   },
-   "features": [
-    {
-     "by": "license",
-     "covers": "GET /api/events, the live stream of what changed",
-     "from": "none",
-     "id": "events",
-     "on": false,
-     "startsOff": true,
-     "tier": "enterprise",
-     "title": "Live events"
+   "show": {
+    "build": {
+     "release": true
     },
-    {
-     "by": "license",
-     "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
-     "from": "none",
-     "id": "telemetry",
-     "on": false,
-     "startsOff": true,
-     "tier": "enterprise",
-     "title": "Telemetry"
+    "counts": {
+     "enterprise": 2,
+     "free": 4,
+     "locked": 2,
+     "on": 2
     },
-    {
-     "covers": "apply, edit, connect, delete, focus, the design files and word lists",
-     "from": "none",
-     "id": "edit",
-     "on": true,
-     "tier": "free",
-     "title": "Edit"
-    },
-    {
-     "covers": "moving, tidying and arranging boxes and lines",
-     "from": "none",
-     "id": "layout",
-     "on": true,
-     "tier": "free",
-     "title": "Layout"
-    },
-    {
-     "by": "default",
-     "covers": "saved requests, runs and suites",
-     "from": "none",
-     "id": "tracing",
-     "on": false,
-     "startsOff": true,
-     "tier": "free",
-     "title": "Tracing"
-    },
-    {
-     "by": "switch",
-     "covers": "reading a project’s code into documents",
-     "from": "none",
-     "id": "workshop",
-     "on": false,
-     "tier": "free",
-     "title": "Workshop"
-    }
-   ],
-   "licenses": [
-    {
+    "features": [
+     {
+      "by": "license",
+      "covers": "GET /api/events, the live stream of what changed",
+      "from": "none",
+      "id": "events",
+      "on": false,
+      "startsOff": true,
+      "tier": "enterprise",
+      "title": "Live events"
+     },
+     {
+      "by": "license",
+      "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
+      "from": "none",
+      "id": "telemetry",
+      "on": false,
+      "startsOff": true,
+      "tier": "enterprise",
+      "title": "Telemetry"
+     },
+     {
+      "covers": "apply, edit, connect, delete, focus, the design files and word lists",
+      "from": "none",
+      "id": "edit",
+      "on": true,
+      "tier": "free",
+      "title": "Edit"
+     },
+     {
+      "covers": "moving, tidying and arranging boxes and lines",
+      "from": "none",
+      "id": "layout",
+      "on": true,
+      "tier": "free",
+      "title": "Layout"
+     },
+     {
+      "by": "default",
+      "covers": "saved requests, runs and suites",
+      "from": "none",
+      "id": "tracing",
+      "on": false,
+      "startsOff": true,
+      "tier": "free",
+      "title": "Tracing"
+     },
+     {
+      "by": "switch",
+      "covers": "reading a project’s code into documents",
+      "from": "none",
+      "id": "workshop",
+      "on": false,
+      "tier": "free",
+      "title": "Workshop"
+     }
+    ],
+    "sentence": "The trial ended on 2026-11-01.",
+    "state": "free",
+    "trial": {
      "daysLeft": 0,
      "ended": true,
-     "for": "Ada Example",
-     "keyId": "test-2026-a",
-     "kind": "trial",
-     "until": "2026-12-03"
+     "until": "2026-11-01"
+    },
+    "warn": true
+   },
+   "version": "v9.4.1"
+  }
+ },
+ "trial-last-days": {
+  "template": "ui/license",
+  "props": {
+   "actions": [
+    {
+     "href": "#add-license",
+     "label": "Add a license",
+     "variant": "primary"
     }
    ],
-   "refused": [],
-   "state": "trial-ended",
-   "trial": "https://example.com/trial-key",
+   "list": {
+    "licenses": [],
+    "refused": []
+   },
+   "show": {
+    "build": {
+     "release": true
+    },
+    "counts": {
+     "enterprise": 2,
+     "free": 4,
+     "locked": 0,
+     "on": 3
+    },
+    "features": [
+     {
+      "covers": "GET /api/events, the live stream of what changed",
+      "from": "trial",
+      "id": "events",
+      "on": true,
+      "startsOff": true,
+      "tier": "enterprise",
+      "title": "Live events",
+      "until": "2026-11-27"
+     },
+     {
+      "by": "default",
+      "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
+      "from": "trial",
+      "id": "telemetry",
+      "on": false,
+      "startsOff": true,
+      "tier": "enterprise",
+      "title": "Telemetry",
+      "until": "2026-11-27"
+     },
+     {
+      "covers": "apply, edit, connect, delete, focus, the design files and word lists",
+      "from": "none",
+      "id": "edit",
+      "on": true,
+      "tier": "free",
+      "title": "Edit"
+     },
+     {
+      "covers": "moving, tidying and arranging boxes and lines",
+      "from": "none",
+      "id": "layout",
+      "on": true,
+      "tier": "free",
+      "title": "Layout"
+     },
+     {
+      "by": "default",
+      "covers": "saved requests, runs and suites",
+      "from": "none",
+      "id": "tracing",
+      "on": false,
+      "startsOff": true,
+      "tier": "free",
+      "title": "Tracing"
+     },
+     {
+      "by": "switch",
+      "covers": "reading a project’s code into documents",
+      "from": "none",
+      "id": "workshop",
+      "on": false,
+      "tier": "free",
+      "title": "Workshop"
+     }
+    ],
+    "sentence": "Trial: 2 days left, until 2026-11-27.",
+    "state": "trial",
+    "trial": {
+     "daysLeft": 2,
+     "ended": false,
+     "until": "2026-11-27",
+     "window": {
+      "of": 14
+     }
+    },
+    "warn": true
+   },
    "version": "v9.4.1"
   }
  }

@@ -1,0 +1,435 @@
+// Package contracttest holds the kit's license types, in Go and in React, to the contracts schemas.
+// It is a module of its own so that the kit's module never requires contracts and an app's module graph stays as it is (V-12).
+package contracttest
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	kit "github.com/ElderlyGate/ui-kit"
+	"github.com/ElderlyGate/ui-kit/preview"
+	"go.naywee.com/contracts/v2"
+)
+
+// The contracts schemas the license types are held to, one per answer.
+const (
+	showSchema    = "mankit/v3/license-show.schema.json"
+	listSchema    = "mankit/v3/license-list.schema.json"
+	licenseSchema = "mankit/v3/license.schema.json"
+)
+
+// licenseTypes are the kit's license types, their React twins in react/index.d.ts, and the schema object each is held to.
+var licenseTypes = []struct {
+	goType  any
+	ts      string
+	schema  string
+	pointer string
+}{
+	{kit.LicenseShow{}, "LicenseShow", showSchema, "/$defs/data"},
+	{kit.LicenseTrial{}, "LicenseTrial", showSchema, "/$defs/trial"},
+	{kit.LicenseFeature{}, "LicenseFeature", showSchema, "/$defs/feature"},
+	{kit.LicenseBuild{}, "LicenseBuild", showSchema, "/$defs/data/properties/build"},
+	{kit.LicenseCounts{}, "LicenseCounts", showSchema, "/$defs/data/properties/counts"},
+	{kit.FeatureValue{}, "FeatureValue", showSchema, "/$defs/feature/properties/needs"},
+	{kit.LicenseList{}, "LicenseList", listSchema, "/$defs/data"},
+	{kit.LicenseFile{}, "LicenseFile", listSchema, "/$defs/license"},
+	{kit.RefusedFile{}, "RefusedFile", listSchema, "/$defs/refused"},
+	{kit.Window{}, "LicenseWindow", listSchema, "/$defs/window"},
+}
+
+// loc is where a schema node sits: its file in contracts.FS and its JSON pointer.
+type loc struct{ file, pointer string }
+
+// Each license type, in Go and in React, has exactly the fields of its schema object, and a field the schema requires is never left out.
+// Each React field's type is the schema's: its type, or the exact union of its enum, or its const.
+func TestLicenseTypesMeetTheSchemas(t *testing.T) {
+	dts, err := os.ReadFile("../react/index.d.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[loc]string{}
+	for _, lt := range licenseTypes {
+		names[canonical(t, loc{lt.schema, lt.pointer})] = lt.ts
+	}
+	for _, lt := range licenseTypes {
+		props, required := schemaObject(t, loc{lt.schema, lt.pointer})
+		want := sortedKeys(props)
+
+		typ := reflect.TypeOf(lt.goType)
+		var goFields []string
+		for i := range typ.NumField() {
+			name, opts, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+			if name == "-" || name == "" {
+				continue
+			}
+			goFields = append(goFields, name)
+			if required[name] && strings.Contains(opts, "omitempty") {
+				t.Errorf("Go %s.%s leaves out %s, which %s requires", typ.Name(), typ.Field(i).Name, name, lt.schema)
+			}
+		}
+		if !slices.Equal(sorted(goFields), want) {
+			t.Errorf("Go %s has %v, %s%s has %v", typ.Name(), sorted(goFields), lt.schema, lt.pointer, want)
+		}
+
+		members, err := tsInterface(string(dts), lt.ts)
+		if err != nil {
+			t.Errorf("react/index.d.ts: %v", err)
+			continue
+		}
+		var tsFields []string
+		for _, m := range members {
+			tsFields = append(tsFields, m.name)
+			if m.optional == required[m.name] {
+				t.Errorf("React %s.%s is optional=%v, but %s requires it=%v", lt.ts, m.name, m.optional, lt.schema, required[m.name])
+			}
+			p, ok := props[m.name]
+			if !ok {
+				continue
+			}
+			if got, want := union(m.typ), union(tsType(t, p, names)); got != want {
+				t.Errorf("React %s.%s is %s, %s%s says %s", lt.ts, m.name, m.typ, p.file, p.pointer, want)
+			}
+		}
+		if !slices.Equal(sorted(tsFields), want) {
+			t.Errorf("React %s has %v, %s%s has %v", lt.ts, sorted(tsFields), lt.schema, lt.pointer, want)
+		}
+	}
+}
+
+// Every contracts sample of the three answers decodes into the kit's types with no field left over, and writes back an answer the schema takes, with nothing lost.
+func TestLicenseTypesReadTheContractsSamples(t *testing.T) {
+	cmd := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "go.naywee.com/contracts/v2")
+	cmd.Env = append(os.Environ(), "GOWORK=off")
+	dir, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go list contracts: %v", err)
+	}
+	for _, a := range []struct {
+		name, schema string
+		into         func() any
+	}{
+		{"license-show", showSchema, func() any { return new(kit.LicenseShow) }},
+		{"license-list", listSchema, func() any { return new(kit.LicenseList) }},
+		{"license", licenseSchema, func() any { return new(kit.LicenseFile) }},
+	} {
+		sample, err := contracts.FS.ReadFile("mankit/v3/samples/" + a.name + ".json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		docs := map[string][]byte{"samples/" + a.name + ".json": sample}
+		good, err := filepath.Glob(filepath.Join(strings.TrimSpace(string(dir)), "testdata", "good", "mankit", "v3", a.name, "*.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range good {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			docs[filepath.Base(f)] = b
+		}
+		for name, doc := range docs {
+			t.Run(a.name+"/"+name, func(t *testing.T) {
+				var env map[string]json.RawMessage
+				if err := json.Unmarshal(doc, &env); err != nil {
+					t.Fatal(err)
+				}
+				read := a.into()
+				dec := json.NewDecoder(bytes.NewReader(env["data"]))
+				dec.DisallowUnknownFields()
+				if err := dec.Decode(read); err != nil {
+					t.Fatalf("the kit's type cannot read it: %v", err)
+				}
+				written, err := json.Marshal(read)
+				if err != nil {
+					t.Fatal(err)
+				}
+				env["data"] = written
+				back, err := json.Marshal(env)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := contracts.Validate(a.schema, back); err != nil {
+					t.Fatalf("what the kit writes back breaks %s: %v", a.schema, err)
+				}
+				again := a.into()
+				if err := json.Unmarshal(written, again); err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(read, again) {
+					t.Errorf("writing it back lost something:\n%+v\n%+v", read, again)
+				}
+			})
+		}
+	}
+}
+
+// Every license case of the gallery draws answers the contracts schemas take, and its license show's active license is its license list's active row.
+// A features-only case's rows are features the schema takes.
+func TestLicenseCasesAreAnswersTheSchemasTake(t *testing.T) {
+	for _, c := range preview.Cases() {
+		if c.Part != "license" {
+			continue
+		}
+		switch d := c.Items[0].Data.(type) {
+		case kit.License:
+			validate(t, c.State, showSchema, d.Show, nil)
+			validate(t, c.State, listSchema, d.List, nil)
+			var active []kit.LicenseFile
+			for _, l := range d.List.Licenses {
+				if l.Active {
+					active = append(active, l)
+				}
+			}
+			switch {
+			case len(active) > 1:
+				t.Errorf("license case %s: list has %d active licenses", c.State, len(active))
+			case d.Show.License == nil && len(active) == 1:
+				t.Errorf("license case %s: list's active license %s is not show's license", c.State, active[0].ID)
+			case d.Show.License != nil && len(active) == 0:
+				t.Errorf("license case %s: show's license %s is not list's active row", c.State, d.Show.License.ID)
+			case d.Show.License != nil && !reflect.DeepEqual(*d.Show.License, active[0]):
+				t.Errorf("license case %s: show's license differs from list's active row:\n%+v\n%+v", c.State, *d.Show.License, active[0])
+			}
+		case kit.LicenseShow:
+			// The rows go into the sample's license show, so the schema's feature def judges them.
+			validate(t, c.State, showSchema, nil, map[string]any{"features": d.Features, "counts": d.Counts})
+		default:
+			t.Errorf("license case %s draws %T, which this test does not know", c.State, d)
+		}
+	}
+}
+
+// validate checks the sample answer of schema with its data replaced by data, or with the fields in set replaced.
+func validate(t *testing.T, state, schema string, data any, set map[string]any) {
+	t.Helper()
+	name := strings.TrimSuffix(path.Base(schema), ".schema.json")
+	sample, err := contracts.FS.ReadFile("mankit/v3/samples/" + name + ".json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var env map[string]any
+	if err := json.Unmarshal(sample, &env); err != nil {
+		t.Fatal(err)
+	}
+	if data != nil {
+		env["data"] = data
+	}
+	for k, v := range set {
+		env["data"].(map[string]any)[k] = v
+	}
+	doc, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := contracts.Validate(schema, doc); err != nil {
+		t.Errorf("license case %s: %s: %v", state, name, err)
+	}
+}
+
+// member is one field of a TypeScript interface.
+type member struct {
+	name, typ string
+	optional  bool
+}
+
+var memberRE = regexp.MustCompile(`^(\w+)(\?)?\s*:\s*([^:{}]+)$`)
+
+// tsInterface is the fields of the interface name in dts. An inline object type, or a field it cannot read, is an error, so no field escapes the check.
+func tsInterface(dts, name string) ([]member, error) {
+	start := regexp.MustCompile(`export interface ` + name + `\s*\{`).FindStringIndex(dts)
+	if start == nil {
+		return nil, fmt.Errorf("no interface %s", name)
+	}
+	body, _, ok := strings.Cut(dts[start[1]:], "}")
+	if !ok {
+		return nil, fmt.Errorf("interface %s has no end", name)
+	}
+	if strings.Contains(body, "{") {
+		return nil, fmt.Errorf("interface %s holds an inline object type; name it as an interface of its own", name)
+	}
+	var members []member
+	seen := map[string]bool{}
+	for _, part := range strings.Split(body, ";") {
+		part = strings.Join(strings.Fields(part), " ")
+		if part == "" {
+			continue
+		}
+		m := memberRE.FindStringSubmatch(part)
+		if m == nil {
+			return nil, fmt.Errorf("interface %s: cannot read %q", name, part)
+		}
+		if seen[m[1]] {
+			return nil, fmt.Errorf("interface %s has %s twice", name, m[1])
+		}
+		seen[m[1]] = true
+		members = append(members, member{name: m[1], optional: m[2] == "?", typ: strings.TrimSpace(m[3])})
+	}
+	return members, nil
+}
+
+// union is a TypeScript type with the members of its union sorted, so the order of an enum does not count.
+func union(typ string) string {
+	parts := strings.Split(typ, "|")
+	for i := range parts {
+		parts[i] = strings.Join(strings.Fields(parts[i]), "")
+	}
+	slices.Sort(parts)
+	return strings.Join(parts, " | ")
+}
+
+// tsType is the TypeScript type the schema node at l says, with an object the license types hold named by its interface.
+func tsType(t *testing.T, l loc, names map[loc]string) string {
+	t.Helper()
+	node := schemaNode(t, l)
+	if c, ok := node["const"]; ok {
+		return literal(t, c)
+	}
+	if e, ok := node["enum"]; ok {
+		var parts []string
+		for _, v := range anySlice(e) {
+			parts = append(parts, literal(t, v))
+		}
+		return strings.Join(parts, " | ")
+	}
+	if name, ok := names[l]; ok {
+		return name
+	}
+	if ref, ok := node["$ref"].(string); ok {
+		return tsType(t, follow(l, ref), names)
+	}
+	if all := anySlice(node["allOf"]); len(all) > 0 && node["type"] == nil {
+		return tsType(t, loc{l.file, l.pointer + "/allOf/0"}, names)
+	}
+	switch node["type"] {
+	case "string":
+		return "string"
+	case "integer", "number":
+		return "number"
+	case "boolean":
+		return "boolean"
+	case "array":
+		return tsType(t, loc{l.file, l.pointer + "/items"}, names) + "[]"
+	case "object":
+		if _, ok := node["additionalProperties"].(map[string]any); ok {
+			return "Record<string, " + tsType(t, loc{l.file, l.pointer + "/additionalProperties"}, names) + ">"
+		}
+	}
+	t.Errorf("%s%s: no TypeScript type for it; name its object in licenseTypes", l.file, l.pointer)
+	return "?"
+}
+
+func literal(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// follow is where ref, written in the file of l, points.
+func follow(l loc, ref string) loc {
+	f, p, _ := strings.Cut(ref, "#")
+	if f == "" {
+		return loc{l.file, p}
+	}
+	return loc{path.Join(path.Dir(l.file), f), p}
+}
+
+// canonical is where the object at l is written: past every $ref, a leading allOf and an array's items.
+func canonical(t *testing.T, l loc) loc {
+	t.Helper()
+	node := schemaNode(t, l)
+	switch {
+	case node["$ref"] != nil:
+		return canonical(t, follow(l, node["$ref"].(string)))
+	case node["properties"] == nil && len(anySlice(node["allOf"])) > 0:
+		return canonical(t, loc{l.file, l.pointer + "/allOf/0"})
+	case node["type"] == "array":
+		return canonical(t, loc{l.file, l.pointer + "/items"})
+	}
+	return l
+}
+
+// schemaObject is where each property of the schema object at l sits, and which are required, following $ref, allOf and an array's items; the first place a property is named wins.
+func schemaObject(t *testing.T, l loc) (map[string]loc, map[string]bool) {
+	t.Helper()
+	props, required := map[string]loc{}, map[string]bool{}
+	var walk func(l loc)
+	walk = func(l loc) {
+		node := schemaNode(t, l)
+		if ref, ok := node["$ref"].(string); ok {
+			walk(follow(l, ref))
+		}
+		for name := range anyMap(node["properties"]) {
+			if _, ok := props[name]; !ok {
+				props[name] = loc{l.file, l.pointer + "/properties/" + name}
+			}
+		}
+		for _, r := range anySlice(node["required"]) {
+			required[r.(string)] = true
+		}
+		for i := range anySlice(node["allOf"]) {
+			walk(loc{l.file, l.pointer + "/allOf/" + strconv.Itoa(i)})
+		}
+		if node["type"] == "array" {
+			walk(loc{l.file, l.pointer + "/items"})
+		}
+	}
+	walk(l)
+	return props, required
+}
+
+// schemaNode is the node at l.
+func schemaNode(t *testing.T, l loc) map[string]any {
+	t.Helper()
+	b, err := contracts.FS.ReadFile(l.file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var node any
+	if err := json.Unmarshal(b, &node); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range strings.Split(strings.TrimPrefix(l.pointer, "/"), "/") {
+		if step == "" {
+			continue
+		}
+		if i, err := strconv.Atoi(step); err == nil {
+			if s, ok := node.([]any); ok && i < len(s) {
+				node = s[i]
+				continue
+			}
+		}
+		node = anyMap(node)[step]
+	}
+	if node == nil {
+		t.Fatalf("%s has no %s", l.file, l.pointer)
+	}
+	return anyMap(node)
+}
+
+func anyMap(v any) map[string]any { m, _ := v.(map[string]any); return m }
+func anySlice(v any) []any        { s, _ := v.([]any); return s }
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	return sorted(keys)
+}
+
+func sorted(s []string) []string { s = slices.Clone(s); slices.Sort(s); return s }

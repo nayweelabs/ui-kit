@@ -1,14 +1,17 @@
 <section class="ui-license" aria-label="License and features" data-state="licensed">
 <div class="ui-license-card">
 <div class="ui-license-main">
-<div class="ui-license-top"><span class="ui-license-tier" data-tier="enterprise">Enterprise</span><span class="ui-pill" data-tone="warn">Dev build</span><b class="ui-license-title">Licensed</b></div>
-<p class="ui-license-line">A license names the enterprise features it unlocks, until a date.</p>
+<div class="ui-license-top"><span class="ui-license-tier" data-tier="enterprise">Enterprise</span><span class="ui-pill" data-tone="warn">Dev build</span><b class="ui-license-title">Licensed to Ada Example until 2027-01-01.</b></div>
+<p class="ui-license-line">The active license names the enterprise features it opens. When it ends, they lock again; what they made stays readable.</p>
 <p class="ui-license-line">This build is not a release, so it accepts only dev-key licenses and keeps its files in its -dev folders.</p>
-<p class="ui-license-refused"><span class="ui-dot" data-tone="warn"></span><span>Not taken: <code>/home/ada/.config/elderlygate/license</code>: it is signed with the key of the other build</span></p>
-<p class="ui-license-refused"><span class="ui-dot" data-tone="warn"></span><span>Not taken: <code>/home/ada/.config/elderlygate/designer-dev/license</code>: it is kept in the place of another kind of license</span></p>
+<ul class="ui-license-files" aria-label="Licenses">
+<li><code>lic-20261120-dev</code><span>Ada Example</span><span class="ui-pill">this app</span><span class="ui-pill" data-tone="good">Active</span><span class="ui-item-sub">until <code>2027-01-01</code></span></li>
+</ul>
+<p class="ui-license-refused"><span class="ui-dot" data-tone="warn"></span><span>Not taken: <code>lic-20261101-org</code> in <code>/home/ada/.config/elderlygate/licenses/lic-20261101-org.license</code>: it is signed with the key of the other build</span></p>
+<p class="ui-license-refused"><span class="ui-dot" data-tone="warn"></span><span>Not taken: <code>old-app</code> in <code>/home/ada/.config/elderlygate/designer-dev/license</code>: it is of a kind of license this app no longer reads</span></p>
 </div>
 <dl class="ui-license-facts">
-<div><dt>For</dt><dd>Ada Example</dd></div><div><dt>Kind</dt><dd>product license</dd></div><div><dt>Until</dt><dd><code>2027-01-01</code></dd></div><div><dt>Signed by key</dt><dd><code>dev-1</code></dd></div>
+<div><dt>For</dt><dd>Ada Example</dd></div><div><dt>Place</dt><dd>this app</dd></div><div><dt>Until</dt><dd><code>2027-01-01</code></dd></div><div><dt>Signed by key</dt><dd><code>dev-1</code></dd></div>
 <div><dt>This build</dt><dd>PREVIEW <code>main@3d91aef</code></dd></div>
 </dl>
 <div class="ui-license-acts"><a class="ui-btn" href="#add-license">Add a dev license</a><a class="ui-btn" href="#license-file">Show the license file</a></div>
@@ -18,8 +21,8 @@
 <table>
 <thead><tr><th scope="col">Feature</th><th scope="col">Tier</th><th scope="col">State</th><th scope="col">Why</th><th scope="col">Unlocked by</th></tr></thead>
 <tbody>
-<tr><td><code class="ui-license-id" title="Live events">events</code><span class="ui-item-sub">GET /api/events, the live stream of what changed</span></td><td><span class="ui-license-tier" data-tier="enterprise">Enterprise</span></td><td><span class="ui-status"><span class="ui-dot" data-tone="good"></span>On</span></td><td>switched on in config</td><td>product · until <code>2027-01-01</code></td></tr>
-<tr><td><code class="ui-license-id" title="Telemetry">telemetry</code><span class="ui-item-sub">traces, metrics and logs sent to another system over OpenTelemetry</span></td><td><span class="ui-license-tier" data-tier="enterprise">Enterprise</span></td><td><span class="ui-status"><span class="ui-dot" data-tone="none"></span>Off</span></td><td>starts off</td><td>product · until <code>2027-01-01</code></td></tr>
+<tr><td><code class="ui-license-id" title="Live events">events</code><span class="ui-item-sub">GET /api/events, the live stream of what changed</span></td><td><span class="ui-license-tier" data-tier="enterprise">Enterprise</span></td><td><span class="ui-status"><span class="ui-dot" data-tone="good"></span>On</span></td><td>switched on in config</td><td>license · until <code>2027-01-01</code></td></tr>
+<tr><td><code class="ui-license-id" title="Telemetry">telemetry</code><span class="ui-item-sub">traces, metrics and logs sent to another system over OpenTelemetry</span></td><td><span class="ui-license-tier" data-tier="enterprise">Enterprise</span></td><td><span class="ui-status"><span class="ui-dot" data-tone="none"></span>Off</span></td><td>starts off</td><td>license · until <code>2027-01-01</code></td></tr>
 <tr><td><code class="ui-license-id" title="Edit">edit</code><span class="ui-item-sub">apply, edit, connect, delete, focus, the design files and word lists</span></td><td><span class="ui-license-tier">Free</span></td><td><span class="ui-status"><span class="ui-dot" data-tone="good"></span>On</span></td><td>on by default</td><td>free, no license needed</td></tr>
 <tr><td><code class="ui-license-id" title="Layout">layout</code><span class="ui-item-sub">moving, tidying and arranging boxes and lines</span></td><td><span class="ui-license-tier">Free</span></td><td><span class="ui-status"><span class="ui-dot" data-tone="good"></span>On</span></td><td>on by default</td><td>free, no license needed</td></tr>
 <tr><td><code class="ui-license-id" title="Tracing">tracing</code><span class="ui-item-sub">saved requests, runs and suites</span></td><td><span class="ui-license-tier">Free</span></td><td><span class="ui-status"><span class="ui-dot" data-tone="none"></span>Off</span></td><td>starts off</td><td>free, no license needed</td></tr>

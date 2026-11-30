@@ -1,17 +1,38 @@
 package kit
 
-// License is the License and features section of a Settings page ("ui/license"): the data of `<app> license show` as it is, each field's meaning in the contracts schema (mankit/v1 license-show), drawn as given.
+import (
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// License is the License and features section of a Settings page ("ui/license"): the app's two license answers as they are, drawn as given.
+// Each field's meaning is said once, in the contracts schemas (mankit/v3 license-show and license-list); the tests in contracttest/ hold these types to them.
 type License struct {
-	State    string           `json:"state"`             // state: none, trial, trial-ended, licensed, ending or ended
-	EndedOn  string           `json:"endedOn,omitempty"` // endedOn, the date of the ended headline
-	Build    LicenseBuild     `json:"build"`             // build; a build that is not a release also draws the dev look
-	Licenses []LicenseFile    `json:"licenses"`          // licenses
-	Refused  []RefusedFile    `json:"refused"`           // refused
-	Features []LicenseFeature `json:"features"`          // features
-	Counts   LicenseCounts    `json:"counts"`            // counts
-	Version  string           `json:"-"`                 // the version of the running build, as the page already has it
-	Trial    string           `json:"-"`                 // where to ask for a trial key, drawn as a button; the app sets it only for none and trial-ended
-	Actions  []Button         `json:"-"`                 // the app's own buttons, such as Add a license
+	Show    LicenseShow `json:"show"`              // GET /api/license, as `<app> license show` answers
+	List    LicenseList `json:"list"`              // GET /api/licenses, as `<app> license list` answers
+	Version string      `json:"version,omitempty"` // the version of the running build, as the page already has it
+	Actions []Button    `json:"-"`                 // the app's own buttons, such as Add a license
+}
+
+// LicenseShow is the data of license show (mankit/v3 license-show).
+type LicenseShow struct {
+	State    string           `json:"state"`
+	EndedOn  string           `json:"endedOn,omitempty"`
+	Sentence string           `json:"sentence,omitempty"`
+	Warn     bool             `json:"warn,omitempty"`
+	Build    LicenseBuild     `json:"build"`
+	License  *LicenseFile     `json:"license,omitempty"`
+	Trial    *LicenseTrial    `json:"trial,omitempty"`
+	Counts   LicenseCounts    `json:"counts"`
+	Features []LicenseFeature `json:"features"`
+}
+
+// LicenseList is the data of license list (mankit/v3 license-list).
+type LicenseList struct {
+	Licenses []LicenseFile `json:"licenses"`
+	Refused  []RefusedFile `json:"refused"`
 }
 
 // LicenseBuild is license show build.
@@ -19,19 +40,32 @@ type LicenseBuild struct {
 	Release bool `json:"release"`
 }
 
-// LicenseFile is one of license show licenses.
+// LicenseFile is one license the app took: a row of license list, and license show's active license.
 type LicenseFile struct {
-	Kind     string  `json:"kind"`
-	For      string  `json:"for"`
+	ID       string           `json:"id"`
+	Place    string           `json:"place"`
+	For      string           `json:"for"`
+	Lines    map[string][]int `json:"lines,omitempty"`
+	Issued   string           `json:"issued"`
+	Until    string           `json:"until,omitempty"`
+	DaysLeft *int             `json:"daysLeft,omitempty"`
+	Ended    bool             `json:"ended"`
+	KeyID    string           `json:"keyId"`
+	Window   *Window          `json:"window,omitempty"`
+	Active   bool             `json:"active"`
+}
+
+// LicenseTrial is license show trial: the app's trial, which is not a license.
+type LicenseTrial struct {
 	Until    string  `json:"until"`
 	DaysLeft int     `json:"daysLeft"`
 	Ended    bool    `json:"ended"`
-	KeyID    string  `json:"keyId"`
-	Window   *Window `json:"window,omitempty"` // with it, a countdown bar of DaysLeft
+	Window   *Window `json:"window,omitempty"`
 }
 
-// RefusedFile is one of license show refused: a file the app read but did not take.
+// RefusedFile is one of license list refused: a file the app read but did not take.
 type RefusedFile struct {
+	ID     string `json:"id,omitempty"`
 	File   string `json:"file"`
 	Type   string `json:"type"`
 	Reason string `json:"reason"`
@@ -45,7 +79,7 @@ type LicenseCounts struct {
 	Locked     int `json:"locked"`
 }
 
-// Window is license show licenses[].window: the countdown's length, which the bar draws DaysLeft against.
+// Window is license list window: the countdown a bar draws DaysLeft against.
 type Window struct {
 	Of int `json:"of"`
 }
@@ -71,10 +105,16 @@ type FeatureValue struct {
 	Purpose string `json:"purpose"`
 }
 
-// TrialButton is the button that says how to get a trial key, or nil without Trial.
-func (l License) TrialButton() *Button {
-	if l.Trial == "" {
-		return nil
+// LineNames is the product lines the license opens as a reader names them, such as "Designer 1", in product order.
+func (f LicenseFile) LineNames() []string {
+	var names []string
+	for _, product := range slices.Sorted(maps.Keys(f.Lines)) {
+		if product == "" {
+			continue
+		}
+		for _, line := range f.Lines[product] {
+			names = append(names, strings.ToUpper(product[:1])+product[1:]+" "+strconv.Itoa(line))
+		}
 	}
-	return &Button{Label: "How to get a trial key", Variant: "primary", Href: l.Trial}
+	return names
 }

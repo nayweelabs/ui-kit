@@ -18,12 +18,19 @@ for (const [name, { template, props }] of Object.entries(JSON.parse(read("licens
 }
 
 test("license draws a state and a closing word it has no words for as given", () => {
-  const html = render(h(License, { state: "public", build: { release: true }, features: [{ id: "share", tier: "enterprise", on: false, by: "public_mode", from: "none" }] }));
+  const html = render(h(License, { show: { state: "public", build: { release: true }, features: [{ id: "share", tier: "enterprise", on: false, by: "public_mode", from: "none" }] } }));
   assert.match(html, /<span class="ui-pill">public<\/span><b class="ui-license-title">public<\/b>/);
   assert.match(html, /<td>public_mode<\/td>/);
   assert.match(html, /<span class="ui-dot" data-tone="none"><\/span>Off/);
 });
 
 test("a button that goes to another site opens in a new tab, as the Go partial does", () => {
-  assert.match(render(h(License, { state: "none", build: { release: true }, trial: "https://example.com/trial-key" })), /href="https:\/\/example.com\/trial-key" target="_blank" rel="noopener noreferrer"/);
+  assert.match(render(h(License, { show: { state: "free", build: { release: true } }, actions: [{ label: "Buy a license", href: "https://example.com/buy" }] })), /href="https:\/\/example.com\/buy" target="_blank" rel="noopener noreferrer"/);
+});
+
+test("license draws its lines apart from until, in the row and in the facts, as the Go partial does", () => {
+  const file = { id: "lic-1", place: "app", for: "Ada Example", lines: { "": [7], designer: [1] }, until: "2027-10-31", daysLeft: 335, keyId: "k", active: true };
+  const html = render(h(License, { show: { state: "licensed", build: { release: true }, license: file }, list: { licenses: [file] } }));
+  assert.match(html, /<span>Designer 1<\/span><span class="ui-item-sub">until <code>2027-10-31<\/code><\/span>/);
+  assert.match(html, /<div><dt>Lines<\/dt><dd>Designer 1<\/dd><\/div><div><dt>Until<\/dt><dd><code>2027-10-31<\/code><\/dd><\/div>/);
 });

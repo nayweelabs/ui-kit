@@ -375,17 +375,13 @@ export function Locations({ home, items = [] }) {
 
 // The words of each license state, as the "ui/license" partial draws them.
 const licenseWords = {
-  none: { badge: ["pill", "", "Free"], title: "No license", line: "Every free feature works. Enterprise features are locked until a license or a trial key names them." },
+  free: { badge: ["pill", "", "Free"], title: "Enterprise features are locked", line: "Every free feature works. Enterprise features are locked until a license opens them; what they made stays readable." },
   trial: { badge: ["pill", "info", "Trial"], title: "Trial: every enterprise feature is open", line: "Until the trial ends you can use everything, and each enterprise feature is marked as enterprise. After that, free features keep working and enterprise ones lock again." },
-  "trial-ended": { badge: ["pill", "", "Free"], title: "The trial has ended", line: "Free features keep working. Enterprise features are locked again; what they made stays readable." },
-  licensed: { badge: ["tier"], title: "Licensed", line: "A license names the enterprise features it unlocks, until a date." },
-  ending: { badge: ["tier"], title: "A license ends soon", line: "When it ends, the enterprise features it names lock again. What they made stays readable, and free features keep working." },
-  ended: { badge: ["pill", "warn", "Ended"], title: "License ended", line: "Enterprise features are locked again until the license is replaced. What they made stays readable, and free features keep working." },
+  licensed: { badge: ["tier"], title: "Licensed", line: "The active license names the enterprise features it opens. When it ends, they lock again; what they made stays readable." },
 };
-const licenseTone = { trial: "info", ending: "warn", ended: "warn" };
-const kindWords = { org: "org license", product: "product license", trial: "trial key" };
-const refusedWords = { signature: "its signature does not match what it holds", untrusted_key: "it is signed by a key this build does not trust", other_build: "it is signed with the key of the other build", unreadable: "it cannot be read or is not a license", wrong_place: "it is kept in the place of another kind of license", id_mismatch: "its id differs from the id it was signed with" };
-const fromWords = { org: "org", product: "product", both: "org and product", trial: "trial key" };
+const placeWords = { org: "org", app: "this app" };
+const refusedWords = { signature: "its signature does not match what it holds", untrusted_key: "it is signed by a key this build does not trust", other_build: "it is signed with the key of the other build", unreadable: "it cannot be read or is not a license", wrong_place: "it is kept in the place of another kind of license", id_mismatch: "its id differs from the id it was signed with", retired_kind: "it is of a kind of license this app no longer reads" };
+const fromWords = { license: "license", trial: "trial" };
 const byWords = { license: "needs a license or trial", switch: "switched off in config", default: "starts off" };
 const Tier = ({ enterprise }) => (enterprise ? h("span", { className: "ui-license-tier", "data-tier": "enterprise" }, "Enterprise") : h("span", { className: "ui-license-tier" }, "Free"));
 const dot = (t, word, warn) => h("span", { className: "ui-status", "data-tone": warn ? "warn" : undefined }, h("span", { className: "ui-dot", "data-tone": t }), word);
@@ -415,31 +411,37 @@ export function LicenseFeatures({ features = [], counts = {} }) {
     h("p", { className: "ui-license-note" }, "Locked means the feature is enterprise and no valid license or trial names it. What it already made stays readable. Free features never need a license."));
 }
 
-// License is the License and features section of a Settings page: license show's data as given, the build's version, the date an ended license ended, where to ask for a trial key (set by the app for none and trial-ended), and the app's buttons.
-export function License({ state, build = {}, licenses = [], refused = [], features = [], counts, version, endedOn, trial, actions = [] }) {
+// License is the License and features section of a Settings page: the app's license show (show) and license list (list) as given, the build's version, and the app's buttons.
+export function License({ show = {}, list = {}, version, actions = [] }) {
+  const { state, endedOn, sentence, warn, build = {}, license, features = [], counts } = show;
+  const { licenses = [], refused = [] } = list;
   const w = licenseWords[state] || { badge: ["pill", "", state], title: state, line: "" };
   const [kind, t, word] = w.badge;
   const fact = (dt, dd) => h("div", { key: dt }, h("dt", null, dt), h("dd", null, dd));
   const code = (v) => (v ? h(Fragment, null, " ", h("code", null, v)) : null);
+  const lines = (l) => Object.keys(l.lines || {}).filter(Boolean).sort().flatMap((p) => l.lines[p].map((n) => p.slice(0, 1).toUpperCase() + p.slice(1) + " " + n));
+  const until = (l) => l.until ? h(Fragment, null, h("code", null, l.until), l.ended ? " (ended)" : null) : "never ends";
+  const place = (p) => placeWords[p] || p;
+  const meter = (key, of, left, tone, words) => h("div", { key, className: "ui-license-count" }, h("meter", { className: "ui-license-meter", min: 0, max: of, value: left, "data-tone": tone, "aria-label": words }), h("span", null, words));
   return h("section", { className: "ui-license", "aria-label": "License and features", "data-state": state },
-    h("div", { className: "ui-license-card", "data-tone": licenseTone[state] },
+    h("div", { className: "ui-license-card", "data-tone": warn ? "warn" : state === "trial" ? "info" : undefined },
       h("div", { className: "ui-license-main" },
-        h("div", { className: "ui-license-top" }, kind === "tier" ? h(Tier, { enterprise: true }) : h(Pill, { tone: tone(t), label: word }),
-          build.release ? null : h(Pill, { tone: "warn", label: "Dev build" }), h("b", { className: "ui-license-title" }, state === "ended" && endedOn ? h(Fragment, null, "License ended on ", h("code", null, endedOn)) : w.title)),
+        h("div", { className: "ui-license-top" }, kind === "tier" ? h("span", { className: "ui-license-tier", "data-tier": "enterprise", "data-tone": warn ? "warn" : undefined }, "Enterprise") : h(Pill, { tone: warn ? "warn" : tone(t), label: word }),
+          build.release ? null : h(Pill, { tone: "warn", label: "Dev build" }), h("b", { className: "ui-license-title" }, sentence || (endedOn ? h(Fragment, null, "License ended on ", h("code", null, endedOn)) : w.title))),
         h("p", { className: "ui-license-line" }, w.line),
         build.release ? null : h("p", { className: "ui-license-line" }, "This build is not a release, so it accepts only dev-key licenses and keeps its files in its -dev folders."),
-        licenses.filter((l) => l.window).map((l, i) => {
-          const left = state === "trial" ? `${l.daysLeft} of ${l.window.of} days left` : `${l.daysLeft} days left`;
-          return h("div", { key: i, className: "ui-license-count" }, h("meter", { className: "ui-license-meter", min: 0, max: l.window.of, value: l.daysLeft, "data-tone": state === "trial" ? "info" : "warn", "aria-label": left }), h("span", null, left));
-        }),
-        refused.map((r) => h("p", { key: r.file, className: "ui-license-refused" }, h("span", { className: "ui-dot", "data-tone": "warn" }), h("span", null, "Not taken: ", h("code", null, r.file), ": ", refusedWords[r.reason] || r.reason)))),
+        show.trial && show.trial.window ? meter("trial", show.trial.window.of, show.trial.daysLeft, warn ? "warn" : "info", `Trial: ${show.trial.daysLeft} of ${show.trial.window.of} days left`) : null,
+        license && license.window ? meter("license", license.window.of, license.daysLeft, "warn", `${license.daysLeft} days left`) : null,
+        licenses.length ? h("ul", { className: "ui-license-files", "aria-label": "Licenses" }, licenses.map((l) => h("li", { key: l.id },
+          h("code", null, l.id), h("span", null, l.for), h(Pill, { label: place(l.place) }), l.active ? h(Pill, { tone: l.ended ? "warn" : "good", label: "Active" }) : null,
+          lines(l).length ? h("span", null, lines(l).join(", ")) : null, h("span", { className: "ui-item-sub" }, l.until ? "until " : null, until(l))))) : null,
+        refused.map((r, i) => h("p", { key: (r.id || r.file) + ":" + i, className: "ui-license-refused" }, h("span", { className: "ui-dot", "data-tone": "warn" }), h("span", null, "Not taken: ", r.id ? h(Fragment, null, h("code", null, r.id), " in ") : null, h("code", null, r.file), ": ", refusedWords[r.reason] || r.reason)))),
       h("dl", { className: "ui-license-facts" },
-        licenses.length ? licenses.map((l, i) => h(Fragment, { key: i },
-          fact("For", l.for), fact("Kind", (kindWords[l.kind] || l.kind) + (l.ended ? " (ended)" : "")), fact("Until", h("code", null, l.until)), fact("Signed by key", h("code", null, l.keyId))))
-          : [fact("For", "—"), fact("Kind", "none"), fact("Until", "—"), fact("Signed by key", "—")],
+        license ? [fact("For", license.for), fact("Place", place(license.place)), lines(license).length ? fact("Lines", lines(license).join(", ")) : null, fact("Until", until(license)), fact("Signed by key", h("code", null, license.keyId))]
+          : [fact("For", "—"), fact("Place", "—"), fact("Until", "—"), fact("Signed by key", "—")],
+        show.trial ? fact("Trial", show.trial.ended ? h(Fragment, null, "ended on ", h("code", null, show.trial.until)) : h(Fragment, null, `${show.trial.daysLeft} days left · until `, h("code", null, show.trial.until))) : null,
         fact("This build", build.release ? h(Fragment, null, "release", code(version), " (prod)") : h(Fragment, null, "PREVIEW", code(version)))),
-      trial || actions.length ? h("div", { className: "ui-license-acts" },
-        trial ? h(Button, { label: "How to get a trial key", variant: "primary", href: trial }) : null,
+      actions.length ? h("div", { className: "ui-license-acts" },
         actions.map((a) => h(Button, { key: a.label, ...a }))) : null),
     features.length ? h(LicenseFeatures, { features, counts }) : null);
 }

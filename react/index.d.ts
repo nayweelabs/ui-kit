@@ -70,12 +70,18 @@ export interface ConfirmSettingsProps {
   action?: string; types?: string[]; app?: Record<string, string>; system?: string[]; hidden?: { name: string; value: string }[]; save?: ButtonProps; onSubmit?: (data: FormData) => void;
 }
 export interface Location { label: string; path: string; note?: string }
-export interface LicenseFile { kind: "org" | "product" | "trial"; for: string; until: string; daysLeft: number; ended: boolean; keyId: string; window?: { of: number } }
-export interface RefusedFile { file: string; type: string; reason: string }
+// The license answers' types; what each field means is said in the contracts schemas (mankit/v3 license-show and license-list), and contracttest holds each field's name, optional mark and type to them.
+export interface LicenseWindow { of: number }
+export interface LicenseBuild { release: boolean }
+export interface LicenseFile { id: string; place: "org" | "app"; for: string; lines?: Record<string, number[]>; issued: string; until?: string; daysLeft?: number; ended: boolean; keyId: string; window?: LicenseWindow; active: boolean }
+export interface LicenseTrial { until: string; daysLeft: number; ended: boolean; window?: LicenseWindow }
+export interface RefusedFile { id?: string; file: string; type: "refused"; reason: string }
 export interface FeatureValue { name: string; purpose: string }
-export interface LicenseFeature { id: string; title: string; covers: string; needs?: FeatureValue[]; tier: "free" | "enterprise"; on: boolean; by?: string; startsOff?: true; missing?: FeatureValue[]; from: "org" | "product" | "both" | "trial" | "none"; until?: string }
+export interface LicenseFeature { id: string; title: string; covers: string; needs?: FeatureValue[]; tier: "free" | "enterprise"; on: boolean; by?: string; startsOff?: true; missing?: FeatureValue[]; from: "license" | "trial" | "none"; until?: string }
 export interface LicenseCounts { free: number; enterprise: number; on: number; locked: number }
-export interface LicenseProps { state: "none" | "trial" | "trial-ended" | "licensed" | "ending" | "ended" | string; build: { release: boolean }; licenses?: LicenseFile[]; refused?: RefusedFile[]; features?: LicenseFeature[]; counts?: LicenseCounts; version?: string; endedOn?: string; trial?: string; actions?: ButtonProps[] }
+export interface LicenseShow { state: "free" | "trial" | "licensed"; endedOn?: string; sentence?: string; warn?: boolean; build: LicenseBuild; license?: LicenseFile; trial?: LicenseTrial; counts: LicenseCounts; features: LicenseFeature[] }
+export interface LicenseList { licenses: LicenseFile[]; refused: RefusedFile[] }
+export interface LicenseProps { show: LicenseShow; list?: LicenseList; version?: string; actions?: ButtonProps[] }
 export interface LocationsProps { home?: string; items?: Location[] }
 export interface DrawerProps { id: string; title: string; open?: boolean; onClose?: () => void; children?: ReactNode }
 export interface LightDetail { label: string; value: string }
@@ -122,7 +128,7 @@ export function resolveConfirm(app: string | undefined, def?: ConfirmStyle): { s
 export function ConfirmSettings(props: ConfirmSettingsProps): ReactElement;
 export function Locations(props: LocationsProps): ReactElement;
 export function License(props: LicenseProps): ReactElement;
-export function LicenseFeatures(props: { features?: LicenseFeature[]; counts?: LicenseCounts }): ReactElement;
+export function LicenseFeatures(props: Partial<Pick<LicenseShow, "features" | "counts">>): ReactElement;
 export function Drawer(props: DrawerProps): ReactElement;
 export function ThemeToggle(): ReactElement;
 export function Light(props: LightProps): ReactElement;
