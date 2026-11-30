@@ -18,12 +18,12 @@ for (const [name, { template, props }] of Object.entries(JSON.parse(read("licens
 }
 
 test("license draws a state and a closing word it has no words for as given", () => {
-  const html = render(h(License, { state: "public", build: { release: true }, features: [{ id: "share", tier: "enterprise", on: false, by: "public_mode", from: "none" }] }));
+  const html = render(h(License, { show: { state: "public", build: { release: true }, features: [{ id: "share", tier: "enterprise", on: false, by: "public_mode", from: "none" }] } }));
   assert.match(html, /<span class="ui-pill">public<\/span><b class="ui-license-title">public<\/b>/);
   assert.match(html, /<td>public_mode<\/td>/);
   assert.match(html, /<span class="ui-dot" data-tone="none"><\/span>Off/);
 });
 
 test("a button that goes to another site opens in a new tab, as the Go partial does", () => {
-  assert.match(render(h(License, { state: "none", build: { release: true }, trial: "https://example.com/trial-key" })), /href="https:\/\/example.com\/trial-key" target="_blank" rel="noopener noreferrer"/);
+  assert.match(render(h(License, { show: { state: "free", build: { release: true } }, trial: "https://example.com/trial-key" })), /href="https:\/\/example.com\/trial-key" target="_blank" rel="noopener noreferrer"/);
 });
