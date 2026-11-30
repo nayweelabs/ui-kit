@@ -6,8 +6,10 @@
 <div class="ui-license-acts"><details class="ui-license-add" open>
 <summary class="ui-btn">Add a license</summary>
 <form class="ui-license-add-form" method="dialog" aria-label="Add a license" data-ui-license-add data-ui-post="/api/licenses" data-ui-post-name="license" data-ui-post-label="Add the license">
+<noscript><p class="ui-license-add-hint">Adding a license needs JavaScript.</p></noscript>
 <div class="ui-field"><label for="license-panel-licensed-add-file">License file</label><input id="license-panel-licensed-add-file" type="file" accept=".license,.json,application/json"></div>
 <div class="ui-field"><label for="license-panel-licensed-add-text">Or paste it</label><textarea class="ui-license-add-text" id="license-panel-licensed-add-text" rows="4" spellcheck="false" autocomplete="off"></textarea></div>
+<p class="ui-license-add-hint" hidden>The picked file is used; the pasted text is ignored.</p>
 <fieldset class="ui-license-add-place"><legend>Keep it</legend>
 <label class="ui-check"><input type="radio" name="license-panel-licensed-add-place" value="app" checked><span>for this app</span></label>
 <label class="ui-check"><input type="radio" name="license-panel-licensed-add-place" value="org"><span>for every app it names</span></label>

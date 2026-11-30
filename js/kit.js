@@ -483,7 +483,16 @@
   // A post through serve's gate, from a feature switch (data-ui-post: mankit's /api/features/<id>/enable or disable) or the add-license form (req.body, the license file, to /api/licenses):
   // req.url is where it posts and req.body, when given, goes as JSON; a 428 Question asks its detail in the kit's dialog (data-ui-post-label on the yes, data-ui-post-name to type for type_name),
   // then the same post goes again with confirm=<the Question's id>; a problem (refused, such as feature_locked or a bad signature, or any other failure) shows its detail beside btn;
-  // a post that went through reloads the section, or the page. btn is aria-busy while the post is out.
+  // a post that went through reloads the section, or the page. btn is aria-busy while the post is out, and so is the add-license form's submit button, so a screen reader hears it.
+  function postBusy(el, on) {
+    var submit = el.querySelector && el.querySelector("button[type=submit]");
+    [el, submit].forEach(function (b) {
+      if (!b) return;
+      if (on) b.setAttribute("aria-busy", "true");
+      else b.removeAttribute("aria-busy");
+    });
+  }
+
   function post(btn, req, confirm) {
     var url = req.url;
     if (confirm) url += (url.indexOf("?") < 0 ? "?" : "&") + "confirm=" + encodeURIComponent(confirm);
@@ -492,11 +501,11 @@
       opts.body = req.body;
       opts.headers["Content-Type"] = "application/json";
     }
-    btn.setAttribute("aria-busy", "true");
+    postBusy(btn, true);
     tell(btn, "");
     return fetch(url, opts).then(function (res) {
       return res.json().then(null, function () { return null; }).then(function (body) {
-        btn.removeAttribute("aria-busy");
+        postBusy(btn, false);
         var q = res.status === 428 && body && body.kind === "Question" && body.data;
         if (q && q.id) {
           return askWith({ question: q.detail, label: btn.getAttribute("data-ui-post-label"), name: q.style === "type_name" ? btn.getAttribute("data-ui-post-name") : "" },
@@ -511,7 +520,7 @@
         location.reload();
       });
     }, function (err) {
-      btn.removeAttribute("aria-busy");
+      postBusy(btn, false);
       tell(btn, "The page could not reach the server (" + err.message + ")");
     });
   }
@@ -523,10 +532,10 @@
     var picked = file && file.files && file.files[0];
     var req = { url: form.getAttribute("data-ui-post") + (org && org.checked ? "?org=true" : "") };
     var stop = function (text) {
-      form.removeAttribute("aria-busy");
+      postBusy(form, false);
       tell(form, text);
     };
-    form.setAttribute("aria-busy", "true");
+    postBusy(form, true);
     return (picked ? picked.text() : Promise.resolve(pasted ? pasted.value : "")).then(function (text) {
       if (!text.trim()) return stop("Pick a license file or paste it first.");
       req.body = text;
@@ -605,7 +614,17 @@
   }
 
   // A filter select in a toolbar applies on change, the same as pressing Apply.
+  // addHint shows the add-license form's hint, "the picked file is used", while a file is picked and text is pasted too.
+  function addHint(e) {
+    var form = e.target.closest && e.target.closest("[data-ui-license-add]");
+    var hint = form && form.querySelector(".ui-license-add-hint");
+    if (!hint) return;
+    var file = form.querySelector("input[type=file]"), pasted = form.querySelector("textarea");
+    hint.hidden = !(file && file.files && file.files[0] && pasted && pasted.value.trim());
+  }
+
   function onChange(e) {
+    addHint(e);
     var sel = e.target.closest("select[data-ui-submit]");
     if (sel && sel.form) sel.form.requestSubmit ? sel.form.requestSubmit() : sel.form.submit();
   }
@@ -621,6 +640,7 @@
     document.addEventListener("keydown", onKey);
     document.addEventListener("focusin", onFocus);
     document.addEventListener("change", onChange);
+    document.addEventListener("input", addHint);
     document.addEventListener("submit", asks, true);
     document.addEventListener("submit", onSubmit);
   }

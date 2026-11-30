@@ -23,7 +23,7 @@ type License struct {
 // through serve's confirm gate as a feature switch does: it asks the gate's Question (428) in the kit's dialog, then posts again with confirm=<its id>, shows a refusal's detail (such as a bad signature, answered 400 before any question) in the form,
 // and reloads the section once the license is taken. A plain form cannot send a JSON body, so without kit.js (or React) the form sends nothing.
 type LicenseAdd struct {
-	ID      string `json:"id,omitempty"`      // names the form's fields ("license-add" when empty); give each part on one page its own
+	ID      string `json:"id,omitempty"`      // names the form's fields ("license-add-section" in the License section, "license-add-panel" in the License panel, "license-add" on its own, when empty); give each part on one page its own
 	Label   string `json:"label,omitempty"`   // the button's words ("Add a license" when empty)
 	Variant string `json:"variant,omitempty"` // the button's variant, such as primary
 	Open    bool   `json:"open,omitempty"`    // draws the form open

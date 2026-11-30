@@ -492,6 +492,8 @@ export function LicenseAdd({ id = "license-add", label = "Add a license", varian
   const file = useRef(null);
   const pasted = useRef(null);
   const org = useRef(null);
+  const [both, setBoth] = useState(false);
+  const mixed = () => setBoth(!!(file.current.files && file.current.files[0] && pasted.current.value.trim()));
   const submit = async (e) => {
     e.preventDefault();
     if (gate.busy) return;
@@ -509,12 +511,14 @@ export function LicenseAdd({ id = "license-add", label = "Add a license", varian
   return h("details", { className: "ui-license-add", open },
     h("summary", { className: "ui-btn", "data-variant": variant || undefined }, label),
     h("form", { className: "ui-license-add-form", method: "dialog", "aria-label": "Add a license", "aria-busy": gate.busy ? "true" : undefined, onSubmit: submit },
-      h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-file" }, "License file"), h("input", { id: id + "-file", type: "file", accept: ".license,.json,application/json", ref: file })),
-      h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-text" }, "Or paste it"), h("textarea", { className: "ui-license-add-text", id: id + "-text", rows: 4, spellCheck: false, autoComplete: "off", ref: pasted })),
+      h("noscript", null, h("p", { className: "ui-license-add-hint" }, "Adding a license needs JavaScript.")),
+      h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-file" }, "License file"), h("input", { id: id + "-file", type: "file", accept: ".license,.json,application/json", ref: file, onChange: mixed })),
+      h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-text" }, "Or paste it"), h("textarea", { className: "ui-license-add-text", id: id + "-text", rows: 4, spellCheck: false, autoComplete: "off", ref: pasted, onInput: mixed })),
+      h("p", { className: "ui-license-add-hint", hidden: !both }, "The picked file is used; the pasted text is ignored."),
       h("fieldset", { className: "ui-license-add-place" }, h("legend", null, "Keep it"),
         h("label", { className: "ui-check" }, h("input", { type: "radio", name: id + "-place", value: "app", defaultChecked: true }), h("span", null, "for this app")),
         h("label", { className: "ui-check" }, h("input", { type: "radio", name: id + "-place", value: "org", ref: org }), h("span", null, "for every app it names"))),
-      h("div", { className: "ui-license-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary" }, "Add the license")),
+      h("div", { className: "ui-license-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": gate.busy ? "true" : undefined }, "Add the license")),
       said(gate.problem)),
     gate.dialog);
 }
@@ -548,7 +552,7 @@ export function License({ show = {}, list = {}, version, switches, add, actions 
           : [fact("For", "—"), fact("Place", "—"), fact("Until", "—"), fact("Signed by key", "—")],
         show.trial ? fact("Trial", show.trial.ended ? h(Fragment, null, "ended on ", h("code", null, show.trial.until)) : h(Fragment, null, `${show.trial.daysLeft} days left · until `, h("code", null, show.trial.until))) : null,
         fact("This build", build.release ? h(Fragment, null, "release", code(version), " (prod)") : h(Fragment, null, "PREVIEW", code(version)))),
-      add || actions.length ? h("div", { className: "ui-license-acts" }, add ? h(LicenseAdd, add) : null,
+      add || actions.length ? h("div", { className: "ui-license-acts" }, add ? h(LicenseAdd, { id: "license-add-section", ...add }) : null,
         actions.map((a) => h(Button, { key: a.label, ...a }))) : null),
     features.length ? h(LicenseFeatures, { features, counts, switches }) : null);
 }
@@ -564,7 +568,7 @@ export function LicensePanel({ show = {}, add, actions = [] }) {
   return h("div", { className: "ui-license-panel", "data-state": state },
     h("div", { className: "ui-license-top" }, h("b", { className: "ui-pop-title" }, "License"), h(LicenseBadge, { state, warn })),
     sentence ? h("p", { className: "ui-license-sentence" }, sentence) : null,
-    add || actions.length ? h("div", { className: "ui-license-acts" }, add ? h(LicenseAdd, add) : null, actions.map((a) => h(Button, { key: a.label, ...a }))) : null,
+    add || actions.length ? h("div", { className: "ui-license-acts" }, add ? h(LicenseAdd, { id: "license-add-panel", ...add }) : null, actions.map((a) => h(Button, { key: a.label, ...a }))) : null,
     features.length ? h(LicenseFeatures, { features, counts }) : null);
 }
 

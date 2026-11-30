@@ -114,6 +114,14 @@ func Funcs() template.FuncMap {
 		"failedLight": func(l Light) Light {
 			return Light{ID: l.ID, Tone: "none", Icon: l.Icon, Label: l.Label, Href: l.Href, Title: "Can’t load " + l.Label + ".", Retry: l.Src}
 		},
+		// addIn is the add-license part with id as its ID when it has none, so the panel's and the section's parts on one page do not share ids.
+		"addIn": func(id string, a *LicenseAdd) LicenseAdd {
+			c := *a
+			if c.ID == "" {
+				c.ID = id
+			}
+			return c
+		},
 		"orDefault": func(fallback, v string) string {
 			if v == "" {
 				return fallback

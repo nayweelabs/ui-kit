@@ -9,7 +9,7 @@ const read = (name) => readFileSync(new URL(`../testdata/golden/${name}`, import
 // same is markup with each tag's attributes in one order, since React and html/template write them in their own.
 const same = (html) => html.replace(/\n/g, "").replace(/<([a-z]+)((?:\s+[^\s=>]+(?:="[^"]*")?)*)>/g, (_, tag, attrs) => `<${tag}${(attrs.match(/\s+[^\s=>]+(?:="[^"]*")?/g) || []).map((a) => a.trim()).sort().map((a) => " " + a).join("")}>`);
 // react is React's drawing in html/template's spelling; goPosts takes kit.js's data-ui-post hooks (and the add-license form's mark) out of a Go golden, as React posts from its own click and submit.
-const react = (html) => html.replace(/\/>/g, ">").replace(/ (disabled|open|checked)=""/g, " $1").replace(/ (spellCheck|autoComplete)=/g, (_, a) => ` ${a.toLowerCase()}=`);
+const react = (html) => html.replace(/\/>/g, ">").replace(/ (disabled|open|checked|hidden)=""/g, " $1").replace(/ (spellCheck|autoComplete)=/g, (_, a) => ` ${a.toLowerCase()}=`);
 const goPosts = (html) => {
   const posts = [...html.matchAll(/ data-ui-post="([^"]*)" data-ui-post-name="[^"]*" data-ui-post-label="[^"]*"/g)].map((m) => m[1]);
   return { html: html.replace(/ data-ui-post="[^"]*" data-ui-post-name="[^"]*" data-ui-post-label="[^"]*"/g, "").replace(/ data-ui-license-add/g, ""), posts };
