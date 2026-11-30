@@ -601,7 +601,7 @@ func TestLicenseBadgeSaysTheStateAndTakesItsColourFromWarn(t *testing.T) {
 func TestTheBarBadgeOpensTheLicensePanel(t *testing.T) {
 	show := kit.LicenseShow{State: "trial", Sentence: "Trial: 2 days left, until 2026-11-27.", Warn: true, Features: []kit.LicenseFeature{{ID: "events", Tier: "enterprise", On: true, From: "trial"}}}
 	var b bytes.Buffer
-	err := kit.Render(&b, "ui/bar", kit.Bar{App: "Designer", License: &kit.LicenseLight{Href: "/settings#license", Show: show, Actions: []kit.Button{{Label: "Add a license", Href: "#add"}}}})
+	err := kit.Render(&b, "ui/bar", kit.Bar{App: "Designer", License: &kit.LicenseLight{Href: "/settings#license", Show: show, Add: &kit.LicenseAdd{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -610,7 +610,8 @@ func TestTheBarBadgeOpensTheLicensePanel(t *testing.T) {
 		`<a class="ui-light-btn" href="/settings#license" data-ui-light aria-controls="license-pop" aria-expanded="false" aria-haspopup="dialog" title="License">`,
 		`<div class="ui-pop ui-license-pop" id="license-pop" role="dialog" aria-label="License" tabindex="-1" hidden>`,
 		`<p class="ui-license-sentence">Trial: 2 days left, until 2026-11-27.</p>`,
-		`>Add a license</a>`,
+		`<summary class="ui-btn">Add a license</summary>`,
+		`<form class="ui-license-add-form" method="dialog" aria-label="Add a license" data-ui-license-add data-ui-post="/api/licenses"`,
 		`<code class="ui-license-id">events</code>`,
 	} {
 		if !strings.Contains(html, want) {

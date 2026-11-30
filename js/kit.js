@@ -1,4 +1,4 @@
-/* ui-kit/js/kit.js: theme switch, cards/list toggle, fold, tabs, lazy sections, carried links, status lights, asking before a form is sent, feature switches that speak serve's confirm gate, and the small helpers of the field, id and dialog parts.
+/* ui-kit/js/kit.js: theme switch, cards/list toggle, fold, tabs, lazy sections, carried links, status lights, asking before a form is sent, feature switches and the add-license form that speak serve's confirm gate, and the small helpers of the field, id and dialog parts.
    No app logic and no data. Every part works without it; this only saves a reload. Load it in <head> without defer. */
 (function () {
   "use strict";
@@ -219,7 +219,7 @@
     var switching = t.closest("[data-ui-post]");
     if (switching && window.fetch) {
       e.preventDefault();
-      if (switching.getAttribute("aria-busy") !== "true") post(switching);
+      if (switching.getAttribute("aria-busy") !== "true") post(switching, { url: switching.getAttribute("data-ui-post") });
       return;
     }
     var fold = t.closest("[data-ui-fold]");
@@ -480,21 +480,27 @@
     if (said) yes(false);
   }
 
-  // A feature switch (data-ui-post) posts to its route, mankit's /api/features/<id>/enable or disable, and speaks serve's gate:
-  // a 428 Question asks its detail in the kit's dialog, then the same post goes again with confirm=<the Question's id>;
-  // a problem (refused, such as feature_locked, or any other failure) shows its detail in the table; a post that went through reloads the section, or the page.
-  function post(btn, confirm) {
-    var url = btn.getAttribute("data-ui-post");
+  // A post through serve's gate, from a feature switch (data-ui-post: mankit's /api/features/<id>/enable or disable) or the add-license form (req.body, the license file, to /api/licenses):
+  // req.url is where it posts and req.body, when given, goes as JSON; a 428 Question asks its detail in the kit's dialog (data-ui-post-label on the yes, data-ui-post-name to type for type_name),
+  // then the same post goes again with confirm=<the Question's id>; a problem (refused, such as feature_locked or a bad signature, or any other failure) shows its detail beside btn;
+  // a post that went through reloads the section, or the page. btn is aria-busy while the post is out.
+  function post(btn, req, confirm) {
+    var url = req.url;
     if (confirm) url += (url.indexOf("?") < 0 ? "?" : "&") + "confirm=" + encodeURIComponent(confirm);
+    var opts = { method: "POST", credentials: "same-origin", headers: { "Accept": "application/json" } };
+    if (req.body !== undefined) {
+      opts.body = req.body;
+      opts.headers["Content-Type"] = "application/json";
+    }
     btn.setAttribute("aria-busy", "true");
     tell(btn, "");
-    return fetch(url, { method: "POST", credentials: "same-origin", headers: { "Accept": "application/json" } }).then(function (res) {
+    return fetch(url, opts).then(function (res) {
       return res.json().then(null, function () { return null; }).then(function (body) {
         btn.removeAttribute("aria-busy");
         var q = res.status === 428 && body && body.kind === "Question" && body.data;
         if (q && q.id) {
           return askWith({ question: q.detail, label: btn.getAttribute("data-ui-post-label"), name: q.style === "type_name" ? btn.getAttribute("data-ui-post-name") : "" },
-            function () { post(btn, q.id); });
+            function () { post(btn, req, q.id); });
         }
         if (!res.ok) {
           var p = body && body.errors && body.errors[0];
@@ -510,9 +516,27 @@
     });
   }
 
-  // tell shows text, a problem's detail, in the error box of btn's features table (role="alert", so it is heard), or takes the box away when text is empty.
+  // addLicense posts the add-license form's file, the picked file or else the pasted text, as the body to its data-ui-post, with ?org=true when "for every app it names" is chosen.
+  function addLicense(form) {
+    if (form.getAttribute("aria-busy") === "true") return;
+    var file = form.querySelector("input[type=file]"), pasted = form.querySelector("textarea"), org = form.querySelector("input[value=org]");
+    var picked = file && file.files && file.files[0];
+    var req = { url: form.getAttribute("data-ui-post") + (org && org.checked ? "?org=true" : "") };
+    var stop = function (text) {
+      form.removeAttribute("aria-busy");
+      tell(form, text);
+    };
+    form.setAttribute("aria-busy", "true");
+    return (picked ? picked.text() : Promise.resolve(pasted ? pasted.value : "")).then(function (text) {
+      if (!text.trim()) return stop("Pick a license file or paste it first.");
+      req.body = text;
+      return post(form, req);
+    }, function (err) { stop("The file could not be read (" + err.message + ")"); });
+  }
+
+  // tell shows text, a problem's detail, in the error box of btn's features table or add-license form (role="alert", so it is heard), or takes the box away when text is empty.
   function tell(btn, text) {
-    var table = btn.closest(".ui-license-features");
+    var table = btn.closest(".ui-license-features, [data-ui-license-add]");
     if (!table) return;
     var box = table.querySelector("[data-ui-post-said]");
     if (!text) {
@@ -551,9 +575,13 @@
     ask(form, submitter, from);
   }
 
-  // A GET form inside a lazy section reloads only that section; the address keeps the form's values.
+  // The add-license form posts through serve's gate (addLicense); a GET form inside a lazy section reloads only that section, and the address keeps the form's values.
   function onSubmit(e) {
     var form = e.target;
+    if (form.hasAttribute && form.hasAttribute("data-ui-license-add") && window.fetch) {
+      e.preventDefault();
+      return addLicense(form);
+    }
     var box = form.closest && form.closest(".ui-lazy[data-ui-src]");
     if (!box || !window.fetch || !window.URLSearchParams || (form.method || "get").toLowerCase() !== "get") return;
     e.preventDefault();

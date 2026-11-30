@@ -1,6 +1,7 @@
 // Tests ConfirmForm and ConfirmSettings in a browser-like DOM (jsdom): what the viewer does, and what the form sends.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 
 const dom = new JSDOM("<!doctype html><body></body>", { url: "http://localhost/" });
@@ -112,12 +113,15 @@ test("a light's link is a button: Space opens its popover as a click does, and i
 });
 
 // serve answers each mocked POST in turn: a status and a JSON body, as mankit's feature routes answer through serve's gate.
+// Each answer is [status, body, statusText]; a body left out answers no JSON. posts.sent keeps each post's body and headers.
 function serveAnswers(...answers) {
   const posts = [];
+  Object.defineProperty(posts, "sent", { value: [] });
   globalThis.fetch = async (url, opts) => {
     posts.push([opts.method, url]);
-    const [status, body] = answers.shift();
-    return { ok: status < 300, status, statusText: "", json: async () => body };
+    posts.sent.push({ url, body: opts.body, headers: opts.headers });
+    const [status, body, statusText = ""] = answers.shift();
+    return { ok: status < 300, status, statusText, json: async () => { if (body === undefined) throw new Error("no JSON"); return body; } };
   };
   return posts;
 }
@@ -169,5 +173,143 @@ test("a feature a license keeps closed is refused before any question, and the p
   assert.equal(m.box.querySelector("dialog"), null, "nothing is asked");
   assert.equal(m.box.querySelector(".ui-box[role=alert]").textContent, detail);
   assert.deepEqual(switched, []);
+  m.done();
+});
+
+test("a switch ignores presses while its post is out, and says so with aria-busy", async () => {
+  let answer;
+  const posts = [];
+  globalThis.fetch = (url) => { posts.push(url); return new Promise((r) => { answer = r; }); };
+  const switched = [];
+  const m = await mount(h(kit.LicenseFeatures, { features: tracing, switches: { onSwitched: (l) => switched.push(l) } }));
+  const btn = m.box.querySelector(".ui-license-switch");
+  await act(async () => { btn.click(); btn.click(); });
+  assert.equal(btn.getAttribute("aria-busy"), "true");
+  await act(async () => btn.click());
+  assert.deepEqual(posts, ["/api/features/tracing/enable"], "a busy switch posts nothing more");
+  await act(async () => answer({ ok: true, status: 200, statusText: "", json: async () => list }));
+  await settle();
+  assert.equal(btn.getAttribute("aria-busy"), null);
+  assert.deepEqual(switched, [list.data]);
+  m.done();
+});
+
+// serve's gate answers, and what the kit makes of each, shared with test/kit.test.js.
+const gateAnswers = JSON.parse(readFileSync(new URL("../testdata/gate-answers.json", import.meta.url), "utf8")).cases;
+
+for (const c of gateAnswers) {
+  test(`a switch reads ${c.name} as kit.js does`, async () => {
+    serveAnswers([c.status, c.body, c.statusText]);
+    const switched = [];
+    const m = await mount(h(kit.LicenseFeatures, { features: tracing, switches: { onSwitched: (l) => switched.push(l) } }));
+    await act(async () => m.box.querySelector(".ui-license-switch").click());
+    await settle();
+    const dlg = m.box.querySelector("dialog");
+    const alert = m.box.querySelector("[role=alert]");
+    if (c.want.question) {
+      assert.ok(dlg, "the Question is asked");
+      assert.equal(dlg.querySelector(".ui-dialog-title").textContent, c.want.question.detail);
+      assert.equal(!!dlg.querySelector("input"), c.want.question.typeName);
+      assert.equal(alert, null);
+    } else {
+      assert.equal(dlg, null, "nothing is asked");
+      assert.equal(alert ? alert.textContent : null, c.want.problem || null);
+    }
+    assert.equal(switched.length, c.want.done ? 1 : 0);
+    m.done();
+  });
+}
+
+const licenseFile = '{"apiVersion":"elderlygate/mankit/license/v1","kind":"License","data":{"id":"lic-20261201-ada"}}';
+const taken = { kind: "LicenseShow", data: { state: "licensed" }, errors: [] };
+const addQuestion = (id) => ({ kind: "Question", data: { id, action: "settings", system: false, style: "yes_no", detail: "Keep a license and make it the active license of this app?" }, errors: [] });
+
+// addPart mounts a LicenseAdd that records what it hands on, and fills it: the pasted text, a picked file, the org choice.
+async function addPart({ pasted = "", file, org = false } = {}) {
+  const added = [];
+  const m = await mount(h(kit.LicenseAdd, { id: "add", open: true, onAdded: (show) => added.push(show) }));
+  m.box.querySelector("textarea").value = pasted;
+  if (file !== undefined) Object.defineProperty(m.box.querySelector("input[type=file]"), "files", { value: [new window.File([file], "lic.license")] });
+  if (org) await act(async () => m.box.querySelector("input[value=org]").click());
+  const form = m.box.querySelector("form");
+  return { m, added, form, submit: () => press(form, form.querySelector("button[type=submit]")) };
+}
+
+test("adding a license posts the pasted file as the body, asks serve's Question, then posts it again with confirm=<its id> and hands on license show", async () => {
+  const posts = serveAnswers([428, addQuestion("q-7")], [200, taken]);
+  const { m, added, submit } = await addPart({ pasted: licenseFile });
+  await submit();
+  await settle();
+  assert.deepEqual(posts.sent[0], { url: "/api/licenses", body: licenseFile, headers: { Accept: "application/json", "Content-Type": "application/json" } });
+  const dlg = m.box.querySelector("dialog");
+  assert.equal(dlg.querySelector(".ui-dialog-title").textContent, "Keep a license and make it the active license of this app?");
+  assert.equal(dlg.querySelector("button[value='confirm']").textContent, "Add the license");
+  await press(dlg.querySelector("form"), dlg.querySelector("button[value='confirm']"));
+  await settle();
+  assert.deepEqual(posts.sent.map((p) => [p.url, p.body]), [["/api/licenses", licenseFile], ["/api/licenses?confirm=q-7", licenseFile]]);
+  assert.deepEqual(added, [taken.data]);
+  m.done();
+});
+
+test("a picked license file is sent as it is, and for every app it names the post carries ?org=true, then &confirm=", async () => {
+  const posts = serveAnswers([428, addQuestion("q-8")], [200, taken]);
+  const { m, submit } = await addPart({ file: licenseFile, pasted: "ignored", org: true });
+  await submit();
+  await settle();
+  const dlg = m.box.querySelector("dialog");
+  await press(dlg.querySelector("form"), dlg.querySelector("button[value='confirm']"));
+  await settle();
+  assert.deepEqual(posts.sent.map((p) => [p.url, p.body]), [["/api/licenses?org=true", licenseFile], ["/api/licenses?org=true&confirm=q-8", licenseFile]]);
+  m.done();
+});
+
+test("a refused license file shows its detail in the form and asks nothing", async () => {
+  const detail = "the license file's signature does not match what it holds";
+  serveAnswers([400, { kind: "Error", data: null, errors: [{ type: "refused", reason: "signature", detail }] }]);
+  const { m, added, submit } = await addPart({ pasted: licenseFile });
+  await submit();
+  await settle();
+  assert.equal(m.box.querySelector("dialog"), null);
+  assert.equal(m.box.querySelector("form [role=alert]").textContent, detail);
+  assert.deepEqual(added, []);
+  m.done();
+});
+
+test("Cancel on the add Question posts nothing more, and an empty form posts nothing at all", async () => {
+  const posts = serveAnswers([428, addQuestion("q-9")]);
+  const { m, added, submit } = await addPart({ pasted: licenseFile });
+  await submit();
+  await settle();
+  const dlg = m.box.querySelector("dialog");
+  await press(dlg.querySelector("form"), dlg.querySelector("button[value='cancel']"));
+  await settle();
+  assert.equal(posts.length, 1);
+  assert.deepEqual(added, []);
+  m.done();
+
+  const none = serveAnswers();
+  const e = await addPart({ pasted: "  " });
+  await e.submit();
+  await settle();
+  assert.equal(none.length, 0);
+  assert.equal(e.m.box.querySelector("form [role=alert]").textContent, "Pick a license file or paste it first.");
+  e.m.done();
+});
+
+test("the add form ignores a second submit while its post is out, and says so with aria-busy", async () => {
+  let answer;
+  const posts = [];
+  globalThis.fetch = (url) => { posts.push(url); return new Promise((r) => { answer = r; }); };
+  const { m, form, added, submit } = await addPart({ pasted: licenseFile });
+  await submit();
+  await settle();
+  assert.equal(form.getAttribute("aria-busy"), "true");
+  await submit();
+  await settle();
+  assert.deepEqual(posts, ["/api/licenses"]);
+  await act(async () => answer({ ok: true, status: 200, statusText: "", json: async () => taken }));
+  await settle();
+  assert.equal(form.getAttribute("aria-busy"), null);
+  assert.deepEqual(added, [taken.data]);
   m.done();
 });

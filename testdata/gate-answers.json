@@ -1,0 +1,60 @@
+{
+ "about": "serve's gate answers to a POST, and what the kit makes of each: a Question to ask, a problem's words to show, or done. test/kit.test.js (kit.js) and react/confirm.test.js (React) both read every case. A case without body answers no JSON.",
+ "cases": [
+  {
+   "name": "a yes_no Question",
+   "status": 428,
+   "body": {"apiVersion": "elderlygate/contracts/question/v1", "kind": "Question", "data": {"id": "q-1", "action": "settings", "system": false, "style": "yes_no", "detail": "Keep a license and make it the active license of this app?"}, "errors": []},
+   "want": {"question": {"id": "q-1", "detail": "Keep a license and make it the active license of this app?", "typeName": false}}
+  },
+  {
+   "name": "a type_name Question",
+   "status": 428,
+   "body": {"apiVersion": "elderlygate/contracts/question/v1", "kind": "Question", "data": {"id": "q-2", "action": "settings", "system": false, "style": "type_name", "detail": "Switch off the feature tracing?"}, "errors": []},
+   "want": {"question": {"id": "q-2", "detail": "Switch off the feature tracing?", "typeName": true}}
+  },
+  {
+   "name": "a Question without an id",
+   "status": 428,
+   "statusText": "Precondition Required",
+   "body": {"kind": "Question", "data": {"style": "yes_no", "detail": "Go ahead?"}, "errors": []},
+   "want": {"problem": "The server answered 428 Precondition Required"}
+  },
+  {
+   "name": "a 428 that is not a Question",
+   "status": 428,
+   "body": {"kind": "Error", "data": null, "errors": [{"type": "refused", "detail": "confirm=q-9 is not a question this server asked"}]},
+   "want": {"problem": "confirm=q-9 is not a question this server asked"}
+  },
+  {
+   "name": "a refusal with its detail",
+   "status": 400,
+   "body": {"kind": "Error", "data": null, "errors": [{"type": "refused", "reason": "signature", "detail": "the license file's signature does not match what it holds"}]},
+   "want": {"problem": "the license file's signature does not match what it holds"}
+  },
+  {
+   "name": "a problem with only a message",
+   "status": 415,
+   "body": {"kind": "Error", "data": null, "errors": [{"type": "refused", "reason": "not_json", "message": "designer takes a request body as JSON only (Content-Type: application/json)"}]},
+   "want": {"problem": "designer takes a request body as JSON only (Content-Type: application/json)"}
+  },
+  {
+   "name": "a failure with no JSON",
+   "status": 502,
+   "statusText": "Bad Gateway",
+   "want": {"problem": "The server answered 502 Bad Gateway"}
+  },
+  {
+   "name": "a failure with no problem in its JSON",
+   "status": 500,
+   "body": {"kind": "Error", "data": null, "errors": []},
+   "want": {"problem": "The server answered 500"}
+  },
+  {
+   "name": "a change that went through",
+   "status": 200,
+   "body": {"kind": "FeatureList", "data": [{"id": "tracing", "on": true}], "errors": []},
+   "want": {"done": true}
+  }
+ ]
+}

@@ -8,11 +8,11 @@ import { Bar, License, LicenseFeatures, LicenseLight } from "./index.js";
 const read = (name) => readFileSync(new URL(`../testdata/golden/${name}`, import.meta.url), "utf8");
 // same is markup with each tag's attributes in one order, since React and html/template write them in their own.
 const same = (html) => html.replace(/\n/g, "").replace(/<([a-z]+)((?:\s+[^\s=>]+(?:="[^"]*")?)*)>/g, (_, tag, attrs) => `<${tag}${(attrs.match(/\s+[^\s=>]+(?:="[^"]*")?/g) || []).map((a) => a.trim()).sort().map((a) => " " + a).join("")}>`);
-// react is React's drawing in html/template's spelling; goPosts takes kit.js's data-ui-post hooks out of a Go golden, as React's switch posts from its own click.
-const react = (html) => html.replace(/\/>/g, ">").replace(/ disabled=""/g, " disabled");
+// react is React's drawing in html/template's spelling; goPosts takes kit.js's data-ui-post hooks (and the add-license form's mark) out of a Go golden, as React posts from its own click and submit.
+const react = (html) => html.replace(/\/>/g, ">").replace(/ (disabled|open|checked)=""/g, " $1").replace(/ (spellCheck|autoComplete)=/g, (_, a) => ` ${a.toLowerCase()}=`);
 const goPosts = (html) => {
   const posts = [...html.matchAll(/ data-ui-post="([^"]*)" data-ui-post-name="[^"]*" data-ui-post-label="[^"]*"/g)].map((m) => m[1]);
-  return { html: html.replace(/ data-ui-post="[^"]*" data-ui-post-name="[^"]*" data-ui-post-label="[^"]*"/g, ""), posts };
+  return { html: html.replace(/ data-ui-post="[^"]*" data-ui-post-name="[^"]*" data-ui-post-label="[^"]*"/g, "").replace(/ data-ui-license-add/g, ""), posts };
 };
 const parts = { "ui/license": License, "ui/license-features": LicenseFeatures, "ui/license-light": LicenseLight };
 
@@ -22,9 +22,9 @@ for (const [name, { template, props }] of Object.entries(JSON.parse(read("licens
     // data-ui-light is kit.js's hook to make the badge a button that opens the panel; React draws the button itself.
     const g = goPosts(read(`license--${name}.html`).replace(" data-ui-light", ' role="button"'));
     assert.equal(same(react(render(h(parts[template], props)))), same(g.html));
-    // Both post where React's switch posts: mankit's route for the row, disable when on, enable when off.
+    // Both post where React posts: the add-license part to mankit's license route, then each switch to the route for its row, disable when on, enable when off.
     const rows = props.switches ? (props.features || (props.show && props.show.features) || []).filter((f) => f.by !== "license") : [];
-    assert.deepEqual(g.posts, rows.map((f) => `/api/features/${f.id}/${f.on ? "disable" : "enable"}`));
+    assert.deepEqual(g.posts, [...(props.add ? ["/api/licenses"] : []), ...rows.map((f) => `/api/features/${f.id}/${f.on ? "disable" : "enable"}`)]);
   });
 }
 
@@ -58,12 +58,12 @@ test("the badge says the state and only warn colours it, in the Settings card an
 });
 
 test("the bar's badge links to the Settings page and holds the hidden License panel, with no trial-key button", () => {
-  const html = render(h(Bar, { app: "Designer", license: { href: "/settings#license", show: { state: "trial", warn: true, sentence: "Trial: 2 days left, until 2026-11-27.", features: [{ id: "events", tier: "enterprise", on: true, from: "trial" }] }, actions: [{ label: "Add a license", href: "#add" }] } }));
+  const html = render(h(Bar, { app: "Designer", license: { href: "/settings#license", show: { state: "trial", warn: true, sentence: "Trial: 2 days left, until 2026-11-27.", features: [{ id: "events", tier: "enterprise", on: true, from: "trial" }] }, add: {} } }));
   assert.match(html, /<a class="ui-light-btn" href="\/settings#license" role="button" aria-controls="license-pop" aria-expanded="false" aria-haspopup="dialog" title="License">/);
   assert.match(html, /<div class="ui-pop ui-license-pop" id="license-pop" role="dialog" aria-label="License" tabindex="-1" hidden="">/);
   assert.match(html, /<span class="ui-sr">License: <\/span><span class="ui-pill ui-license-badge" data-tone="warn">Trial<\/span><span class="ui-sr">. Trial: 2 days left, until 2026-11-27.<\/span><\/a>/);
   assert.match(html, /<p class="ui-license-sentence">Trial: 2 days left, until 2026-11-27.<\/p>/);
-  assert.match(html, />Add a license<\/a>/);
+  assert.match(html, /<summary class="ui-btn">Add a license<\/summary>/);
   assert.doesNotMatch(html, /trial key/i);
 });
 
