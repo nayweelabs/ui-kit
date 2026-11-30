@@ -393,13 +393,26 @@ function featureWhy(f) {
   return byWords[f.by] || f.by;
 }
 
-// LicenseFeatures is the features table of license show: its features and counts as given.
-export function LicenseFeatures({ features = [], counts = {} }) {
+// FeatureSwitch is a feature row's on/off switch, drawn from its GET /api/features state: it asks first, then posts feature and on to action, or hands them to onSwitch.
+// An enterprise feature a license closes has no usable switch; a free feature's is never locked (ADR-L2).
+function FeatureSwitch({ state: f, action, onSwitch }) {
+  if (f.tier === "enterprise" && f.by === "license") {
+    return h("button", { className: "ui-switch", type: "button", role: "switch", "aria-checked": String(f.on), disabled: true, title: "Locked: needs a license or trial" }, h("span", { className: "ui-sr" }, f.id + ": locked, needs a license or trial"));
+  }
+  const word = f.on ? "off" : "on";
+  return h(ConfirmForm, { id: "switch-" + f.id, className: "ui-license-switch", method: "post", action, question: `Switch ${word} ${f.title || f.id}?`, label: "Switch " + word, onSubmit: onSwitch ? () => onSwitch(f.id, !f.on) : undefined },
+    h("input", { type: "hidden", name: "feature", value: f.id }),
+    h("button", { className: "ui-switch", type: "submit", name: "on", value: String(!f.on), role: "switch", "aria-checked": String(f.on), "aria-haspopup": "dialog" }, h("span", { className: "ui-sr" }, f.id)));
+}
+
+// LicenseFeatures is the features table of license show: its features and counts as given, and with switches (the app's GET /api/features) an on/off switch per row.
+export function LicenseFeatures({ features = [], counts = {}, switches }) {
+  const state = (id) => switches && (switches.features || []).find((s) => s.id === id);
   return h("div", { className: "ui-list ui-license-features", role: "region", "aria-label": "Features", tabIndex: 0 },
     h("div", { className: "ui-license-head" }, h("h3", null, "Features"),
       h("span", null, `${counts.free ?? 0} free`), h("span", null, `${counts.enterprise ?? 0} enterprise`), h("span", null, `${counts.on ?? 0} on`), h("span", null, `${counts.locked ?? 0} locked`)),
     h("table", null,
-      h("thead", null, h("tr", null, ["Feature", "Tier", "State", "Why", "Unlocked by"].map((c) => h("th", { key: c, scope: "col" }, c)))),
+      h("thead", null, h("tr", null, ["Feature", "Tier", "State", "Why", "Unlocked by", ...(switches ? ["Switch"] : [])].map((c) => h("th", { key: c, scope: "col" }, c)))),
       h("tbody", null, features.map((f) => {
         const ent = f.tier === "enterprise";
         return h("tr", { key: f.id },
@@ -407,13 +420,14 @@ export function LicenseFeatures({ features = [], counts = {} }) {
           h("td", null, h(Tier, { enterprise: ent })),
           h("td", null, f.on ? dot(f.missing && f.missing.length ? "warn" : "good", "On") : f.by === "license" ? dot("warn", "Locked", true) : dot("none", "Off")),
           h("td", null, featureWhy(f)),
-          h("td", null, ent ? fromWords[f.from] || "none" : "free, no license needed", ent && f.until ? h(Fragment, null, " · until ", h("code", null, f.until)) : null));
+          h("td", null, ent ? fromWords[f.from] || "none" : "free, no license needed", ent && f.until ? h(Fragment, null, " · until ", h("code", null, f.until)) : null),
+          switches ? h("td", null, state(f.id) ? h(FeatureSwitch, { state: state(f.id), action: switches.action, onSwitch: switches.onSwitch }) : null) : null);
       }))),
     h("p", { className: "ui-license-note" }, "Locked means the feature is enterprise and no valid license or trial names it. What it already made stays readable. Free features never need a license."));
 }
 
 // License is the License and features section of a Settings page: the app's license show (show) and license list (list) as given, the build's version, and the app's buttons.
-export function License({ show = {}, list = {}, version, actions = [] }) {
+export function License({ show = {}, list = {}, version, switches, actions = [] }) {
   const { state, endedOn, sentence, warn, build = {}, license, features = [], counts } = show;
   const { licenses = [], refused = [] } = list;
   const w = licenseWords[state] || { title: state, line: "" };
@@ -443,7 +457,7 @@ export function License({ show = {}, list = {}, version, actions = [] }) {
         fact("This build", build.release ? h(Fragment, null, "release", code(version), " (prod)") : h(Fragment, null, "PREVIEW", code(version)))),
       actions.length ? h("div", { className: "ui-license-acts" },
         actions.map((a) => h(Button, { key: a.label, ...a }))) : null),
-    features.length ? h(LicenseFeatures, { features, counts }) : null);
+    features.length ? h(LicenseFeatures, { features, counts, switches }) : null);
 }
 
 // LicenseBadge is license show's word, Free, Trial or Licensed, in the warn colour when the answer warns (ADR-L3).

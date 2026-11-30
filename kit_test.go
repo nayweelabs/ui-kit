@@ -621,3 +621,42 @@ func TestTheBarBadgeOpensTheLicensePanel(t *testing.T) {
 		t.Errorf("bar draws a trial-key button:\n%s", html)
 	}
 }
+
+// Each feature row gets a switch from the app's GET /api/features: it asks first and posts the feature and its new state to the app.
+// An enterprise feature a license closes has no usable switch, and a free feature's switch is never locked (ADR-L2).
+func TestFeatureSwitchesAskFirstAndALicenseLocksOnlyAnEnterpriseFeature(t *testing.T) {
+	rows := []kit.LicenseFeature{
+		{ID: "events", Title: "Live events", Tier: "enterprise", By: "license", From: "none"},
+		{ID: "layout", Title: "Layout", Tier: "free", On: true, From: "none"},
+		{ID: "odd", Title: "Odd", Tier: "free", By: "license", From: "none"},
+		{ID: "tracing", Title: "Tracing", Tier: "free", From: "none"},
+	}
+	switches := &kit.FeatureSwitches{Action: "/settings/features", Features: []kit.FeatureState{
+		{ID: "events", Title: "Live events", Tier: "enterprise", By: "license"},
+		{ID: "layout", Title: "Layout", Tier: "free", On: true},
+		{ID: "odd", Title: "Odd", Tier: "free", By: "license"},
+	}}
+	var b bytes.Buffer
+	if err := kit.Render(&b, "ui/license", kit.License{Show: kit.LicenseShow{State: "free", Features: rows}, Switches: switches}); err != nil {
+		t.Fatal(err)
+	}
+	html := b.String()
+	for _, want := range []string{
+		`<th scope="col">Switch</th>`,
+		`<button class="ui-switch" type="button" role="switch" aria-checked="false" disabled title="Locked: needs a license or trial"><span class="ui-sr">events: locked, needs a license or trial</span></button>`,
+		`<form class="ui-license-switch" method="post" action="/settings/features"><input type="hidden" name="feature" value="layout"><button class="ui-switch" type="submit" name="on" value="false" role="switch" aria-checked="true" data-ui-confirm="Switch off Layout?" data-ui-confirm-label="Switch off" aria-haspopup="dialog">`,
+		`<input type="hidden" name="feature" value="odd"><button class="ui-switch" type="submit" name="on" value="true" role="switch" aria-checked="false" data-ui-confirm="Switch on Odd?"`,
+		`<td>free, no license needed</td><td></td></tr>`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("license lacks %q:\n%s", want, html)
+		}
+	}
+	b.Reset()
+	if err := kit.Render(&b, "ui/license", kit.License{Show: kit.LicenseShow{State: "free", Features: rows}}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "ui-switch") || strings.Contains(b.String(), ">Switch</th>") {
+		t.Errorf("license without switches draws one:\n%s", b.String())
+	}
+}

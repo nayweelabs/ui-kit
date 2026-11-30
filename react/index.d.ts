@@ -83,7 +83,10 @@ export interface LicenseShow { state: "free" | "trial" | "licensed"; endedOn?: s
 export interface LicenseList { licenses: LicenseFile[]; refused: RefusedFile[] }
 export interface LicensePanelProps { show: LicenseShow; actions?: ButtonProps[] }
 export interface LicenseLightProps extends LicensePanelProps { id?: string; href?: string; open?: boolean }
-export interface LicenseProps { show: LicenseShow; list?: LicenseList; version?: string; actions?: ButtonProps[] }
+export interface FeatureState { id: string; title: string; covers: string; needs?: FeatureValue[]; startsOff?: true; tier?: "free" | "enterprise"; on: boolean; by?: string; missing?: FeatureValue[] }
+export interface FeatureSwitches { action?: string; features: FeatureState[]; onSwitch?: (id: string, on: boolean) => void }
+export interface LicenseFeaturesProps extends Partial<Pick<LicenseShow, "features" | "counts">> { switches?: FeatureSwitches }
+export interface LicenseProps { show: LicenseShow; list?: LicenseList; version?: string; switches?: FeatureSwitches; actions?: ButtonProps[] }
 export interface LocationsProps { home?: string; items?: Location[] }
 export interface DrawerProps { id: string; title: string; open?: boolean; onClose?: () => void; children?: ReactNode }
 export interface LightDetail { label: string; value: string }
@@ -133,7 +136,7 @@ export function License(props: LicenseProps): ReactElement;
 export function LicenseBadge(props: Pick<LicenseShow, "state" | "warn">): ReactElement;
 export function LicensePanel(props: LicensePanelProps): ReactElement;
 export function LicenseLight(props: LicenseLightProps): ReactElement;
-export function LicenseFeatures(props: Partial<Pick<LicenseShow, "features" | "counts">>): ReactElement;
+export function LicenseFeatures(props: LicenseFeaturesProps): ReactElement;
 export function Drawer(props: DrawerProps): ReactElement;
 export function ThemeToggle(): ReactElement;
 export function Light(props: LightProps): ReactElement;

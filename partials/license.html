@@ -44,7 +44,7 @@
 {{- end}}
 </div>
 {{- if .Show.Features}}
-{{template "ui/license-features" .Show}}
+{{template "ui/license-features" .Table}}
 {{- end}}
 </section>
 {{- end}}
@@ -53,10 +53,10 @@
 <div class="ui-list ui-license-features" role="region" aria-label="Features" tabindex="0">
 <div class="ui-license-head"><h3>Features</h3><span>{{.Counts.Free}} free</span><span>{{.Counts.Enterprise}} enterprise</span><span>{{.Counts.On}} on</span><span>{{.Counts.Locked}} locked</span></div>
 <table>
-<thead><tr><th scope="col">Feature</th><th scope="col">Tier</th><th scope="col">State</th><th scope="col">Why</th><th scope="col">Unlocked by</th></tr></thead>
+<thead><tr><th scope="col">Feature</th><th scope="col">Tier</th><th scope="col">State</th><th scope="col">Why</th><th scope="col">Unlocked by</th>{{if .Switches}}<th scope="col">Switch</th>{{end}}</tr></thead>
 <tbody>
 {{- range .Features}}
-<tr><td><code class="ui-license-id"{{with .Title}} title="{{.}}"{{end}}>{{.ID}}</code>{{with .Covers}}<span class="ui-item-sub">{{.}}</span>{{end}}</td><td>{{if eq .Tier "enterprise"}}<span class="ui-license-tier" data-tier="enterprise">Enterprise</span>{{else}}<span class="ui-license-tier">Free</span>{{end}}</td><td>{{template "ui/license-state" .}}</td><td>{{template "ui/license-why" .}}</td><td>{{template "ui/license-from" .}}</td></tr>
+<tr><td><code class="ui-license-id"{{with .Title}} title="{{.}}"{{end}}>{{.ID}}</code>{{with .Covers}}<span class="ui-item-sub">{{.}}</span>{{end}}</td><td>{{if eq .Tier "enterprise"}}<span class="ui-license-tier" data-tier="enterprise">Enterprise</span>{{else}}<span class="ui-license-tier">Free</span>{{end}}</td><td>{{template "ui/license-state" .}}</td><td>{{template "ui/license-why" .}}</td><td>{{template "ui/license-from" .}}</td>{{if $.Switches}}<td>{{with $.Switch .ID}}{{if .Locked}}<button class="ui-switch" type="button" role="switch" aria-checked="{{.On}}" disabled title="Locked: needs a license or trial"><span class="ui-sr">{{.ID}}: locked, needs a license or trial</span></button>{{else}}<form class="ui-license-switch" method="post" action="{{$.Switches.Action}}"><input type="hidden" name="feature" value="{{.ID}}"><button class="ui-switch" type="submit" name="on" value="{{if .On}}false{{else}}true{{end}}" role="switch" aria-checked="{{.On}}" data-ui-confirm="Switch {{if .On}}off{{else}}on{{end}} {{orDefault .ID .Title}}?" data-ui-confirm-label="Switch {{if .On}}off{{else}}on{{end}}" aria-haspopup="dialog"><span class="ui-sr">{{.ID}}</span></button></form>{{end}}{{end}}</td>{{end}}</tr>
 {{- end}}
 </tbody>
 </table>
@@ -83,7 +83,7 @@
 <div class="ui-license-acts">{{range .Actions}}{{template "ui/button" .}}{{end}}</div>
 {{- end}}
 {{- if .Show.Features}}
-{{template "ui/license-features" .Show}}
+{{template "ui/license-features" .Show.Table}}
 {{- end}}
 </div>
 {{- end}}

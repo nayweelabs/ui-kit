@@ -8,13 +8,24 @@ import { Bar, License, LicenseFeatures, LicenseLight } from "./index.js";
 const read = (name) => readFileSync(new URL(`../testdata/golden/${name}`, import.meta.url), "utf8");
 // same is markup with each tag's attributes in one order, since React and html/template write them in their own.
 const same = (html) => html.replace(/\n/g, "").replace(/<([a-z]+)((?:\s+[^\s=>]+(?:="[^"]*")?)*)>/g, (_, tag, attrs) => `<${tag}${(attrs.match(/\s+[^\s=>]+(?:="[^"]*")?/g) || []).map((a) => a.trim()).sort().map((a) => " " + a).join("")}>`);
+// asks takes the questions out of a drawing: React's ConfirmForm asks in a dialog of its own, the Go partial in data-ui-confirm for kit.js; both must ask the same, with the same confirm button.
+const reactAsks = (html) => {
+  const asked = [...html.matchAll(/<dialog [^>]*><form method="dialog"><h2 [^>]*>([^<]*)<\/h2>.*?<button [^>]*value="confirm"[^>]*>([^<]*)<\/button><\/div><\/form><\/dialog>/g)].map((m) => [m[1], m[2]]);
+  return { html: html.replace(/<dialog [\s\S]*?<\/dialog>/g, "").replace(/\/>/g, ">").replace(/ disabled=""/g, " disabled"), asked };
+};
+const goAsks = (html) => {
+  const asked = [...html.matchAll(/ data-ui-confirm="([^"]*)" data-ui-confirm-label="([^"]*)"/g)].map((m) => [m[1], m[2]]);
+  return { html: html.replace(/ data-ui-confirm="[^"]*" data-ui-confirm-label="[^"]*"/g, ""), asked };
+};
 const parts = { "ui/license": License, "ui/license-features": LicenseFeatures, "ui/license-light": LicenseLight };
 
 // The cases are the Go preview's own (written by go test -run Golden -update), so React must draw each Go golden.
 for (const [name, { template, props }] of Object.entries(JSON.parse(read("license-cases.json")))) {
   test(`license ${name} draws the same markup as the Go partial`, () => {
     // data-ui-light is kit.js's hook to make the badge a button that opens the panel; React draws the button itself.
-    assert.equal(same(render(h(parts[template], props))), same(read(`license--${name}.html`).replace(" data-ui-light", ' role="button"')));
+    const r = reactAsks(render(h(parts[template], props))), g = goAsks(read(`license--${name}.html`).replace(" data-ui-light", ' role="button"'));
+    assert.equal(same(r.html), same(g.html));
+    assert.deepEqual(r.asked, g.asked);
   });
 }
 
@@ -55,4 +66,18 @@ test("the bar's badge links to the Settings page and holds the hidden License pa
   assert.match(html, /<p class="ui-license-sentence">Trial: 2 days left, until 2026-11-27.<\/p>/);
   assert.match(html, />Add a license<\/a>/);
   assert.doesNotMatch(html, /trial key/i);
+});
+
+test("a feature switch asks first, then hands the feature and its new state to onSwitch; a license locks only an enterprise feature", () => {
+  const features = [
+    { id: "events", tier: "enterprise", on: false, by: "license", from: "none" },
+    { id: "layout", tier: "free", on: true, from: "none" },
+    { id: "odd", tier: "free", on: false, by: "license", from: "none" },
+  ];
+  const html = render(h(LicenseFeatures, { features, switches: { action: "/settings/features", features: features.map(({ from, ...f }) => ({ title: f.id, covers: "", ...f })) } }));
+  assert.match(html, /<button class="ui-switch" type="button" role="switch" aria-checked="false" disabled="" title="Locked: needs a license or trial">/);
+  assert.match(html, /<input type="hidden" name="feature" value="layout"\/><button class="ui-switch" type="submit" value="false" role="switch" aria-checked="true" aria-haspopup="dialog" name="on">/);
+  assert.match(html, /<input type="hidden" name="feature" value="odd"\/><button class="ui-switch" type="submit" value="true"/);
+  assert.match(html, /<h2 class="ui-dialog-title" id="switch-layout-title">Switch off layout\?<\/h2>/);
+  assert.doesNotMatch(render(h(LicenseFeatures, { features })), /ui-switch|>Switch<\/th>/);
 });
