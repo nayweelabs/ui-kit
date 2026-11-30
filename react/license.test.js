@@ -25,5 +25,5 @@ test("license draws a state and a closing word it has no words for as given", ()
 });
 
 test("a button that goes to another site opens in a new tab, as the Go partial does", () => {
-  assert.match(render(h(License, { show: { state: "free", build: { release: true } }, trial: "https://example.com/trial-key" })), /href="https:\/\/example.com\/trial-key" target="_blank" rel="noopener noreferrer"/);
+  assert.match(render(h(License, { show: { state: "free", build: { release: true } }, actions: [{ label: "Buy a license", href: "https://example.com/buy" }] })), /href="https:\/\/example.com\/buy" target="_blank" rel="noopener noreferrer"/);
 });

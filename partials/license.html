@@ -4,10 +4,7 @@
 <section class="ui-license" aria-label="License and features" data-state="{{.Show.State}}">
 <div class="ui-license-card"{{if .Show.Warn}} data-tone="warn"{{else if eq .Show.State "trial"}} data-tone="info"{{end}}>
 <div class="ui-license-main">
-<div class="ui-license-top">{{template "ui/license-badge" .Show.State}}{{if not .Show.Build.Release}}<span class="ui-pill" data-tone="warn">Dev build</span>{{end}}<b class="ui-license-title">{{with .Show.EndedOn}}License ended on <code>{{.}}</code>{{else}}{{template "ui/license-title" .Show.State}}{{end}}</b></div>
-{{- with .Show.Sentence}}
-<p class="ui-license-line">{{.}}</p>
-{{- end}}
+<div class="ui-license-top">{{template "ui/license-badge" .Show}}{{if not .Show.Build.Release}}<span class="ui-pill" data-tone="warn">Dev build</span>{{end}}<b class="ui-license-title">{{with .Show.Sentence}}{{.}}{{else}}{{with .Show.EndedOn}}License ended on <code>{{.}}</code>{{else}}{{template "ui/license-title" .Show.State}}{{end}}{{end}}</b></div>
 <p class="ui-license-line">{{template "ui/license-line" .Show.State}}</p>
 {{- if not .Show.Build.Release}}
 <p class="ui-license-line">This build is not a release, so it accepts only dev-key licenses and keeps its files in its -dev folders.</p>
@@ -21,12 +18,12 @@
 {{- if .List.Licenses}}
 <ul class="ui-license-files" aria-label="Licenses">
 {{- range .List.Licenses}}
-<li><code>{{.ID}}</code><span>{{.For}}</span><span class="ui-pill">{{template "ui/license-place" .Place}}</span>{{if .Active}}<span class="ui-pill" data-tone="good">Active</span>{{end}}<span class="ui-item-sub">{{if .Until}}until {{end}}{{template "ui/license-until" .}}</span></li>
+<li><code>{{.ID}}</code><span>{{.For}}</span><span class="ui-pill">{{template "ui/license-place" .Place}}</span>{{if .Active}}<span class="ui-pill" data-tone="{{if .Ended}}warn{{else}}good{{end}}">Active</span>{{end}}<span class="ui-item-sub">{{if .Until}}until {{end}}{{template "ui/license-until" .}}</span></li>
 {{- end}}
 </ul>
 {{- end}}
 {{- range .List.Refused}}
-<p class="ui-license-refused"><span class="ui-dot" data-tone="warn"></span><span>Not taken: <code>{{.File}}</code>: {{template "ui/license-refused" .Reason}}</span></p>
+<p class="ui-license-refused"><span class="ui-dot" data-tone="warn"></span><span>Not taken: {{with .ID}}<code>{{.}}</code> in {{end}}<code>{{.File}}</code>: {{template "ui/license-refused" .Reason}}</span></p>
 {{- end}}
 </div>
 <dl class="ui-license-facts">
@@ -40,9 +37,8 @@
 {{- end}}
 <div><dt>This build</dt><dd>{{if .Show.Build.Release}}release{{with .Version}} <code>{{.}}</code>{{end}} (prod){{else}}PREVIEW{{with .Version}} <code>{{.}}</code>{{end}}{{end}}</dd></div>
 </dl>
-{{- if or .Trial .Actions}}
+{{- if .Actions}}
 <div class="ui-license-acts">
-{{- with .TrialButton}}{{template "ui/button" .}}{{end}}
 {{- range .Actions}}{{template "ui/button" .}}{{end -}}
 </div>
 {{- end}}
@@ -69,7 +65,7 @@
 {{- end}}
 
 {{define "ui/license-badge" -}}
-{{if eq . "licensed"}}<span class="ui-license-tier" data-tier="enterprise">Enterprise</span>{{else if eq . "trial"}}<span class="ui-pill" data-tone="info">Trial</span>{{else if eq . "free"}}<span class="ui-pill">Free</span>{{else}}<span class="ui-pill">{{.}}</span>{{end}}
+{{if eq .State "licensed"}}<span class="ui-license-tier" data-tier="enterprise"{{if .Warn}} data-tone="warn"{{end}}>Enterprise</span>{{else if eq .State "trial"}}<span class="ui-pill" data-tone="{{if .Warn}}warn{{else}}info{{end}}">Trial</span>{{else}}<span class="ui-pill"{{if .Warn}} data-tone="warn"{{end}}>{{if eq .State "free"}}Free{{else}}{{.State}}{{end}}</span>{{end}}
 {{- end}}
 
 {{define "ui/license-title" -}}
@@ -77,7 +73,7 @@
 {{- end}}
 
 {{define "ui/license-line" -}}
-{{if eq . "free"}}Every free feature works. Enterprise features are locked until a license or the trial opens them; what they made stays readable.{{else if eq . "trial"}}Until the trial ends you can use everything, and each enterprise feature is marked as enterprise. After that, free features keep working and enterprise ones lock again.{{else if eq . "licensed"}}The active license names the enterprise features it opens. When it ends, they lock again; what they made stays readable.{{end}}
+{{if eq . "free"}}Every free feature works. Enterprise features are locked until a license opens them; what they made stays readable.{{else if eq . "trial"}}Until the trial ends you can use everything, and each enterprise feature is marked as enterprise. After that, free features keep working and enterprise ones lock again.{{else if eq . "licensed"}}The active license names the enterprise features it opens. When it ends, they lock again; what they made stays readable.{{end}}
 {{- end}}
 
 {{define "ui/license-place" -}}
@@ -85,7 +81,7 @@
 {{- end}}
 
 {{define "ui/license-until" -}}
-{{if .Until}}<code>{{.Until}}</code>{{if .Ended}} (ended){{end}}{{else}}never ends{{end}}
+{{range $i, $n := .LineNames}}{{if $i}}, {{end}}{{$n}}{{end}}{{if .LineNames}} · {{end}}{{if .Until}}<code>{{.Until}}</code>{{if .Ended}} (ended){{end}}{{else}}never ends{{end}}
 {{- end}}
 
 {{define "ui/license-refused" -}}

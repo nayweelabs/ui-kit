@@ -483,7 +483,6 @@
     ],
     "state": "free"
    },
-   "trial": "https://example.com/trial-key",
    "version": "v9.4.1"
   }
  },
@@ -836,7 +835,6 @@
     },
     "warn": true
    },
-   "trial": "https://example.com/trial-key",
    "version": "v9.4.1"
   }
  },

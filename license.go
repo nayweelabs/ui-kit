@@ -1,12 +1,18 @@
 package kit
 
+import (
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+)
+
 // License is the License and features section of a Settings page ("ui/license"): the app's two license answers as they are, drawn as given.
-// Each field's meaning is said once, in the contracts schemas (mankit/v3 license-show and license-list); a test holds these types to them.
+// Each field's meaning is said once, in the contracts schemas (mankit/v3 license-show and license-list); the tests in contracttest/ hold these types to them.
 type License struct {
 	Show    LicenseShow `json:"show"`              // GET /api/license, as `<app> license show` answers
 	List    LicenseList `json:"list"`              // GET /api/licenses, as `<app> license list` answers
 	Version string      `json:"version,omitempty"` // the version of the running build, as the page already has it
-	Trial   string      `json:"trial,omitempty"`   // where to ask for a trial key, drawn as a button; the app sets it only when use is free
 	Actions []Button    `json:"-"`                 // the app's own buttons, such as Add a license
 }
 
@@ -17,7 +23,7 @@ type LicenseShow struct {
 	Sentence string           `json:"sentence,omitempty"`
 	Warn     bool             `json:"warn,omitempty"`
 	Build    LicenseBuild     `json:"build"`
-	License  *LicenseFile     `json:"license,omitempty"` // the active license; nil when none is active
+	License  *LicenseFile     `json:"license,omitempty"`
 	Trial    *LicenseTrial    `json:"trial,omitempty"`
 	Counts   LicenseCounts    `json:"counts"`
 	Features []LicenseFeature `json:"features"`
@@ -42,10 +48,10 @@ type LicenseFile struct {
 	Lines    map[string][]int `json:"lines,omitempty"`
 	Issued   string           `json:"issued"`
 	Until    string           `json:"until,omitempty"`
-	DaysLeft *int             `json:"daysLeft,omitempty"` // absent when the license never ends, and 0 once it has ended
+	DaysLeft *int             `json:"daysLeft,omitempty"`
 	Ended    bool             `json:"ended"`
 	KeyID    string           `json:"keyId"`
-	Window   *Window          `json:"window,omitempty"` // with it, a countdown bar of DaysLeft
+	Window   *Window          `json:"window,omitempty"`
 	Active   bool             `json:"active"`
 }
 
@@ -54,7 +60,7 @@ type LicenseTrial struct {
 	Until    string  `json:"until"`
 	DaysLeft int     `json:"daysLeft"`
 	Ended    bool    `json:"ended"`
-	Window   *Window `json:"window,omitempty"` // with it, a countdown bar of DaysLeft
+	Window   *Window `json:"window,omitempty"`
 }
 
 // RefusedFile is one of license list refused: a file the app read but did not take.
@@ -73,7 +79,7 @@ type LicenseCounts struct {
 	Locked     int `json:"locked"`
 }
 
-// Window is the countdown's length, which the bar draws DaysLeft against.
+// Window is license list window: the countdown a bar draws DaysLeft against.
 type Window struct {
 	Of int `json:"of"`
 }
@@ -99,10 +105,13 @@ type FeatureValue struct {
 	Purpose string `json:"purpose"`
 }
 
-// TrialButton is the button that says how to get a trial key, or nil without Trial.
-func (l License) TrialButton() *Button {
-	if l.Trial == "" {
-		return nil
+// LineNames is the product lines the license opens as a reader names them, such as "Designer 1", in product order.
+func (f LicenseFile) LineNames() []string {
+	var names []string
+	for _, product := range slices.Sorted(maps.Keys(f.Lines)) {
+		for _, line := range f.Lines[product] {
+			names = append(names, strings.ToUpper(product[:min(1, len(product))])+product[min(1, len(product)):]+" "+strconv.Itoa(line))
+		}
 	}
-	return &Button{Label: "How to get a trial key", Variant: "primary", Href: l.Trial}
+	return names
 }
