@@ -252,20 +252,14 @@ func SampleLicenses() map[string]kit.License {
 			Version: "main@3d91aef", Actions: []kit.Button{{Label: "Add a dev license", Href: "#add-license"}, showLicense}},
 	}
 	for name, l := range all {
-		l.Switches = switches(l.Show.Features)
+		l.Switches = switches
 		all[name] = l
 	}
 	return all
 }
 
-// switches is the app's GET /api/features answer that agrees with license show's rows fs, posted to the gallery's own action.
-func switches(fs []kit.LicenseFeature) *kit.FeatureSwitches {
-	states := []kit.FeatureState{}
-	for _, f := range fs {
-		states = append(states, kit.FeatureState{ID: f.ID, Title: f.Title, Covers: f.Covers, Needs: f.Needs, StartsOff: f.StartsOff, Tier: f.Tier, On: f.On, By: f.By, Missing: f.Missing})
-	}
-	return &kit.FeatureSwitches{Action: "#feature", Features: states}
-}
+// switches gives each license show row a switch that posts to the gallery's own action.
+var switches = &kit.FeatureSwitches{Action: "#feature"}
 
 // licensedFeatures is events and telemetry from the license, telemetry on but missing a value.
 func licensedFeatures() []kit.LicenseFeature {
@@ -304,7 +298,7 @@ func Parts() []Part {
 		{"crumb", "Breadcrumb", ".ui-crumb", "Where this page sits, for pages two or more levels down.", []string{"The last item is the current page and is not a link."}},
 		{"dialog", "Modal", "dialog.ui-dialog", "Asks before acting.", []string{"Native <dialog>: traps focus, closes on Escape. Cancel gets first focus. The confirm button repeats the verb and the count."}},
 		{"confirm-settings", "How changes ask", ".ui-confirm-settings · .ui-choice", "Settings: the user picks, per action type, how a change asks.", []string{"Type the name, Ask y/N, or Don’t ask. By default every type asks y/N, delete included; a change to the system itself asks for the name.", "Each row says the style in use and where it comes from: this app or default.", "Use the default drops this app's own value. Remember my answer sets it."}},
-		{"license", "License and features", ".ui-license · .ui-license-light · .ui-license-tier", "On a Settings page: the app's license show (GET /api/license) and license list (GET /api/licenses), drawn as given; what each field means is said in the contracts schemas (mankit/v3 license-show and license-list).", []string{"The badge and the card take the answer's state and warn.", "The answer's sentence is the headline, word for word; without one, the state's own headline.", "Each license shows its place, the lines it opens or its last day, and the active one is marked; each refused file shows its id and why.", "The features are drawn in their order, with the counts and the countdown.", "With Switches (the app's GET /api/features), each row has an on/off switch that asks first and posts to the app; an enterprise feature a license closes has no usable switch, and a free feature's switch is never locked.", "In the top bar (kit.Bar.License) the badge says Free, Trial or Licensed, warn-coloured when the answer warns, and opens the License panel: the badge, the sentence, the app's actions and the features, from license show alone."}},
+		{"license", "License and features", ".ui-license · .ui-license-light · .ui-license-tier · .ui-license-switch", "On a Settings page: the app's license show (GET /api/license) and license list (GET /api/licenses), drawn as given; what each field means is said in the contracts schemas (mankit/v3 license-show and license-list).", []string{"The badge and the card take the answer's state and warn.", "The answer's sentence is the headline, word for word; without one, the state's own headline.", "Each license shows its place, the lines it opens or its last day, and the active one is marked; each refused file shows its id and why.", "The features are drawn in their order, with the counts and the countdown.", "With Switches (the app's action), each row of license show has an on/off switch that asks first and posts to the app; a row a license locks has a locked switch that says why.", "In the top bar (kit.Bar.License) the badge says Free, Trial or Licensed, warn-coloured when the answer warns, and opens the License panel: the badge, the sentence, the app's actions and the features, from license show alone."}},
 		{"locations", "Where things are kept", ".ui-locations", "On a Settings page: where the app keeps its config and data.", []string{"The app passes the real paths; the home folder shows as ~.", "Each path is a copy button that copies the full path."}},
 		{"drawer", "Drawer", "dialog.ui-drawer", "Detail next to the list you came from.", []string{"On a phone the drawer becomes a full page."}},
 		{"star", "Focus marker", ".ui-star", "A yellow star: this is what we focus on now.", []string{"Only --ui-focus draws it, and it draws nothing else.", "If more than three things carry a star, nothing is in focus.", "Whether a thing is in focus is data (focus: true), never decided by the UI."}},
@@ -439,7 +433,7 @@ func Cases() []Case {
 		{Part: "license", State: "dev-build", Note: "A build that is not a release, beside its license state; a prod-key org license and an old license file are not taken.", Items: one("ui/license", lic["dev-build"])},
 		{Part: "license", State: "panel-trial-last-days", Note: "The top bar's badge with its License panel open: the answer's warn colours the badge, its sentence is shown as given, then the add license action and the features.", Items: one("ui/license-light", kit.LicenseLight{ID: "license-panel-trial", Href: "#license", Show: lic["trial-last-days"].Show, Actions: []kit.Button{addLicense}, Open: true})},
 		{Part: "license", State: "panel-licensed", Note: "The License panel of a licensed app.", Items: one("ui/license-light", kit.LicenseLight{ID: "license-panel-licensed", Href: "#license", Show: lic["licensed"].Show, Actions: []kit.Button{addLicense}, Open: true})},
-		{Part: "license", State: "locked-row", Note: "An enterprise feature no license or trial opens; its switch cannot be used.", Items: one("ui/license-features", kit.LicenseFeatures{Features: []kit.LicenseFeature{lockedEvents}, Counts: kit.LicenseCounts{Enterprise: 1, Locked: 1}, Switches: switches([]kit.LicenseFeature{lockedEvents})})},
+		{Part: "license", State: "locked-row", Note: "An enterprise feature no license or trial opens; its switch is locked and says why.", Items: one("ui/license-features", kit.LicenseFeatures{Features: []kit.LicenseFeature{lockedEvents}, Counts: kit.LicenseCounts{Enterprise: 1, Locked: 1}, Switches: switches})},
 		{Part: "license", State: "broken-row", Note: "An enterprise feature that is on but cannot run: a value it needs is not set.", Items: one("ui/license-features", kit.LicenseFeatures{Features: []kit.LicenseFeature{brokenTelemetry}, Counts: kit.LicenseCounts{Enterprise: 1, On: 1}})},
 		{Part: "locations", State: "kanban", Items: one("ui/locations", kit.Locations{Home: "/home/ada", Items: []kit.Location{{Label: "This app’s config", Path: "/home/ada/.config/elderlygate/kanban/config.yaml"}, {Label: "This app’s data", Path: "/home/ada/.local/share/elderlygate/kanban/"}, {Label: "Board", Path: "/srv/work/kit/.kanban"}}})},
 		{Part: "confirm-settings", State: "chosen", Note: "In kanban: move is this app's own (Remember my answer), the rest are defaults; deleting a board is a change to the system, so delete says so (System); Use the default drops a type from this app's config.", Items: one("ui/confirm-settings", kit.ConfirmSettings{Action: "#settings", Types: []string{"edit", "move", "archive", "delete"}, App: map[string]string{"move": kit.AskNever}, System: []string{"delete"}})},

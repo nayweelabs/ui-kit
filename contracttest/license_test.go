@@ -28,7 +28,6 @@ const (
 	showSchema    = "mankit/v3/license-show.schema.json"
 	listSchema    = "mankit/v3/license-list.schema.json"
 	licenseSchema = "mankit/v3/license.schema.json"
-	defsSchema    = "mankit/v1/defs.schema.json"
 )
 
 // licenseTypes are the kit's license types, their React twins in react/index.d.ts, and the schema object each is held to.
@@ -48,7 +47,6 @@ var licenseTypes = []struct {
 	{kit.LicenseFile{}, "LicenseFile", listSchema, "/$defs/license"},
 	{kit.RefusedFile{}, "RefusedFile", listSchema, "/$defs/refused"},
 	{kit.Window{}, "LicenseWindow", listSchema, "/$defs/window"},
-	{kit.FeatureState{}, "FeatureState", defsSchema, "/$defs/featureState"},
 }
 
 // loc is where a schema node sits: its file in contracts.FS and its JSON pointer.
@@ -269,30 +267,11 @@ func TestLicenseCasesAreAnswersTheSchemasTake(t *testing.T) {
 			case d.Show.License != nil && !reflect.DeepEqual(*d.Show.License, active[0]):
 				t.Errorf("license case %s: show's license differs from list's active row:\n%+v\n%+v", c.State, *d.Show.License, active[0])
 			}
-			validateSwitches(t, c.State, d.Switches)
 		case kit.LicenseFeatures:
 			// The rows go into the sample's license show, so the schema's feature def judges them.
 			validate(t, c.State, showSchema, nil, map[string]any{"features": d.Features, "counts": d.Counts})
-			validateSwitches(t, c.State, d.Switches)
 		default:
 			t.Errorf("license case %s draws %T, which this test does not know", c.State, d)
-		}
-	}
-}
-
-// validateSwitches checks that each feature state of switches is a featureState (mankit/v1 defs), as GET /api/features answers it.
-func validateSwitches(t *testing.T, state string, switches *kit.FeatureSwitches) {
-	t.Helper()
-	if switches == nil {
-		return
-	}
-	for _, f := range switches.Features {
-		doc, err := json.Marshal(map[string]any{"featureState": f})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := contracts.Validate(defsSchema, doc); err != nil {
-			t.Errorf("license case %s: switch %s: %v", state, f.ID, err)
 		}
 	}
 }

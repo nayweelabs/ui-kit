@@ -154,57 +154,7 @@
     "state": "licensed"
    },
    "switches": {
-    "action": "#feature",
-    "features": [
-     {
-      "covers": "GET /api/events, the live stream of what changed",
-      "id": "events",
-      "on": true,
-      "startsOff": true,
-      "tier": "enterprise",
-      "title": "Live events"
-     },
-     {
-      "by": "default",
-      "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
-      "id": "telemetry",
-      "on": false,
-      "startsOff": true,
-      "tier": "enterprise",
-      "title": "Telemetry"
-     },
-     {
-      "covers": "apply, edit, connect, delete, focus, the design files and word lists",
-      "id": "edit",
-      "on": true,
-      "tier": "free",
-      "title": "Edit"
-     },
-     {
-      "covers": "moving, tidying and arranging boxes and lines",
-      "id": "layout",
-      "on": true,
-      "tier": "free",
-      "title": "Layout"
-     },
-     {
-      "by": "default",
-      "covers": "saved requests, runs and suites",
-      "id": "tracing",
-      "on": false,
-      "startsOff": true,
-      "tier": "free",
-      "title": "Tracing"
-     },
-     {
-      "by": "switch",
-      "covers": "reading a project’s code into documents",
-      "id": "workshop",
-      "on": false,
-      "tier": "free",
-      "title": "Workshop"
-     }
-    ]
+    "action": "#feature"
    },
    "version": "main@3d91aef"
   }
@@ -324,58 +274,7 @@
     "warn": true
    },
    "switches": {
-    "action": "#feature",
-    "features": [
-     {
-      "by": "license",
-      "covers": "GET /api/events, the live stream of what changed",
-      "id": "events",
-      "on": false,
-      "startsOff": true,
-      "tier": "enterprise",
-      "title": "Live events"
-     },
-     {
-      "by": "license",
-      "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
-      "id": "telemetry",
-      "on": false,
-      "startsOff": true,
-      "tier": "enterprise",
-      "title": "Telemetry"
-     },
-     {
-      "covers": "apply, edit, connect, delete, focus, the design files and word lists",
-      "id": "edit",
-      "on": true,
-      "tier": "free",
-      "title": "Edit"
-     },
-     {
-      "covers": "moving, tidying and arranging boxes and lines",
-      "id": "layout",
-      "on": true,
-      "tier": "free",
-      "title": "Layout"
-     },
-     {
-      "by": "default",
-      "covers": "saved requests, runs and suites",
-      "id": "tracing",
-      "on": false,
-      "startsOff": true,
-      "tier": "free",
-      "title": "Tracing"
-     },
-     {
-      "by": "switch",
-      "covers": "reading a project’s code into documents",
-      "id": "workshop",
-      "on": false,
-      "tier": "free",
-      "title": "Workshop"
-     }
-    ]
+    "action": "#feature"
    },
    "version": "v9.4.1"
   }
@@ -501,57 +400,7 @@
     "warn": true
    },
    "switches": {
-    "action": "#feature",
-    "features": [
-     {
-      "covers": "GET /api/events, the live stream of what changed",
-      "id": "events",
-      "on": true,
-      "startsOff": true,
-      "tier": "enterprise",
-      "title": "Live events"
-     },
-     {
-      "by": "default",
-      "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
-      "id": "telemetry",
-      "on": false,
-      "startsOff": true,
-      "tier": "enterprise",
-      "title": "Telemetry"
-     },
-     {
-      "covers": "apply, edit, connect, delete, focus, the design files and word lists",
-      "id": "edit",
-      "on": true,
-      "tier": "free",
-      "title": "Edit"
-     },
-     {
-      "covers": "moving, tidying and arranging boxes and lines",
-      "id": "layout",
-      "on": true,
-      "tier": "free",
-      "title": "Layout"
-     },
-     {
-      "by": "default",
-      "covers": "saved requests, runs and suites",
-      "id": "tracing",
-      "on": false,
-      "startsOff": true,
-      "tier": "free",
-      "title": "Tracing"
-     },
-     {
-      "by": "switch",
-      "covers": "reading a project’s code into documents",
-      "id": "workshop",
-      "on": false,
-      "tier": "free",
-      "title": "Workshop"
-     }
-    ]
+    "action": "#feature"
    },
    "version": "v9.4.1"
   }
@@ -640,58 +489,7 @@
     "state": "free"
    },
    "switches": {
-    "action": "#feature",
-    "features": [
-     {
-      "by": "license",
-      "covers": "GET /api/events, the live stream of what changed",
-      "id": "events",
-      "on": false,
-      "startsOff": true,
-      "tier": "enterprise",
-      "title": "Live events"
-     },
-     {
-      "by": "license",
-      "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
-      "id": "telemetry",
-      "on": false,
-      "startsOff": true,
-      "tier": "enterprise",
-      "title": "Telemetry"
-     },
-     {
-      "covers": "apply, edit, connect, delete, focus, the design files and word lists",
-      "id": "edit",
-      "on": true,
-      "tier": "free",
-      "title": "Edit"
-     },
-     {
-      "covers": "moving, tidying and arranging boxes and lines",
-      "id": "layout",
-      "on": true,
-      "tier": "free",
-      "title": "Layout"
-     },
-     {
-      "by": "default",
-      "covers": "saved requests, runs and suites",
-      "id": "tracing",
-      "on": false,
-      "startsOff": true,
-      "tier": "free",
-      "title": "Tracing"
-     },
-     {
-      "by": "switch",
-      "covers": "reading a project’s code into documents",
-      "id": "workshop",
-      "on": false,
-      "tier": "free",
-      "title": "Workshop"
-     }
-    ]
+    "action": "#feature"
    },
    "version": "v9.4.1"
   }
@@ -830,62 +628,7 @@
     "state": "licensed"
    },
    "switches": {
-    "action": "#feature",
-    "features": [
-     {
-      "covers": "GET /api/events, the live stream of what changed",
-      "id": "events",
-      "on": true,
-      "startsOff": true,
-      "tier": "enterprise",
-      "title": "Live events"
-     },
-     {
-      "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
-      "id": "telemetry",
-      "missing": [
-       {
-        "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
-        "purpose": "where telemetry is sent"
-       }
-      ],
-      "on": true,
-      "startsOff": true,
-      "tier": "enterprise",
-      "title": "Telemetry"
-     },
-     {
-      "covers": "apply, edit, connect, delete, focus, the design files and word lists",
-      "id": "edit",
-      "on": true,
-      "tier": "free",
-      "title": "Edit"
-     },
-     {
-      "covers": "moving, tidying and arranging boxes and lines",
-      "id": "layout",
-      "on": true,
-      "tier": "free",
-      "title": "Layout"
-     },
-     {
-      "by": "default",
-      "covers": "saved requests, runs and suites",
-      "id": "tracing",
-      "on": false,
-      "startsOff": true,
-      "tier": "free",
-      "title": "Tracing"
-     },
-     {
-      "by": "switch",
-      "covers": "reading a project’s code into documents",
-      "id": "workshop",
-      "on": false,
-      "tier": "free",
-      "title": "Workshop"
-     }
-    ]
+    "action": "#feature"
    },
    "version": "v9.4.1"
   }
@@ -912,18 +655,7 @@
     }
    ],
    "switches": {
-    "action": "#feature",
-    "features": [
-     {
-      "by": "license",
-      "covers": "GET /api/events, the live stream of what changed",
-      "id": "events",
-      "on": false,
-      "startsOff": true,
-      "tier": "enterprise",
-      "title": "Live events"
-     }
-    ]
+    "action": "#feature"
    }
   }
  },
@@ -1219,57 +951,7 @@
     }
    },
    "switches": {
-    "action": "#feature",
-    "features": [
-     {
-      "covers": "GET /api/events, the live stream of what changed",
-      "id": "events",
-      "on": true,
-      "startsOff": true,
-      "tier": "enterprise",
-      "title": "Live events"
-     },
-     {
-      "by": "default",
-      "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
-      "id": "telemetry",
-      "on": false,
-      "startsOff": true,
-      "tier": "enterprise",
-      "title": "Telemetry"
-     },
-     {
-      "covers": "apply, edit, connect, delete, focus, the design files and word lists",
-      "id": "edit",
-      "on": true,
-      "tier": "free",
-      "title": "Edit"
-     },
-     {
-      "covers": "moving, tidying and arranging boxes and lines",
-      "id": "layout",
-      "on": true,
-      "tier": "free",
-      "title": "Layout"
-     },
-     {
-      "by": "default",
-      "covers": "saved requests, runs and suites",
-      "id": "tracing",
-      "on": false,
-      "startsOff": true,
-      "tier": "free",
-      "title": "Tracing"
-     },
-     {
-      "by": "switch",
-      "covers": "reading a project’s code into documents",
-      "id": "workshop",
-      "on": false,
-      "tier": "free",
-      "title": "Workshop"
-     }
-    ]
+    "action": "#feature"
    },
    "version": "v9.4.1"
   }
@@ -1365,58 +1047,7 @@
     "warn": true
    },
    "switches": {
-    "action": "#feature",
-    "features": [
-     {
-      "by": "license",
-      "covers": "GET /api/events, the live stream of what changed",
-      "id": "events",
-      "on": false,
-      "startsOff": true,
-      "tier": "enterprise",
-      "title": "Live events"
-     },
-     {
-      "by": "license",
-      "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
-      "id": "telemetry",
-      "on": false,
-      "startsOff": true,
-      "tier": "enterprise",
-      "title": "Telemetry"
-     },
-     {
-      "covers": "apply, edit, connect, delete, focus, the design files and word lists",
-      "id": "edit",
-      "on": true,
-      "tier": "free",
-      "title": "Edit"
-     },
-     {
-      "covers": "moving, tidying and arranging boxes and lines",
-      "id": "layout",
-      "on": true,
-      "tier": "free",
-      "title": "Layout"
-     },
-     {
-      "by": "default",
-      "covers": "saved requests, runs and suites",
-      "id": "tracing",
-      "on": false,
-      "startsOff": true,
-      "tier": "free",
-      "title": "Tracing"
-     },
-     {
-      "by": "switch",
-      "covers": "reading a project’s code into documents",
-      "id": "workshop",
-      "on": false,
-      "tier": "free",
-      "title": "Workshop"
-     }
-    ]
+    "action": "#feature"
    },
    "version": "v9.4.1"
   }
@@ -1516,57 +1147,7 @@
     "warn": true
    },
    "switches": {
-    "action": "#feature",
-    "features": [
-     {
-      "covers": "GET /api/events, the live stream of what changed",
-      "id": "events",
-      "on": true,
-      "startsOff": true,
-      "tier": "enterprise",
-      "title": "Live events"
-     },
-     {
-      "by": "default",
-      "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
-      "id": "telemetry",
-      "on": false,
-      "startsOff": true,
-      "tier": "enterprise",
-      "title": "Telemetry"
-     },
-     {
-      "covers": "apply, edit, connect, delete, focus, the design files and word lists",
-      "id": "edit",
-      "on": true,
-      "tier": "free",
-      "title": "Edit"
-     },
-     {
-      "covers": "moving, tidying and arranging boxes and lines",
-      "id": "layout",
-      "on": true,
-      "tier": "free",
-      "title": "Layout"
-     },
-     {
-      "by": "default",
-      "covers": "saved requests, runs and suites",
-      "id": "tracing",
-      "on": false,
-      "startsOff": true,
-      "tier": "free",
-      "title": "Tracing"
-     },
-     {
-      "by": "switch",
-      "covers": "reading a project’s code into documents",
-      "id": "workshop",
-      "on": false,
-      "tier": "free",
-      "title": "Workshop"
-     }
-    ]
+    "action": "#feature"
    },
    "version": "v9.4.1"
   }

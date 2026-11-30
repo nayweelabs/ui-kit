@@ -429,14 +429,15 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-license-id{font-weight:600;color:var(--ui-ink)}
 .ui-license-broken{color:var(--ui-warn)}
 .ui-license-note{margin:0;padding:10px 14px;border-top:1px solid var(--ui-rule);font-size:var(--ui-text-xs);color:var(--ui-muted);line-height:1.5}
-.ui-license-switch{display:inline-flex;margin:0}
-.ui-switch{position:relative;display:inline-block;width:36px;height:20px;padding:0;border:1px solid var(--ui-rule-strong);border-radius:var(--ui-radius-pill);background:var(--ui-sunk);cursor:pointer;vertical-align:middle}
-.ui-switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--ui-muted);transition:left .12s}
-.ui-switch[aria-checked="true"]{background:var(--ui-good-soft);border-color:var(--ui-good)}
-.ui-switch[aria-checked="true"]::after{left:18px;background:var(--ui-good)}
-.ui-switch:focus-visible{outline:2px solid var(--ui-accent);outline-offset:2px}
-.ui-switch:disabled{cursor:not-allowed;opacity:.45}
-@media (forced-colors: active){.ui-license-tier[data-tier="enterprise"]{forced-color-adjust:none;background:CanvasText;color:Canvas}}
+.ui-license-switch-form{display:inline-flex;margin:0}
+.ui-license-switch{position:relative;display:inline-block;width:36px;height:20px;padding:0;border:1px solid var(--ui-rule-strong);border-radius:var(--ui-radius-pill);background:var(--ui-sunk);color:var(--ui-muted);cursor:pointer;vertical-align:middle}
+.ui-license-switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--ui-muted);transition:left .12s}
+.ui-license-switch[aria-checked="true"]{background:var(--ui-good-soft);border-color:var(--ui-good)}
+.ui-license-switch[aria-checked="true"]::after{left:18px;background:var(--ui-good)}
+.ui-license-switch:focus-visible{outline:2px solid var(--ui-accent);outline-offset:2px}
+.ui-license-switch[aria-disabled="true"]{cursor:not-allowed;border-style:dashed}
+.ui-license-switch svg{position:absolute;top:3px;right:3px;width:12px;height:12px}
+@media (forced-colors: active){.ui-license-tier[data-tier="enterprise"]{forced-color-adjust:none;background:CanvasText;color:Canvas}.ui-license-switch{forced-color-adjust:none;background:ButtonFace;border-color:ButtonText;color:ButtonText}.ui-license-switch::after{background:ButtonText}.ui-license-switch[aria-checked="true"]{background:Highlight;border-color:Highlight}.ui-license-switch[aria-checked="true"]::after{background:HighlightText}.ui-license-switch[aria-disabled="true"]{border-color:GrayText;color:GrayText}.ui-license-switch[aria-disabled="true"]::after{background:GrayText}}
 .ui-drawer{position:fixed;inset:0 0 0 auto;margin:0;height:100%;max-height:none;width:min(100vw,380px);border:0;border-left:1px solid var(--ui-rule);padding:16px;background:var(--ui-surface);color:var(--ui-ink);box-shadow:var(--ui-shadow-pop);font-size:var(--ui-text-sm)}
 .ui-drawer[open]{display:grid;align-content:start;gap:10px;animation:ui-slide .18s ease-out}
 .ui-drawer-head{display:flex;justify-content:space-between;align-items:center;gap:8px}

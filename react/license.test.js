@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createElement as h } from "react";
+import { createElement as h, Fragment } from "react";
 import { renderToStaticMarkup as render } from "react-dom/server";
 import { Bar, License, LicenseFeatures, LicenseLight } from "./index.js";
 
@@ -68,16 +68,25 @@ test("the bar's badge links to the Settings page and holds the hidden License pa
   assert.doesNotMatch(html, /trial key/i);
 });
 
-test("a feature switch asks first, then hands the feature and its new state to onSwitch; a license locks only an enterprise feature", () => {
+test("a feature switch is drawn from its license show row, asks first, then hands the feature and its new state to onSwitch; a license locks with its reason", () => {
   const features = [
-    { id: "events", tier: "enterprise", on: false, by: "license", from: "none" },
-    { id: "layout", tier: "free", on: true, from: "none" },
-    { id: "odd", tier: "free", on: false, by: "license", from: "none" },
+    { id: "events", title: "Live events", tier: "enterprise", on: false, by: "license", from: "none" },
+    { id: "layout", title: "Layout", tier: "free", on: true, from: "none" },
+    { id: "tracing", tier: "free", on: false, by: "switch", from: "none" },
   ];
-  const html = render(h(LicenseFeatures, { features, switches: { action: "/settings/features", features: features.map(({ from, ...f }) => ({ title: f.id, covers: "", ...f })) } }));
-  assert.match(html, /<button class="ui-switch" type="button" role="switch" aria-checked="false" disabled="" title="Locked: needs a license or trial">/);
-  assert.match(html, /<input type="hidden" name="feature" value="layout"\/><button class="ui-switch" type="submit" value="false" role="switch" aria-checked="true" aria-haspopup="dialog" name="on">/);
-  assert.match(html, /<input type="hidden" name="feature" value="odd"\/><button class="ui-switch" type="submit" value="true"/);
-  assert.match(html, /<h2 class="ui-dialog-title" id="switch-layout-title">Switch off layout\?<\/h2>/);
-  assert.doesNotMatch(render(h(LicenseFeatures, { features })), /ui-switch|>Switch<\/th>/);
+  const html = render(h(LicenseFeatures, { features, switches: { action: "/settings/features" } }));
+  assert.match(html, /<button class="ui-license-switch" type="button" role="switch" aria-checked="false" aria-disabled="true" title="Locked: needs a license or trial"><svg [^>]*><rect [^>]*><\/rect><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"><\/path><\/svg><span class="ui-sr">Live events<\/span><\/button>/);
+  assert.match(html, /<input type="hidden" name="feature" value="layout"\/><button class="ui-license-switch" type="submit" value="false" role="switch" aria-checked="true" name="on"><span class="ui-sr">Layout<\/span><\/button>/);
+  assert.match(html, /<input type="hidden" name="feature" value="tracing"\/><button class="ui-license-switch" type="submit" value="true" role="switch" aria-checked="false" name="on"><span class="ui-sr">tracing<\/span>/);
+  assert.match(html, /<h2 class="ui-dialog-title" id="[^"]+switch-layout-title">Switch off Layout\?<\/h2>/);
+  assert.doesNotMatch(html, / disabled=""|aria-haspopup/);
+  assert.doesNotMatch(render(h(LicenseFeatures, { features })), /ui-license-switch|>Switch<\/th>/);
+});
+
+test("two features tables on one page give their switch dialogs ids of their own", () => {
+  const features = [{ id: "layout", title: "Layout", tier: "free", on: true, from: "none" }];
+  const html = render(h(Fragment, null, h(LicenseFeatures, { features, switches: { action: "/a" } }), h(LicenseFeatures, { features, switches: { onSwitch: () => {} } })));
+  const ids = [...html.matchAll(/<dialog [^>]*id="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(ids.length, 2);
+  assert.notEqual(ids[0], ids[1]);
 });

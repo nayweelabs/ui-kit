@@ -1,6 +1,6 @@
 // Thin React wrappers over the kit's classes. Plain ES modules with createElement, so consumers need no build step;
 // types are in index.d.ts. Each wrapper draws the same markup as the Go partial of the same name; kit.css does the rest.
-import { Component, createElement as h, Fragment, useEffect, useRef, useState } from "react";
+import { Component, createElement as h, Fragment, useEffect, useId, useRef, useState } from "react";
 
 const cx = (...names) => names.filter(Boolean).join(" ");
 const tone = (t) => (t ? t : undefined);
@@ -15,6 +15,7 @@ const paths = {
   list: [["path", { d: "M2 3.5h12M2 8h12M2 12.5h12", strokeWidth: 1.5 }]],
   theme: [["circle", { cx: 8, cy: 8, r: 5.6, strokeWidth: 1.4 }], ["path", { d: "M8 2.4a5.6 5.6 0 0 1 0 11.2z", fill: "currentColor", stroke: "none" }]],
   close: [["path", { d: "M4 4l8 8M12 4l-8 8", strokeWidth: 1.6 }]],
+  lock: [["rect", { x: 3.5, y: 7, width: 9, height: 7, rx: 1.5 }], ["path", { d: "M5.5 7V5a2.5 2.5 0 0 1 5 0v2" }]],
   eye: [["path", { d: "M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z" }], ["circle", { cx: 8, cy: 8, r: 2 }]],
   edit: [["path", { d: "M10.8 2.7l2.5 2.5-7.6 7.6-3.2.7.7-3.2z" }], ["path", { d: "M9.3 4.2l2.5 2.5" }]],
   github: [["path", { d: "M8 0c4.42 0 8 3.58 8 8a8.01 8.01 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A8 8 0 0 1 0 8c0-4.42 3.58-8 8-8z", fill: "currentColor", stroke: "none" }]],
@@ -393,21 +394,22 @@ function featureWhy(f) {
   return byWords[f.by] || f.by;
 }
 
-// FeatureSwitch is a feature row's on/off switch, drawn from its GET /api/features state: it asks first, then posts feature and on to action, or hands them to onSwitch.
-// An enterprise feature a license closes has no usable switch; a free feature's is never locked (ADR-L2).
-function FeatureSwitch({ state: f, action, onSwitch }) {
-  if (f.tier === "enterprise" && f.by === "license") {
-    return h("button", { className: "ui-switch", type: "button", role: "switch", "aria-checked": String(f.on), disabled: true, title: "Locked: needs a license or trial" }, h("span", { className: "ui-sr" }, f.id + ": locked, needs a license or trial"));
+// FeatureSwitch is a feature row's on/off switch, drawn from license show's row: it asks first, then posts feature and on to action, or hands them to onSwitch.
+// A row a license locks (by: license, as the State column says) has a locked switch that says why and can still take focus.
+function FeatureSwitch({ feature: f, prefix, action, onSwitch }) {
+  const name = f.title || f.id;
+  if (f.by === "license") {
+    return h("button", { className: "ui-license-switch", type: "button", role: "switch", "aria-checked": String(f.on), "aria-disabled": "true", title: "Locked: " + featureWhy(f), onClick: () => {} }, h(Icon, { name: "lock" }), h("span", { className: "ui-sr" }, name));
   }
   const word = f.on ? "off" : "on";
-  return h(ConfirmForm, { id: "switch-" + f.id, className: "ui-license-switch", method: "post", action, question: `Switch ${word} ${f.title || f.id}?`, label: "Switch " + word, onSubmit: onSwitch ? () => onSwitch(f.id, !f.on) : undefined },
+  return h(ConfirmForm, { id: prefix + "switch-" + f.id, className: "ui-license-switch-form", method: "post", action, question: `Switch ${word} ${name}?`, label: "Switch " + word, onSubmit: onSwitch ? () => onSwitch(f.id, !f.on) : undefined },
     h("input", { type: "hidden", name: "feature", value: f.id }),
-    h("button", { className: "ui-switch", type: "submit", name: "on", value: String(!f.on), role: "switch", "aria-checked": String(f.on), "aria-haspopup": "dialog" }, h("span", { className: "ui-sr" }, f.id)));
+    h("button", { className: "ui-license-switch", type: "submit", name: "on", value: String(!f.on), role: "switch", "aria-checked": String(f.on) }, h("span", { className: "ui-sr" }, name)));
 }
 
-// LicenseFeatures is the features table of license show: its features and counts as given, and with switches (the app's GET /api/features) an on/off switch per row.
+// LicenseFeatures is the features table of license show: its features and counts as given, and with switches (the app's action or onSwitch) an on/off switch per row.
 export function LicenseFeatures({ features = [], counts = {}, switches }) {
-  const state = (id) => switches && (switches.features || []).find((s) => s.id === id);
+  const prefix = useId();
   return h("div", { className: "ui-list ui-license-features", role: "region", "aria-label": "Features", tabIndex: 0 },
     h("div", { className: "ui-license-head" }, h("h3", null, "Features"),
       h("span", null, `${counts.free ?? 0} free`), h("span", null, `${counts.enterprise ?? 0} enterprise`), h("span", null, `${counts.on ?? 0} on`), h("span", null, `${counts.locked ?? 0} locked`)),
@@ -421,7 +423,7 @@ export function LicenseFeatures({ features = [], counts = {}, switches }) {
           h("td", null, f.on ? dot(f.missing && f.missing.length ? "warn" : "good", "On") : f.by === "license" ? dot("warn", "Locked", true) : dot("none", "Off")),
           h("td", null, featureWhy(f)),
           h("td", null, ent ? fromWords[f.from] || "none" : "free, no license needed", ent && f.until ? h(Fragment, null, " · until ", h("code", null, f.until)) : null),
-          switches ? h("td", null, state(f.id) ? h(FeatureSwitch, { state: state(f.id), action: switches.action, onSwitch: switches.onSwitch }) : null) : null);
+          switches ? h("td", null, h(FeatureSwitch, { feature: f, prefix, action: switches.action, onSwitch: switches.onSwitch })) : null);
       }))),
     h("p", { className: "ui-license-note" }, "Locked means the feature is enterprise and no valid license or trial names it. What it already made stays readable. Free features never need a license."));
 }

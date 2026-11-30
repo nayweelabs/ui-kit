@@ -17,30 +17,12 @@ type License struct {
 	Actions  []Button         `json:"-"`                  // the app's own buttons, such as Add a license
 }
 
-// FeatureSwitches is the on/off switch of each feature row of the License section.
-// Features is the app's GET /api/features (`<app> feature list`) as it is; each row whose id it lists gets a switch drawn from that state.
+// FeatureSwitches is the on/off switch of each feature row of the License section, drawn from license show's row (Show.Features).
 // A switch asks first, then posts feature (the id) and on (true or false) to Action, where the app runs `<app> feature enable|disable` and refuses a post without confirm=yes (Confirmed).
-// An enterprise feature that a license closes (by: license) has no usable switch; a free feature never needs a license (ADR-L2), so its switch is never locked.
+// A row a license locks (by: license, as the State column says) has a locked switch that says why; the schema gives by: license only to an enterprise feature (ADR-L2).
 type FeatureSwitches struct {
-	Action   string         `json:"action"`
-	Features []FeatureState `json:"features"`
+	Action string `json:"action"`
 }
-
-// FeatureState is one feature of `<app> feature list`: featureState (mankit/v1 defs).
-type FeatureState struct {
-	ID        string         `json:"id"`
-	Title     string         `json:"title"`
-	Covers    string         `json:"covers"`
-	Needs     []FeatureValue `json:"needs,omitempty"`
-	StartsOff bool           `json:"startsOff,omitempty"`
-	Tier      string         `json:"tier,omitempty"`
-	On        bool           `json:"on"`
-	By        string         `json:"by,omitempty"`
-	Missing   []FeatureValue `json:"missing,omitempty"`
-}
-
-// Locked is true for an enterprise feature a license closes: its switch cannot be used. A free feature is never locked (ADR-L2).
-func (f FeatureState) Locked() bool { return f.Tier == "enterprise" && f.By == "license" }
 
 // LicenseFeatures is the features table ("ui/license-features"): license show's features and counts, and the switches when the app gives them.
 type LicenseFeatures struct {
@@ -57,19 +39,6 @@ func (l License) Table() LicenseFeatures {
 // Table is license show's features table, with no switches.
 func (s LicenseShow) Table() LicenseFeatures {
 	return LicenseFeatures{Features: s.Features, Counts: s.Counts}
-}
-
-// Switch is the switch state of the feature id, or nil when the table has no switch for it.
-func (t LicenseFeatures) Switch(id string) *FeatureState {
-	if t.Switches == nil {
-		return nil
-	}
-	for i := range t.Switches.Features {
-		if t.Switches.Features[i].ID == id {
-			return &t.Switches.Features[i]
-		}
-	}
-	return nil
 }
 
 // LicenseLight is the license badge of the top bar ("ui/license-light"), set on kit.Bar.License: license show's word, Free, Trial or Licensed, in the warn colour when Show.Warn is set (ADR-L3).
