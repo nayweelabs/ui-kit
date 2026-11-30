@@ -82,6 +82,7 @@ function page(href, children, fetched = {}) {
     Object.assign(location, { href: u.href, origin: u.origin, pathname: u.pathname, search: u.search });
   };
   go(href);
+  location.reload = () => { location.reloaded = (location.reloaded || 0) + 1; };
   const fetches = [];
   const document = {
     documentElement: new El("html"), readyState: "complete",
@@ -91,8 +92,13 @@ function page(href, children, fetched = {}) {
     addEventListener: (type, fn, capture) => { (handlers[type] = handlers[type] || []).push({ fn, capture: !!capture }); },
   };
   const window = {
-    location, document, fetch: (url) => {
+    location, document, fetch: (url, opts) => {
       fetches.push(url);
+      // A POST is answered by fetched.post(url), a status and a JSON body, as serve answers a change.
+      if (opts && opts.method === "POST") {
+        const [status, body] = fetched.post(url);
+        return Promise.resolve({ ok: status < 300, status, statusText: "", json: () => (body === undefined ? Promise.reject(new Error("no JSON")) : Promise.resolve(body)) });
+      }
       const text = fetched[url];
       const headers = { get: (k) => (k === "UI-Read-At" ? fetched.readAt || null : null) };
       return text === undefined ? new Promise(() => {}) : Promise.resolve({ ok: true, status: 200, headers, text: () => Promise.resolve(text) });
@@ -433,4 +439,75 @@ test("a light's link is a button with kit.js, so Space opens its popover as Ente
   p.fire("keydown", btn, { key: " " });
   assert.equal(btn.getAttribute("aria-expanded"), "false", "a second Space closes it");
   assert.equal(pop.hidden, true);
+});
+
+// The License section's features table with one feature switch, as ui/license-features draws it with Switches, posting to mankit's route.
+function switchTable(id, on) {
+  const btn = new El("button", { class: "ui-license-switch", type: "button", role: "switch", "aria-checked": String(on), "data-ui-post": `/api/features/${id}/${on ? "disable" : "enable"}`, "data-ui-post-name": id, "data-ui-post-label": `Switch ${on ? "off" : "on"}` });
+  const table = new El("div", { class: "ui-list ui-license-features", role: "region" }, [new El("table", {}, [btn]), new El("p", { class: "ui-license-note" })]);
+  return { btn, table };
+}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const askedQuestion = (id, style = "yes_no") => ({ kind: "Question", data: { id, action: "change", system: false, style, detail: "Switch on the feature tracing?" }, errors: [] });
+
+test("a feature switch posts to mankit's route, asks serve's Question in the kit's dialog, then posts again with confirm=<its id> and reloads the page", async () => {
+  const { btn, table } = switchTable("tracing", false);
+  const answers = [[428, askedQuestion("q-1")], [200, { kind: "FeatureList", data: [], errors: [] }]];
+  const p = page("http://localhost/settings", [table], { post: () => answers.shift() });
+  assert.ok(p.fire("click", btn).prevented);
+  assert.equal(btn.getAttribute("aria-busy"), "true");
+  assert.equal(p.fire("click", btn) && p.fetches.length, 1, "a busy switch posts nothing more");
+  await tick();
+  assert.deepEqual(p.fetches, ["/api/features/tracing/enable"], "the first post goes without a yes");
+  const dlg = table.parent.querySelector("dialog.ui-dialog");
+  assert.ok(dlg.open);
+  assert.equal(dlg.querySelector(".ui-dialog-title").textContent, "Switch on the feature tracing?", "the dialog asks the Question's own words");
+  const yes = dlg.querySelector("button[value='confirm']");
+  assert.equal(yes.textContent, "Switch on");
+  assert.equal(dlg.querySelector("[data-ui-name]").hidden, true, "a yes_no Question asks for no name");
+  yes.click();
+  await tick();
+  assert.deepEqual(p.fetches, ["/api/features/tracing/enable", "/api/features/tracing/enable?confirm=q-1"]);
+  assert.equal(p.location.reloaded, 1, "a switch that went through redraws the page");
+  assert.equal(table.querySelector("[role=alert]"), null);
+});
+
+test("a type_name Question waits for the feature's id, and Cancel posts nothing more", async () => {
+  const { btn, table } = switchTable("tracing", true);
+  const p = page("http://localhost/settings", [table], { post: () => [428, askedQuestion("q-2", "type_name")] });
+  p.fire("click", btn);
+  await tick();
+  const dlg = table.parent.querySelector("dialog.ui-dialog");
+  assert.equal(dlg.querySelector("[data-ui-name] code").textContent, "tracing");
+  assert.equal(dlg.querySelector("button[value='confirm']").disabled, true);
+  assert.equal(dlg.querySelector("button[value='confirm']").textContent, "Switch off");
+  answer(dlg, "cancel");
+  await tick();
+  assert.deepEqual(p.fetches, ["/api/features/tracing/disable"]);
+  assert.equal(p.location.reloaded, undefined);
+});
+
+test("a feature a license keeps closed is refused before any question: its detail shows in the table and nothing reloads", async () => {
+  const { btn, table } = switchTable("events", false);
+  const detail = "the feature events needs a license or trial";
+  const p = page("http://localhost/settings", [table], { post: () => [400, { kind: "Error", data: null, errors: [{ type: "refused", reason: "feature_locked", detail }] }] });
+  p.fire("click", btn);
+  await tick();
+  assert.equal(table.parent.querySelector("dialog.ui-dialog"), null, "nothing is asked");
+  const box = table.querySelector(".ui-box[role=alert]");
+  assert.equal(box.textContent, detail);
+  assert.equal(box.getAttribute("data-tone"), "bad");
+  assert.equal(btn.getAttribute("aria-busy"), null);
+  assert.equal(p.location.reloaded, undefined);
+});
+
+test("a switch that went through inside a lazy section reloads only that section", async () => {
+  const { btn, table } = switchTable("tracing", false);
+  const box = new El("div", { class: "ui-lazy", "data-ui-src": "/part/settings/license" }, [new El("section", { class: "ui-section" }, [table])]);
+  const p = page("http://localhost/settings", [box], { post: () => [200, { kind: "FeatureList", data: [], errors: [] }] });
+  await tick();
+  p.fire("click", btn);
+  await tick();
+  assert.deepEqual(p.fetches.slice(-2), ["/api/features/tracing/enable", "/part/settings/license"]);
+  assert.equal(p.location.reloaded, undefined);
 });

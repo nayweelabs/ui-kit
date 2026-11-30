@@ -621,3 +621,43 @@ func TestTheBarBadgeOpensTheLicensePanel(t *testing.T) {
 		t.Errorf("bar draws a trial-key button:\n%s", html)
 	}
 }
+
+// Each feature row gets a switch drawn from license show's row: it posts to mankit's feature route, enable when off and disable when on, where serve's gate asks.
+// A row a license locks (by: license, as the State column says) has a locked switch that keeps focus and says why; a free feature off by switch or default switches as any other.
+func TestFeatureSwitchesPostToTheFeatureRouteAndALicenseLocksWithItsReason(t *testing.T) {
+	rows := []kit.LicenseFeature{
+		{ID: "events", Title: "Live events", Tier: "enterprise", By: "license", From: "none"},
+		{ID: "layout", Title: "Layout", Tier: "free", On: true, From: "none"},
+		{ID: "tracing", Title: "Tracing", Tier: "free", By: "switch", From: "none"},
+		{ID: "preview", Tier: "free", StartsOff: true, By: "default", From: "none"},
+	}
+	var b bytes.Buffer
+	if err := kit.Render(&b, "ui/license", kit.License{Show: kit.LicenseShow{State: "free", Features: rows}, Switches: true}); err != nil {
+		t.Fatal(err)
+	}
+	html := b.String()
+	for _, want := range []string{
+		`<th scope="col">Switch</th>`,
+		`<button class="ui-license-switch" type="button" role="switch" aria-checked="false" aria-disabled="true" title="Locked: needs a license or trial"><svg viewBox="0 0 16 16"`,
+		`<path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg><span class="ui-sr">Live events</span></button>`,
+		`<button class="ui-license-switch" type="button" role="switch" aria-checked="true" data-ui-post="/api/features/layout/disable" data-ui-post-name="layout" data-ui-post-label="Switch off"><span class="ui-sr">Layout</span></button>`,
+		`<button class="ui-license-switch" type="button" role="switch" aria-checked="false" data-ui-post="/api/features/tracing/enable" data-ui-post-name="tracing" data-ui-post-label="Switch on"><span class="ui-sr">Tracing</span></button>`,
+		`<button class="ui-license-switch" type="button" role="switch" aria-checked="false" data-ui-post="/api/features/preview/enable" data-ui-post-name="preview" data-ui-post-label="Switch on"><span class="ui-sr">preview</span></button>`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("license lacks %q:\n%s", want, html)
+		}
+	}
+	for _, not := range []string{" disabled", `aria-haspopup="dialog"><span class="ui-sr">`, "<form", "data-ui-confirm"} {
+		if strings.Contains(html, not) {
+			t.Errorf("license switches draw %q:\n%s", not, html)
+		}
+	}
+	b.Reset()
+	if err := kit.Render(&b, "ui/license", kit.License{Show: kit.LicenseShow{State: "free", Features: rows}}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "ui-license-switch") || strings.Contains(b.String(), ">Switch</th>") {
+		t.Errorf("license without switches draws one:\n%s", b.String())
+	}
+}

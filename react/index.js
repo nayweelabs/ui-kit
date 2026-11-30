@@ -1,6 +1,6 @@
 // Thin React wrappers over the kit's classes. Plain ES modules with createElement, so consumers need no build step;
 // types are in index.d.ts. Each wrapper draws the same markup as the Go partial of the same name; kit.css does the rest.
-import { Component, createElement as h, Fragment, useEffect, useRef, useState } from "react";
+import { Component, createElement as h, Fragment, useEffect, useId, useRef, useState } from "react";
 
 const cx = (...names) => names.filter(Boolean).join(" ");
 const tone = (t) => (t ? t : undefined);
@@ -15,6 +15,7 @@ const paths = {
   list: [["path", { d: "M2 3.5h12M2 8h12M2 12.5h12", strokeWidth: 1.5 }]],
   theme: [["circle", { cx: 8, cy: 8, r: 5.6, strokeWidth: 1.4 }], ["path", { d: "M8 2.4a5.6 5.6 0 0 1 0 11.2z", fill: "currentColor", stroke: "none" }]],
   close: [["path", { d: "M4 4l8 8M12 4l-8 8", strokeWidth: 1.6 }]],
+  lock: [["rect", { x: 3.5, y: 7, width: 9, height: 7, rx: 1.5 }], ["path", { d: "M5.5 7V5a2.5 2.5 0 0 1 5 0v2" }]],
   eye: [["path", { d: "M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z" }], ["circle", { cx: 8, cy: 8, r: 2 }]],
   edit: [["path", { d: "M10.8 2.7l2.5 2.5-7.6 7.6-3.2.7.7-3.2z" }], ["path", { d: "M9.3 4.2l2.5 2.5" }]],
   github: [["path", { d: "M8 0c4.42 0 8 3.58 8 8a8.01 8.01 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A8 8 0 0 1 0 8c0-4.42 3.58-8 8-8z", fill: "currentColor", stroke: "none" }]],
@@ -393,13 +394,60 @@ function featureWhy(f) {
   return byWords[f.by] || f.by;
 }
 
-// LicenseFeatures is the features table of license show: its features and counts as given.
-export function LicenseFeatures({ features = [], counts = {} }) {
+// postGated posts to a route behind serve's confirm gate (mankit's feature switches) and reads the answer: a 428 Question ({ question }),
+// a problem's detail ({ problem }, such as refused feature_locked) or the answer that went through ({ data }); confirm is the Question's id, sent with the yes.
+async function postGated(url, confirm) {
+  let res;
+  try {
+    res = await fetch(confirm ? url + "?confirm=" + encodeURIComponent(confirm) : url, { method: "POST", credentials: "same-origin", headers: { Accept: "application/json" } });
+  } catch (err) {
+    return { problem: "The page could not reach the server (" + err.message + ")" };
+  }
+  const body = await res.json().catch(() => null);
+  if (res.status === 428 && body && body.kind === "Question" && body.data && body.data.id) return { question: body.data };
+  if (!res.ok) {
+    const p = body && body.errors && body.errors[0];
+    return { problem: (p && (p.detail || p.message)) || "The server answered " + res.status + (res.statusText ? " " + res.statusText : "") };
+  }
+  return { data: body && body.data };
+}
+
+// FeatureSwitch is a feature row's on/off switch, drawn from license show's row; a row a license locks (by: license, as the State column says) has a locked switch that says why and can still take focus.
+function FeatureSwitch({ feature: f, onPress }) {
+  const name = f.title || f.id;
+  if (f.by === "license") {
+    return h("button", { className: "ui-license-switch", type: "button", role: "switch", "aria-checked": String(f.on), "aria-disabled": "true", title: "Locked: " + featureWhy(f), onClick: () => {} }, h(Icon, { name: "lock" }), h("span", { className: "ui-sr" }, name));
+  }
+  return h("button", { className: "ui-license-switch", type: "button", role: "switch", "aria-checked": String(f.on), onClick: onPress }, h("span", { className: "ui-sr" }, name));
+}
+
+// LicenseFeatures is the features table of license show: its features and counts as given, and with switches an on/off switch per row.
+// A switch posts to mankit's POST /api/features/<id>/enable or /disable; serve's Question (428) asks in the kit's Dialog and the post goes again with confirm=<its id>;
+// a problem's detail shows in the table; a switch that went through calls switches.onSwitched with the feature list, else reloads the page.
+export function LicenseFeatures({ features = [], counts = {}, switches }) {
+  const prefix = useId();
+  const [asking, setAsking] = useState(null);
+  const [problem, setProblem] = useState("");
+  const [typed, setTyped] = useState("");
+  const press = async (f, confirm) => {
+    setProblem("");
+    const got = await postGated("/api/features/" + f.id + "/" + (f.on ? "disable" : "enable"), confirm);
+    if (got.question) {
+      setTyped("");
+      return setAsking({ f, q: got.question });
+    }
+    if (got.problem) return setProblem(got.problem);
+    if (switches && switches.onSwitched) return switches.onSwitched(got.data);
+    window.location.reload();
+  };
+  const name = asking && asking.q.style === "type_name" ? asking.f.id : "";
+  const named = !name || typed.trim() === name;
+  const id = prefix + "switch";
   return h("div", { className: "ui-list ui-license-features", role: "region", "aria-label": "Features", tabIndex: 0 },
     h("div", { className: "ui-license-head" }, h("h3", null, "Features"),
       h("span", null, `${counts.free ?? 0} free`), h("span", null, `${counts.enterprise ?? 0} enterprise`), h("span", null, `${counts.on ?? 0} on`), h("span", null, `${counts.locked ?? 0} locked`)),
     h("table", null,
-      h("thead", null, h("tr", null, ["Feature", "Tier", "State", "Why", "Unlocked by"].map((c) => h("th", { key: c, scope: "col" }, c)))),
+      h("thead", null, h("tr", null, ["Feature", "Tier", "State", "Why", "Unlocked by", ...(switches ? ["Switch"] : [])].map((c) => h("th", { key: c, scope: "col" }, c)))),
       h("tbody", null, features.map((f) => {
         const ent = f.tier === "enterprise";
         return h("tr", { key: f.id },
@@ -407,13 +455,19 @@ export function LicenseFeatures({ features = [], counts = {} }) {
           h("td", null, h(Tier, { enterprise: ent })),
           h("td", null, f.on ? dot(f.missing && f.missing.length ? "warn" : "good", "On") : f.by === "license" ? dot("warn", "Locked", true) : dot("none", "Off")),
           h("td", null, featureWhy(f)),
-          h("td", null, ent ? fromWords[f.from] || "none" : "free, no license needed", ent && f.until ? h(Fragment, null, " · until ", h("code", null, f.until)) : null));
+          h("td", null, ent ? fromWords[f.from] || "none" : "free, no license needed", ent && f.until ? h(Fragment, null, " · until ", h("code", null, f.until)) : null),
+          switches ? h("td", null, h(FeatureSwitch, { feature: f, onPress: () => press(f) })) : null);
       }))),
-    h("p", { className: "ui-license-note" }, "Locked means the feature is enterprise and no valid license or trial names it. What it already made stays readable. Free features never need a license."));
+    h("p", { className: "ui-license-note" }, "Locked means the feature is enterprise and no valid license or trial names it. What it already made stays readable. Free features never need a license."),
+    problem ? h("div", { className: "ui-box", "data-tone": "bad", role: "alert" }, problem) : null,
+    asking ? h(Dialog, { id, title: asking.q.detail, open: true, confirm: { label: "Switch " + (asking.f.on ? "off" : "on"), variant: "primary", disabled: !named },
+      onClose: () => setAsking(null), onConfirm: () => named && press(asking.f, asking.q.id) },
+      name ? h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-name" }, "Type ", h("code", null, name), " to go ahead"),
+        h("div", { className: "ui-input" }, h("input", { id: id + "-name", value: typed, onChange: (e) => setTyped(e.target.value), autoComplete: "off", spellCheck: false, autoCapitalize: "off" }))) : null) : null);
 }
 
 // License is the License and features section of a Settings page: the app's license show (show) and license list (list) as given, the build's version, and the app's buttons.
-export function License({ show = {}, list = {}, version, actions = [] }) {
+export function License({ show = {}, list = {}, version, switches, actions = [] }) {
   const { state, endedOn, sentence, warn, build = {}, license, features = [], counts } = show;
   const { licenses = [], refused = [] } = list;
   const w = licenseWords[state] || { title: state, line: "" };
@@ -443,7 +497,7 @@ export function License({ show = {}, list = {}, version, actions = [] }) {
         fact("This build", build.release ? h(Fragment, null, "release", code(version), " (prod)") : h(Fragment, null, "PREVIEW", code(version)))),
       actions.length ? h("div", { className: "ui-license-acts" },
         actions.map((a) => h(Button, { key: a.label, ...a }))) : null),
-    features.length ? h(LicenseFeatures, { features, counts }) : null);
+    features.length ? h(LicenseFeatures, { features, counts, switches }) : null);
 }
 
 // LicenseBadge is license show's word, Free, Trial or Licensed, in the warn colour when the answer warns (ADR-L3).

@@ -267,7 +267,7 @@ func TestLicenseCasesAreAnswersTheSchemasTake(t *testing.T) {
 			case d.Show.License != nil && !reflect.DeepEqual(*d.Show.License, active[0]):
 				t.Errorf("license case %s: show's license differs from list's active row:\n%+v\n%+v", c.State, *d.Show.License, active[0])
 			}
-		case kit.LicenseShow:
+		case kit.LicenseFeatures:
 			// The rows go into the sample's license show, so the schema's feature def judges them.
 			validate(t, c.State, showSchema, nil, map[string]any{"features": d.Features, "counts": d.Counts})
 		default:

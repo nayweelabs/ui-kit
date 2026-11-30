@@ -110,3 +110,64 @@ test("a light's link is a button: Space opens its popover as a click does, and i
     m.done();
   }
 });
+
+// serve answers each mocked POST in turn: a status and a JSON body, as mankit's feature routes answer through serve's gate.
+function serveAnswers(...answers) {
+  const posts = [];
+  globalThis.fetch = async (url, opts) => {
+    posts.push([opts.method, url]);
+    const [status, body] = answers.shift();
+    return { ok: status < 300, status, statusText: "", json: async () => body };
+  };
+  return posts;
+}
+const question = (id, style = "yes_no") => ({ apiVersion: "elderlygate/contracts/question/v1", kind: "Question", data: { id, action: "change", system: false, style, detail: "Switch on the feature tracing?" }, errors: [] });
+const list = { kind: "FeatureList", data: [{ id: "tracing", on: true }], errors: [] };
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+const tracing = [{ id: "tracing", tier: "free", on: false, by: "switch", from: "none" }];
+
+test("a feature switch posts to mankit's route, asks serve's Question in the kit's dialog, then posts again with confirm=<its id> and hands the answer on", async () => {
+  const posts = serveAnswers([428, question("q-1")], [200, list]);
+  const switched = [];
+  const m = await mount(h(kit.LicenseFeatures, { features: tracing, switches: { onSwitched: (l) => switched.push(l) } }));
+  await act(async () => m.box.querySelector(".ui-license-switch").click());
+  await settle();
+  assert.deepEqual(posts, [["POST", "/api/features/tracing/enable"]], "the first post goes without a yes");
+  const dlg = m.box.querySelector("dialog");
+  assert.equal(dlg.querySelector(".ui-dialog-title").textContent, "Switch on the feature tracing?", "the dialog asks the Question's own words");
+  assert.equal(dlg.querySelector("button[value='confirm']").textContent, "Switch on");
+  await press(dlg.querySelector("form"), dlg.querySelector("button[value='confirm']"));
+  await settle();
+  assert.deepEqual(posts[1], ["POST", "/api/features/tracing/enable?confirm=q-1"]);
+  assert.deepEqual(switched, [list.data]);
+  assert.equal(m.box.querySelector("[role=alert]"), null);
+  m.done();
+});
+
+test("a feature switch's Cancel posts nothing more, and a type_name Question waits for the feature's id", async () => {
+  const posts = serveAnswers([428, question("q-2", "type_name")]);
+  const m = await mount(h(kit.LicenseFeatures, { features: tracing, switches: true }));
+  await act(async () => m.box.querySelector(".ui-license-switch").click());
+  await settle();
+  const dlg = m.box.querySelector("dialog");
+  assert.equal(dlg.querySelector("code").textContent, "tracing");
+  assert.ok(dlg.querySelector("button[value='confirm']").disabled, "no yes before the id is typed");
+  await press(dlg.querySelector("form"), dlg.querySelector("button[value='cancel']"));
+  await settle();
+  assert.equal(posts.length, 1);
+  m.done();
+});
+
+test("a feature a license keeps closed is refused before any question, and the problem's detail shows in the table", async () => {
+  const detail = "the feature events needs a license or trial";
+  const posts = serveAnswers([400, { kind: "Error", data: null, errors: [{ type: "refused", reason: "feature_locked", detail }] }]);
+  const switched = [];
+  const m = await mount(h(kit.LicenseFeatures, { features: [{ id: "events", tier: "enterprise", on: false, by: "default", from: "none" }], switches: { onSwitched: (l) => switched.push(l) } }));
+  await act(async () => m.box.querySelector(".ui-license-switch").click());
+  await settle();
+  assert.deepEqual(posts, [["POST", "/api/features/events/enable"]]);
+  assert.equal(m.box.querySelector("dialog"), null, "nothing is asked");
+  assert.equal(m.box.querySelector(".ui-box[role=alert]").textContent, detail);
+  assert.deepEqual(switched, []);
+  m.done();
+});

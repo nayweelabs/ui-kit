@@ -8,13 +8,23 @@ import { Bar, License, LicenseFeatures, LicenseLight } from "./index.js";
 const read = (name) => readFileSync(new URL(`../testdata/golden/${name}`, import.meta.url), "utf8");
 // same is markup with each tag's attributes in one order, since React and html/template write them in their own.
 const same = (html) => html.replace(/\n/g, "").replace(/<([a-z]+)((?:\s+[^\s=>]+(?:="[^"]*")?)*)>/g, (_, tag, attrs) => `<${tag}${(attrs.match(/\s+[^\s=>]+(?:="[^"]*")?/g) || []).map((a) => a.trim()).sort().map((a) => " " + a).join("")}>`);
+// react is React's drawing in html/template's spelling; goPosts takes kit.js's data-ui-post hooks out of a Go golden, as React's switch posts from its own click.
+const react = (html) => html.replace(/\/>/g, ">").replace(/ disabled=""/g, " disabled");
+const goPosts = (html) => {
+  const posts = [...html.matchAll(/ data-ui-post="([^"]*)" data-ui-post-name="[^"]*" data-ui-post-label="[^"]*"/g)].map((m) => m[1]);
+  return { html: html.replace(/ data-ui-post="[^"]*" data-ui-post-name="[^"]*" data-ui-post-label="[^"]*"/g, ""), posts };
+};
 const parts = { "ui/license": License, "ui/license-features": LicenseFeatures, "ui/license-light": LicenseLight };
 
 // The cases are the Go preview's own (written by go test -run Golden -update), so React must draw each Go golden.
 for (const [name, { template, props }] of Object.entries(JSON.parse(read("license-cases.json")))) {
   test(`license ${name} draws the same markup as the Go partial`, () => {
     // data-ui-light is kit.js's hook to make the badge a button that opens the panel; React draws the button itself.
-    assert.equal(same(render(h(parts[template], props))), same(read(`license--${name}.html`).replace(" data-ui-light", ' role="button"')));
+    const g = goPosts(read(`license--${name}.html`).replace(" data-ui-light", ' role="button"'));
+    assert.equal(same(react(render(h(parts[template], props)))), same(g.html));
+    // Both post where React's switch posts: mankit's route for the row, disable when on, enable when off.
+    const rows = props.switches ? (props.features || (props.show && props.show.features) || []).filter((f) => f.by !== "license") : [];
+    assert.deepEqual(g.posts, rows.map((f) => `/api/features/${f.id}/${f.on ? "disable" : "enable"}`));
   });
 }
 
@@ -55,4 +65,18 @@ test("the bar's badge links to the Settings page and holds the hidden License pa
   assert.match(html, /<p class="ui-license-sentence">Trial: 2 days left, until 2026-11-27.<\/p>/);
   assert.match(html, />Add a license<\/a>/);
   assert.doesNotMatch(html, /trial key/i);
+});
+
+test("a feature switch is drawn from its license show row as a switch button, asking nothing before the server does; a license locks with its reason", () => {
+  const features = [
+    { id: "events", title: "Live events", tier: "enterprise", on: false, by: "license", from: "none" },
+    { id: "layout", title: "Layout", tier: "free", on: true, from: "none" },
+    { id: "tracing", tier: "free", on: false, by: "switch", from: "none" },
+  ];
+  const html = render(h(LicenseFeatures, { features, switches: true }));
+  assert.match(html, /<button class="ui-license-switch" type="button" role="switch" aria-checked="false" aria-disabled="true" title="Locked: needs a license or trial"><svg [^>]*><rect [^>]*><\/rect><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"><\/path><\/svg><span class="ui-sr">Live events<\/span><\/button>/);
+  assert.match(html, /<button class="ui-license-switch" type="button" role="switch" aria-checked="true"><span class="ui-sr">Layout<\/span><\/button>/);
+  assert.match(html, /<button class="ui-license-switch" type="button" role="switch" aria-checked="false"><span class="ui-sr">tracing<\/span><\/button>/);
+  assert.doesNotMatch(html, / disabled=""|aria-haspopup|<form|<dialog/);
+  assert.doesNotMatch(render(h(LicenseFeatures, { features })), /ui-license-switch|>Switch<\/th>/);
 });

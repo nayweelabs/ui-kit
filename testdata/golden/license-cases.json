@@ -2,9 +2,6 @@
  "broken-row": {
   "template": "ui/license-features",
   "props": {
-   "build": {
-    "release": false
-   },
    "counts": {
     "enterprise": 1,
     "free": 0,
@@ -27,8 +24,7 @@
      "tier": "enterprise",
      "title": "Telemetry"
     }
-   ],
-   "state": ""
+   ]
   }
  },
  "dev-build": {
@@ -157,6 +153,7 @@
     "sentence": "Licensed to Ada Example until 2027-01-01.",
     "state": "licensed"
    },
+   "switches": true,
    "version": "main@3d91aef"
   }
  },
@@ -274,6 +271,7 @@
     "state": "free",
     "warn": true
    },
+   "switches": true,
    "version": "v9.4.1"
   }
  },
@@ -397,6 +395,7 @@
     "state": "licensed",
     "warn": true
    },
+   "switches": true,
    "version": "v9.4.1"
   }
  },
@@ -483,6 +482,7 @@
     ],
     "state": "free"
    },
+   "switches": true,
    "version": "v9.4.1"
   }
  },
@@ -619,15 +619,13 @@
     "sentence": "Licensed to Ada Example · Designer 1",
     "state": "licensed"
    },
+   "switches": true,
    "version": "v9.4.1"
   }
  },
  "locked-row": {
   "template": "ui/license-features",
   "props": {
-   "build": {
-    "release": false
-   },
    "counts": {
     "enterprise": 1,
     "free": 0,
@@ -646,7 +644,7 @@
      "title": "Live events"
     }
    ],
-   "state": ""
+   "switches": true
   }
  },
  "panel-licensed": {
@@ -940,6 +938,7 @@
      }
     }
    },
+   "switches": true,
    "version": "v9.4.1"
   }
  },
@@ -1033,6 +1032,7 @@
     },
     "warn": true
    },
+   "switches": true,
    "version": "v9.4.1"
   }
  },
@@ -1130,6 +1130,7 @@
     },
     "warn": true
    },
+   "switches": true,
    "version": "v9.4.1"
   }
  }
