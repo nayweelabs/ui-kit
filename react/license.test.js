@@ -1,21 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createElement as h, Fragment } from "react";
+import { createElement as h } from "react";
 import { renderToStaticMarkup as render } from "react-dom/server";
 import { Bar, License, LicenseFeatures, LicenseLight } from "./index.js";
 
 const read = (name) => readFileSync(new URL(`../testdata/golden/${name}`, import.meta.url), "utf8");
 // same is markup with each tag's attributes in one order, since React and html/template write them in their own.
 const same = (html) => html.replace(/\n/g, "").replace(/<([a-z]+)((?:\s+[^\s=>]+(?:="[^"]*")?)*)>/g, (_, tag, attrs) => `<${tag}${(attrs.match(/\s+[^\s=>]+(?:="[^"]*")?/g) || []).map((a) => a.trim()).sort().map((a) => " " + a).join("")}>`);
-// asks takes the questions out of a drawing: React's ConfirmForm asks in a dialog of its own, the Go partial in data-ui-confirm for kit.js; both must ask the same, with the same confirm button.
-const reactAsks = (html) => {
-  const asked = [...html.matchAll(/<dialog [^>]*><form method="dialog"><h2 [^>]*>([^<]*)<\/h2>.*?<button [^>]*value="confirm"[^>]*>([^<]*)<\/button><\/div><\/form><\/dialog>/g)].map((m) => [m[1], m[2]]);
-  return { html: html.replace(/<dialog [\s\S]*?<\/dialog>/g, "").replace(/\/>/g, ">").replace(/ disabled=""/g, " disabled"), asked };
-};
-const goAsks = (html) => {
-  const asked = [...html.matchAll(/ data-ui-confirm="([^"]*)" data-ui-confirm-label="([^"]*)"/g)].map((m) => [m[1], m[2]]);
-  return { html: html.replace(/ data-ui-confirm="[^"]*" data-ui-confirm-label="[^"]*"/g, ""), asked };
+// react is React's drawing in html/template's spelling; goPosts takes kit.js's data-ui-post hooks out of a Go golden, as React's switch posts from its own click.
+const react = (html) => html.replace(/\/>/g, ">").replace(/ disabled=""/g, " disabled");
+const goPosts = (html) => {
+  const posts = [...html.matchAll(/ data-ui-post="([^"]*)" data-ui-post-name="[^"]*" data-ui-post-label="[^"]*"/g)].map((m) => m[1]);
+  return { html: html.replace(/ data-ui-post="[^"]*" data-ui-post-name="[^"]*" data-ui-post-label="[^"]*"/g, ""), posts };
 };
 const parts = { "ui/license": License, "ui/license-features": LicenseFeatures, "ui/license-light": LicenseLight };
 
@@ -23,9 +20,11 @@ const parts = { "ui/license": License, "ui/license-features": LicenseFeatures, "
 for (const [name, { template, props }] of Object.entries(JSON.parse(read("license-cases.json")))) {
   test(`license ${name} draws the same markup as the Go partial`, () => {
     // data-ui-light is kit.js's hook to make the badge a button that opens the panel; React draws the button itself.
-    const r = reactAsks(render(h(parts[template], props))), g = goAsks(read(`license--${name}.html`).replace(" data-ui-light", ' role="button"'));
-    assert.equal(same(r.html), same(g.html));
-    assert.deepEqual(r.asked, g.asked);
+    const g = goPosts(read(`license--${name}.html`).replace(" data-ui-light", ' role="button"'));
+    assert.equal(same(react(render(h(parts[template], props)))), same(g.html));
+    // Both post where React's switch posts: mankit's route for the row, disable when on, enable when off.
+    const rows = props.switches ? (props.features || (props.show && props.show.features) || []).filter((f) => f.by !== "license") : [];
+    assert.deepEqual(g.posts, rows.map((f) => `/api/features/${f.id}/${f.on ? "disable" : "enable"}`));
   });
 }
 
@@ -68,25 +67,16 @@ test("the bar's badge links to the Settings page and holds the hidden License pa
   assert.doesNotMatch(html, /trial key/i);
 });
 
-test("a feature switch is drawn from its license show row, asks first, then hands the feature and its new state to onSwitch; a license locks with its reason", () => {
+test("a feature switch is drawn from its license show row as a switch button, asking nothing before the server does; a license locks with its reason", () => {
   const features = [
     { id: "events", title: "Live events", tier: "enterprise", on: false, by: "license", from: "none" },
     { id: "layout", title: "Layout", tier: "free", on: true, from: "none" },
     { id: "tracing", tier: "free", on: false, by: "switch", from: "none" },
   ];
-  const html = render(h(LicenseFeatures, { features, switches: { action: "/settings/features" } }));
+  const html = render(h(LicenseFeatures, { features, switches: true }));
   assert.match(html, /<button class="ui-license-switch" type="button" role="switch" aria-checked="false" aria-disabled="true" title="Locked: needs a license or trial"><svg [^>]*><rect [^>]*><\/rect><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"><\/path><\/svg><span class="ui-sr">Live events<\/span><\/button>/);
-  assert.match(html, /<input type="hidden" name="feature" value="layout"\/><button class="ui-license-switch" type="submit" value="false" role="switch" aria-checked="true" name="on"><span class="ui-sr">Layout<\/span><\/button>/);
-  assert.match(html, /<input type="hidden" name="feature" value="tracing"\/><button class="ui-license-switch" type="submit" value="true" role="switch" aria-checked="false" name="on"><span class="ui-sr">tracing<\/span>/);
-  assert.match(html, /<h2 class="ui-dialog-title" id="[^"]+switch-layout-title">Switch off Layout\?<\/h2>/);
-  assert.doesNotMatch(html, / disabled=""|aria-haspopup/);
+  assert.match(html, /<button class="ui-license-switch" type="button" role="switch" aria-checked="true"><span class="ui-sr">Layout<\/span><\/button>/);
+  assert.match(html, /<button class="ui-license-switch" type="button" role="switch" aria-checked="false"><span class="ui-sr">tracing<\/span><\/button>/);
+  assert.doesNotMatch(html, / disabled=""|aria-haspopup|<form|<dialog/);
   assert.doesNotMatch(render(h(LicenseFeatures, { features })), /ui-license-switch|>Switch<\/th>/);
-});
-
-test("two features tables on one page give their switch dialogs ids of their own", () => {
-  const features = [{ id: "layout", title: "Layout", tier: "free", on: true, from: "none" }];
-  const html = render(h(Fragment, null, h(LicenseFeatures, { features, switches: { action: "/a" } }), h(LicenseFeatures, { features, switches: { onSwitch: () => {} } })));
-  const ids = [...html.matchAll(/<dialog [^>]*id="([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(ids.length, 2);
-  assert.notEqual(ids[0], ids[1]);
 });

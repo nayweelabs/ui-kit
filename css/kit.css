@@ -429,7 +429,6 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-license-id{font-weight:600;color:var(--ui-ink)}
 .ui-license-broken{color:var(--ui-warn)}
 .ui-license-note{margin:0;padding:10px 14px;border-top:1px solid var(--ui-rule);font-size:var(--ui-text-xs);color:var(--ui-muted);line-height:1.5}
-.ui-license-switch-form{display:inline-flex;margin:0}
 .ui-license-switch{position:relative;display:inline-block;width:36px;height:20px;padding:0;border:1px solid var(--ui-rule-strong);border-radius:var(--ui-radius-pill);background:var(--ui-sunk);color:var(--ui-muted);cursor:pointer;vertical-align:middle}
 .ui-license-switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--ui-muted);transition:left .12s}
 .ui-license-switch[aria-checked="true"]{background:var(--ui-good-soft);border-color:var(--ui-good)}

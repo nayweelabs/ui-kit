@@ -394,22 +394,55 @@ function featureWhy(f) {
   return byWords[f.by] || f.by;
 }
 
-// FeatureSwitch is a feature row's on/off switch, drawn from license show's row: it asks first, then posts feature and on to action, or hands them to onSwitch.
-// A row a license locks (by: license, as the State column says) has a locked switch that says why and can still take focus.
-function FeatureSwitch({ feature: f, prefix, action, onSwitch }) {
+// postGated posts to a route behind serve's confirm gate (mankit's feature switches) and reads the answer: a 428 Question ({ question }),
+// a problem's detail ({ problem }, such as refused feature_locked) or the answer that went through ({ data }); confirm is the Question's id, sent with the yes.
+async function postGated(url, confirm) {
+  let res;
+  try {
+    res = await fetch(confirm ? url + "?confirm=" + encodeURIComponent(confirm) : url, { method: "POST", credentials: "same-origin", headers: { Accept: "application/json" } });
+  } catch (err) {
+    return { problem: "The page could not reach the server (" + err.message + ")" };
+  }
+  const body = await res.json().catch(() => null);
+  if (res.status === 428 && body && body.kind === "Question" && body.data && body.data.id) return { question: body.data };
+  if (!res.ok) {
+    const p = body && body.errors && body.errors[0];
+    return { problem: (p && (p.detail || p.message)) || "The server answered " + res.status + (res.statusText ? " " + res.statusText : "") };
+  }
+  return { data: body && body.data };
+}
+
+// FeatureSwitch is a feature row's on/off switch, drawn from license show's row; a row a license locks (by: license, as the State column says) has a locked switch that says why and can still take focus.
+function FeatureSwitch({ feature: f, onPress }) {
   const name = f.title || f.id;
   if (f.by === "license") {
     return h("button", { className: "ui-license-switch", type: "button", role: "switch", "aria-checked": String(f.on), "aria-disabled": "true", title: "Locked: " + featureWhy(f), onClick: () => {} }, h(Icon, { name: "lock" }), h("span", { className: "ui-sr" }, name));
   }
-  const word = f.on ? "off" : "on";
-  return h(ConfirmForm, { id: prefix + "switch-" + f.id, className: "ui-license-switch-form", method: "post", action, question: `Switch ${word} ${name}?`, label: "Switch " + word, onSubmit: onSwitch ? () => onSwitch(f.id, !f.on) : undefined },
-    h("input", { type: "hidden", name: "feature", value: f.id }),
-    h("button", { className: "ui-license-switch", type: "submit", name: "on", value: String(!f.on), role: "switch", "aria-checked": String(f.on) }, h("span", { className: "ui-sr" }, name)));
+  return h("button", { className: "ui-license-switch", type: "button", role: "switch", "aria-checked": String(f.on), onClick: onPress }, h("span", { className: "ui-sr" }, name));
 }
 
-// LicenseFeatures is the features table of license show: its features and counts as given, and with switches (the app's action or onSwitch) an on/off switch per row.
+// LicenseFeatures is the features table of license show: its features and counts as given, and with switches an on/off switch per row.
+// A switch posts to mankit's POST /api/features/<id>/enable or /disable; serve's Question (428) asks in the kit's Dialog and the post goes again with confirm=<its id>;
+// a problem's detail shows in the table; a switch that went through calls switches.onSwitched with the feature list, else reloads the page.
 export function LicenseFeatures({ features = [], counts = {}, switches }) {
   const prefix = useId();
+  const [asking, setAsking] = useState(null);
+  const [problem, setProblem] = useState("");
+  const [typed, setTyped] = useState("");
+  const press = async (f, confirm) => {
+    setProblem("");
+    const got = await postGated("/api/features/" + f.id + "/" + (f.on ? "disable" : "enable"), confirm);
+    if (got.question) {
+      setTyped("");
+      return setAsking({ f, q: got.question });
+    }
+    if (got.problem) return setProblem(got.problem);
+    if (switches && switches.onSwitched) return switches.onSwitched(got.data);
+    window.location.reload();
+  };
+  const name = asking && asking.q.style === "type_name" ? asking.f.id : "";
+  const named = !name || typed.trim() === name;
+  const id = prefix + "switch";
   return h("div", { className: "ui-list ui-license-features", role: "region", "aria-label": "Features", tabIndex: 0 },
     h("div", { className: "ui-license-head" }, h("h3", null, "Features"),
       h("span", null, `${counts.free ?? 0} free`), h("span", null, `${counts.enterprise ?? 0} enterprise`), h("span", null, `${counts.on ?? 0} on`), h("span", null, `${counts.locked ?? 0} locked`)),
@@ -423,9 +456,14 @@ export function LicenseFeatures({ features = [], counts = {}, switches }) {
           h("td", null, f.on ? dot(f.missing && f.missing.length ? "warn" : "good", "On") : f.by === "license" ? dot("warn", "Locked", true) : dot("none", "Off")),
           h("td", null, featureWhy(f)),
           h("td", null, ent ? fromWords[f.from] || "none" : "free, no license needed", ent && f.until ? h(Fragment, null, " · until ", h("code", null, f.until)) : null),
-          switches ? h("td", null, h(FeatureSwitch, { feature: f, prefix, action: switches.action, onSwitch: switches.onSwitch })) : null);
+          switches ? h("td", null, h(FeatureSwitch, { feature: f, onPress: () => press(f) })) : null);
       }))),
-    h("p", { className: "ui-license-note" }, "Locked means the feature is enterprise and no valid license or trial names it. What it already made stays readable. Free features never need a license."));
+    h("p", { className: "ui-license-note" }, "Locked means the feature is enterprise and no valid license or trial names it. What it already made stays readable. Free features never need a license."),
+    problem ? h("div", { className: "ui-box", "data-tone": "bad", role: "alert" }, problem) : null,
+    asking ? h(Dialog, { id, title: asking.q.detail, open: true, confirm: { label: "Switch " + (asking.f.on ? "off" : "on"), variant: "primary", disabled: !named },
+      onClose: () => setAsking(null), onConfirm: () => named && press(asking.f, asking.q.id) },
+      name ? h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-name" }, "Type ", h("code", null, name), " to go ahead"),
+        h("div", { className: "ui-input" }, h("input", { id: id + "-name", value: typed, onChange: (e) => setTyped(e.target.value), autoComplete: "off", spellCheck: false, autoCapitalize: "off" }))) : null) : null);
 }
 
 // License is the License and features section of a Settings page: the app's license show (show) and license list (list) as given, the build's version, and the app's buttons.

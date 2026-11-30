@@ -83,7 +83,8 @@ export interface LicenseShow { state: "free" | "trial" | "licensed"; endedOn?: s
 export interface LicenseList { licenses: LicenseFile[]; refused: RefusedFile[] }
 export interface LicensePanelProps { show: LicenseShow; actions?: ButtonProps[] }
 export interface LicenseLightProps extends LicensePanelProps { id?: string; href?: string; open?: boolean }
-export type FeatureSwitches = { action: string; onSwitch?: (id: string, on: boolean) => void } | { action?: string; onSwitch: (id: string, on: boolean) => void };
+/** true, or onSwitched: called with the feature list mankit answers once a switch went through (without it the page reloads). */
+export type FeatureSwitches = boolean | { onSwitched?: (list: unknown) => void };
 export interface LicenseFeaturesProps extends Partial<Pick<LicenseShow, "features" | "counts">> { switches?: FeatureSwitches }
 export interface LicenseProps { show: LicenseShow; list?: LicenseList; version?: string; switches?: FeatureSwitches; actions?: ButtonProps[] }
 export interface LocationsProps { home?: string; items?: Location[] }

@@ -10,25 +10,21 @@ import (
 // License is the License and features section of a Settings page ("ui/license"): the app's two license answers as they are, drawn as given.
 // Each field's meaning is said once, in the contracts schemas (mankit/v3 license-show and license-list); the tests in contracttest/ hold these types to them.
 type License struct {
-	Show     LicenseShow      `json:"show"`               // GET /api/license, as `<app> license show` answers
-	List     LicenseList      `json:"list"`               // GET /api/licenses, as `<app> license list` answers
-	Version  string           `json:"version,omitempty"`  // the version of the running build, as the page already has it
-	Switches *FeatureSwitches `json:"switches,omitempty"` // the on/off switch of each feature row; without it the rows have none
-	Actions  []Button         `json:"-"`                  // the app's own buttons, such as Add a license
+	Show     LicenseShow `json:"show"`               // GET /api/license, as `<app> license show` answers
+	List     LicenseList `json:"list"`               // GET /api/licenses, as `<app> license list` answers
+	Version  string      `json:"version,omitempty"`  // the version of the running build, as the page already has it
+	Switches bool        `json:"switches,omitempty"` // an on/off switch on each feature row; without it the rows have none
+	Actions  []Button    `json:"-"`                  // the app's own buttons, such as Add a license
 }
 
-// FeatureSwitches is the on/off switch of each feature row of the License section, drawn from license show's row (Show.Features).
-// A switch asks first, then posts feature (the id) and on (true or false) to Action, where the app runs `<app> feature enable|disable` and refuses a post without confirm=yes (Confirmed).
+// LicenseFeatures is the features table ("ui/license-features"): license show's features and counts, and with Switches an on/off switch per row.
+// A switch posts to mankit's feature route, POST /api/features/<id>/enable or /disable, through serve's confirm gate: kit.js asks the gate's Question (428) in the kit's dialog,
+// then posts again with confirm=<its id>, shows a problem's detail (such as refused feature_locked) in the table, and reloads the section once the switch went through.
 // A row a license locks (by: license, as the State column says) has a locked switch that says why; the schema gives by: license only to an enterprise feature (ADR-L2).
-type FeatureSwitches struct {
-	Action string `json:"action"`
-}
-
-// LicenseFeatures is the features table ("ui/license-features"): license show's features and counts, and the switches when the app gives them.
 type LicenseFeatures struct {
 	Features []LicenseFeature `json:"features"`
 	Counts   LicenseCounts    `json:"counts"`
-	Switches *FeatureSwitches `json:"switches,omitempty"`
+	Switches bool             `json:"switches,omitempty"`
 }
 
 // Table is the License section's features table: license show's rows with the app's switches.

@@ -18,10 +18,10 @@ export const page = (
     <ConfirmForm id="ask-delete" question="Delete card 7?" confirmName="7" remember={resolveConfirm(undefined, "name").style !== "never"}><button type="submit">Delete</button></ConfirmForm>
     <Locations home="/home/ada" items={[{ label: "This app’s config", path: "/home/ada/.config/elderlygate/kanban/config.yaml" }]} />
     <License show={{ state: "licensed", sentence: "Licensed to Example Ltd", build: { release: true }, license: { id: "lic-20261101-org", place: "org", for: "Example Ltd", issued: "2026-11-01", until: "2027-11-19", daysLeft: 365, ended: false, keyId: "test-2026", active: true }, trial: { until: "2026-12-03", daysLeft: 0, ended: true }, features: [{ id: "telemetry", title: "Telemetry", covers: "traces", tier: "enterprise", on: true, missing: [{ name: "OTEL_EXPORTER_OTLP_ENDPOINT", purpose: "where telemetry is sent" }], from: "license" }], counts: { free: 0, enterprise: 1, on: 1, locked: 0 } }} list={{ licenses: [], refused: [{ id: "old-app", file: "/home/ada/.config/example/license", type: "refused", reason: "retired_kind" }] }} version="v9.4.1" actions={[{ label: "Replace the license", href: "#add" }]} />
+    <LicenseFeatures switches />
+    <LicenseFeatures switches={{ onSwitched: () => {} }} />
+    {/* @ts-expect-error the switches post to mankit's feature routes, never an app address */}
     <LicenseFeatures switches={{ action: "/settings/features" }} />
-    <LicenseFeatures switches={{ onSwitch: () => {} }} />
-    {/* @ts-expect-error a switch needs action or onSwitch */}
-    <LicenseFeatures switches={{}} />
     <ConfirmSettings action="/settings" types={["move", "delete"]} app={{ move: "never" }} />
     <Light id="gh" tone="good" icon="github" label="GitHub" details={[{ label: "Account", value: "bot" }]} actions={[{ label: "Enter a new token…", opens: "d" }, { label: "Disconnect", variant: "danger", confirm: { text: "Removes it.", label: "Disconnect now", onConfirm: () => {} } }]} />
   </Shell>

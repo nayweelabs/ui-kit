@@ -153,9 +153,7 @@
     "sentence": "Licensed to Ada Example until 2027-01-01.",
     "state": "licensed"
    },
-   "switches": {
-    "action": "#feature"
-   },
+   "switches": true,
    "version": "main@3d91aef"
   }
  },
@@ -273,9 +271,7 @@
     "state": "free",
     "warn": true
    },
-   "switches": {
-    "action": "#feature"
-   },
+   "switches": true,
    "version": "v9.4.1"
   }
  },
@@ -399,9 +395,7 @@
     "state": "licensed",
     "warn": true
    },
-   "switches": {
-    "action": "#feature"
-   },
+   "switches": true,
    "version": "v9.4.1"
   }
  },
@@ -488,9 +482,7 @@
     ],
     "state": "free"
    },
-   "switches": {
-    "action": "#feature"
-   },
+   "switches": true,
    "version": "v9.4.1"
   }
  },
@@ -627,9 +619,7 @@
     "sentence": "Licensed to Ada Example · Designer 1",
     "state": "licensed"
    },
-   "switches": {
-    "action": "#feature"
-   },
+   "switches": true,
    "version": "v9.4.1"
   }
  },
@@ -654,9 +644,7 @@
      "title": "Live events"
     }
    ],
-   "switches": {
-    "action": "#feature"
-   }
+   "switches": true
   }
  },
  "panel-licensed": {
@@ -950,9 +938,7 @@
      }
     }
    },
-   "switches": {
-    "action": "#feature"
-   },
+   "switches": true,
    "version": "v9.4.1"
   }
  },
@@ -1046,9 +1032,7 @@
     },
     "warn": true
    },
-   "switches": {
-    "action": "#feature"
-   },
+   "switches": true,
    "version": "v9.4.1"
   }
  },
@@ -1146,9 +1130,7 @@
     },
     "warn": true
    },
-   "switches": {
-    "action": "#feature"
-   },
+   "switches": true,
    "version": "v9.4.1"
   }
  }
