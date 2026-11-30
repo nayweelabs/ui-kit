@@ -547,3 +547,18 @@ func TestGoldenLicenseCasesForReact(t *testing.T) {
 		t.Error("testdata/golden/license-cases.json differs from the license cases; run go test -run Golden -update")
 	}
 }
+
+// A license with lines and an end date (the kit's types allow both) draws its lines apart from "until <date>", in the row and in the facts; react/license.test.js asserts the same markup.
+func TestLicenseDrawsLinesApartFromUntil(t *testing.T) {
+	file := kit.LicenseFile{ID: "lic-1", Place: "app", For: "Ada Example", Lines: map[string][]int{"": {7}, "designer": {1}}, Until: "2027-10-31", DaysLeft: new(335), KeyID: "k", Active: true}
+	var b bytes.Buffer
+	err := kit.Render(&b, "ui/license", kit.License{Show: kit.LicenseShow{State: "licensed", Build: kit.LicenseBuild{Release: true}, License: &file}, List: kit.LicenseList{Licenses: []kit.LicenseFile{file}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`<span>Designer 1</span><span class="ui-item-sub">until <code>2027-10-31</code></span>`, `<div><dt>Lines</dt><dd>Designer 1</dd></div><div><dt>Until</dt><dd><code>2027-10-31</code></dd></div>`} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("license lacks %q:\n%s", want, b.String())
+		}
+	}
+}

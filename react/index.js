@@ -419,8 +419,8 @@ export function License({ show = {}, list = {}, version, actions = [] }) {
   const [kind, t, word] = w.badge;
   const fact = (dt, dd) => h("div", { key: dt }, h("dt", null, dt), h("dd", null, dd));
   const code = (v) => (v ? h(Fragment, null, " ", h("code", null, v)) : null);
-  const lines = (l) => Object.keys(l.lines || {}).sort().flatMap((p) => l.lines[p].map((n) => p.slice(0, 1).toUpperCase() + p.slice(1) + " " + n));
-  const until = (l) => h(Fragment, null, lines(l).join(", "), lines(l).length ? " · " : null, l.until ? h(Fragment, null, h("code", null, l.until), l.ended ? " (ended)" : null) : "never ends");
+  const lines = (l) => Object.keys(l.lines || {}).filter(Boolean).sort().flatMap((p) => l.lines[p].map((n) => p.slice(0, 1).toUpperCase() + p.slice(1) + " " + n));
+  const until = (l) => l.until ? h(Fragment, null, h("code", null, l.until), l.ended ? " (ended)" : null) : "never ends";
   const place = (p) => placeWords[p] || p;
   const meter = (key, of, left, tone, words) => h("div", { key, className: "ui-license-count" }, h("meter", { className: "ui-license-meter", min: 0, max: of, value: left, "data-tone": tone, "aria-label": words }), h("span", null, words));
   return h("section", { className: "ui-license", "aria-label": "License and features", "data-state": state },
@@ -434,10 +434,10 @@ export function License({ show = {}, list = {}, version, actions = [] }) {
         license && license.window ? meter("license", license.window.of, license.daysLeft, "warn", `${license.daysLeft} days left`) : null,
         licenses.length ? h("ul", { className: "ui-license-files", "aria-label": "Licenses" }, licenses.map((l) => h("li", { key: l.id },
           h("code", null, l.id), h("span", null, l.for), h(Pill, { label: place(l.place) }), l.active ? h(Pill, { tone: l.ended ? "warn" : "good", label: "Active" }) : null,
-          h("span", { className: "ui-item-sub" }, l.until ? "until " : null, until(l))))) : null,
-        refused.map((r) => h("p", { key: r.file, className: "ui-license-refused" }, h("span", { className: "ui-dot", "data-tone": "warn" }), h("span", null, "Not taken: ", r.id ? h(Fragment, null, h("code", null, r.id), " in ") : null, h("code", null, r.file), ": ", refusedWords[r.reason] || r.reason)))),
+          lines(l).length ? h("span", null, lines(l).join(", ")) : null, h("span", { className: "ui-item-sub" }, l.until ? "until " : null, until(l))))) : null,
+        refused.map((r, i) => h("p", { key: (r.id || r.file) + ":" + i, className: "ui-license-refused" }, h("span", { className: "ui-dot", "data-tone": "warn" }), h("span", null, "Not taken: ", r.id ? h(Fragment, null, h("code", null, r.id), " in ") : null, h("code", null, r.file), ": ", refusedWords[r.reason] || r.reason)))),
       h("dl", { className: "ui-license-facts" },
-        license ? [fact("For", license.for), fact("Place", place(license.place)), fact("Until", until(license)), fact("Signed by key", h("code", null, license.keyId))]
+        license ? [fact("For", license.for), fact("Place", place(license.place)), lines(license).length ? fact("Lines", lines(license).join(", ")) : null, fact("Until", until(license)), fact("Signed by key", h("code", null, license.keyId))]
           : [fact("For", "—"), fact("Place", "—"), fact("Until", "—"), fact("Signed by key", "—")],
         show.trial ? fact("Trial", show.trial.ended ? h(Fragment, null, "ended on ", h("code", null, show.trial.until)) : h(Fragment, null, `${show.trial.daysLeft} days left · until `, h("code", null, show.trial.until))) : null,
         fact("This build", build.release ? h(Fragment, null, "release", code(version), " (prod)") : h(Fragment, null, "PREVIEW", code(version)))),

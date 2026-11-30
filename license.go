@@ -109,8 +109,11 @@ type FeatureValue struct {
 func (f LicenseFile) LineNames() []string {
 	var names []string
 	for _, product := range slices.Sorted(maps.Keys(f.Lines)) {
+		if product == "" {
+			continue
+		}
 		for _, line := range f.Lines[product] {
-			names = append(names, strings.ToUpper(product[:min(1, len(product))])+product[min(1, len(product)):]+" "+strconv.Itoa(line))
+			names = append(names, strings.ToUpper(product[:1])+product[1:]+" "+strconv.Itoa(line))
 		}
 	}
 	return names

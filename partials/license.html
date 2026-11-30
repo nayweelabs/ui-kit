@@ -18,7 +18,7 @@
 {{- if .List.Licenses}}
 <ul class="ui-license-files" aria-label="Licenses">
 {{- range .List.Licenses}}
-<li><code>{{.ID}}</code><span>{{.For}}</span><span class="ui-pill">{{template "ui/license-place" .Place}}</span>{{if .Active}}<span class="ui-pill" data-tone="{{if .Ended}}warn{{else}}good{{end}}">Active</span>{{end}}<span class="ui-item-sub">{{if .Until}}until {{end}}{{template "ui/license-until" .}}</span></li>
+<li><code>{{.ID}}</code><span>{{.For}}</span><span class="ui-pill">{{template "ui/license-place" .Place}}</span>{{if .Active}}<span class="ui-pill" data-tone="{{if .Ended}}warn{{else}}good{{end}}">Active</span>{{end}}{{with .LineNames}}<span>{{template "ui/license-lines" .}}</span>{{end}}<span class="ui-item-sub">{{if .Until}}until {{end}}{{template "ui/license-until" .}}</span></li>
 {{- end}}
 </ul>
 {{- end}}
@@ -28,7 +28,7 @@
 </div>
 <dl class="ui-license-facts">
 {{- with .Show.License}}
-<div><dt>For</dt><dd>{{.For}}</dd></div><div><dt>Place</dt><dd>{{template "ui/license-place" .Place}}</dd></div><div><dt>Until</dt><dd>{{template "ui/license-until" .}}</dd></div><div><dt>Signed by key</dt><dd><code>{{.KeyID}}</code></dd></div>
+<div><dt>For</dt><dd>{{.For}}</dd></div><div><dt>Place</dt><dd>{{template "ui/license-place" .Place}}</dd></div>{{with .LineNames}}<div><dt>Lines</dt><dd>{{template "ui/license-lines" .}}</dd></div>{{end}}<div><dt>Until</dt><dd>{{template "ui/license-until" .}}</dd></div><div><dt>Signed by key</dt><dd><code>{{.KeyID}}</code></dd></div>
 {{- else}}
 <div><dt>For</dt><dd>—</dd></div><div><dt>Place</dt><dd>—</dd></div><div><dt>Until</dt><dd>—</dd></div><div><dt>Signed by key</dt><dd>—</dd></div>
 {{- end}}
@@ -80,8 +80,12 @@
 {{if eq . "org"}}org{{else if eq . "app"}}this app{{else}}{{.}}{{end}}
 {{- end}}
 
+{{define "ui/license-lines" -}}
+{{range $i, $n := .}}{{if $i}}, {{end}}{{$n}}{{end}}
+{{- end}}
+
 {{define "ui/license-until" -}}
-{{range $i, $n := .LineNames}}{{if $i}}, {{end}}{{$n}}{{end}}{{if .LineNames}} · {{end}}{{if .Until}}<code>{{.Until}}</code>{{if .Ended}} (ended){{end}}{{else}}never ends{{end}}
+{{if .Until}}<code>{{.Until}}</code>{{if .Ended}} (ended){{end}}{{else}}never ends{{end}}
 {{- end}}
 
 {{define "ui/license-refused" -}}
