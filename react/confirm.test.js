@@ -95,3 +95,18 @@ test("ConfirmSettings radios follow a changed app value", async () => {
   assert.equal(checked(), "never");
   m.done();
 });
+
+test("a light's link is a button: Space opens its popover as a click does, and its href stays", async () => {
+  for (const el of [h(kit.LicenseLight, { href: "/settings#license", show: { state: "free" } }), h(kit.Light, { id: "gh", label: "GitHub", href: "/settings/github" })]) {
+    const m = await mount(el);
+    const btn = m.box.querySelector(".ui-light-btn");
+    assert.equal(btn.getAttribute("role"), "button");
+    assert.ok(btn.getAttribute("href").startsWith("/settings"));
+    const down = new window.KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    await act(async () => btn.dispatchEvent(down));
+    assert.ok(down.defaultPrevented, "Space does not scroll the page");
+    assert.equal(btn.getAttribute("aria-expanded"), "true");
+    assert.equal(m.box.querySelector(".ui-pop").hidden, false);
+    m.done();
+  }
+});

@@ -151,6 +151,12 @@
     return true;
   }
 
+  // With kit.js a light's link is a button that opens its popover, so it answers Space as well as Enter;
+  // without kit.js it stays a plain link to its page.
+  function initLights(within) {
+    (within || document).querySelectorAll("[data-ui-light]").forEach(function (btn) { btn.setAttribute("role", "button"); });
+  }
+
   function closePops(except, focusBack) {
     document.querySelectorAll("[data-ui-light][aria-expanded='true']").forEach(function (btn) {
       if (!except || !btn.closest(".ui-light").contains(except)) setPop(btn, false, focusBack);
@@ -191,6 +197,7 @@
   }
 
   function onKey(e) {
+    if (e.key === " " && e.target.closest && e.target.closest("[data-ui-light]")) return lightClick(e.target, e);
     if (e.key !== "Escape" || e.target.closest("dialog")) return;
     var open = document.querySelector("[data-ui-light][aria-expanded='true']");
     if (open) {
@@ -361,6 +368,7 @@
         if (fresh) said(box, "Updated");
         initFolds(box);
         initSectionFolds(box);
+        initLights(box);
         carry(box);
       });
     }, function (err) {
@@ -517,6 +525,7 @@
     initViews();
     initFolds();
     initSectionFolds();
+    initLights();
     initLazy();
     document.addEventListener("click", onClick);
     document.addEventListener("keydown", tabKey);

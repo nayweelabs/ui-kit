@@ -463,10 +463,10 @@ export function LicensePanel({ show = {}, actions = [] }) {
 
 // LicenseLight is the license badge of the top bar: license show's word as a link to href (the app's Settings page) that opens the License panel.
 export function LicenseLight({ id = "license", href = "#", show = {}, actions, open: initial = false }) {
-  const { open, setOpen, close, box, btn, onKeyDown } = usePop(initial);
+  const { open, box, btn, onKeyDown, toggle, space } = usePop(initial);
   return h("div", { className: "ui-light ui-license-light", ref: box, onKeyDown },
-    h("a", { className: "ui-light-btn", href, ref: btn, "aria-controls": id + "-pop", "aria-expanded": String(open), "aria-haspopup": "dialog", title: "License", onClick: (e) => { e.preventDefault(); open ? close(true) : setOpen(true); } },
-      h("span", { className: "ui-sr" }, "License: "), h(LicenseBadge, { state: show.state, warn: show.warn })),
+    h("a", { className: "ui-light-btn", href, ref: btn, role: "button", "aria-controls": id + "-pop", "aria-expanded": String(open), "aria-haspopup": "dialog", title: "License", onClick: toggle, onKeyDown: space },
+      h("span", { className: "ui-sr" }, "License: "), h(LicenseBadge, { state: show.state, warn: show.warn }), show.sentence ? h("span", { className: "ui-sr" }, ". " + show.sentence) : null),
     h("div", { className: "ui-pop ui-license-pop", id: id + "-pop", role: "dialog", "aria-label": "License", tabIndex: -1, hidden: !open, ref: (el) => { if (el && open && !el.contains(document.activeElement)) el.focus(); } },
       h(LicensePanel, { show, actions })));
 }
@@ -492,7 +492,10 @@ function usePop(initial, onClose) {
     return () => { document.removeEventListener("click", away); document.removeEventListener("focusin", away); };
   }, [open]);
   const onKeyDown = (e) => { if (e.key === "Escape" && open && !e.target.closest("dialog")) { e.preventDefault(); close(true); } };
-  return { open, setOpen, close, box, btn, onKeyDown };
+  // The link is a button that opens the popover: a click or Enter, and Space as a button answers it.
+  const toggle = (e) => { e.preventDefault(); open ? close(true) : setOpen(true); };
+  const space = (e) => { if (e.key === " ") toggle(e); };
+  return { open, close, box, btn, onKeyDown, toggle, space };
 }
 
 // Light is a status light for the top bar: a dot, an icon and a word that opens a popover with the facts and an
@@ -500,7 +503,7 @@ function usePop(initial, onClose) {
 // the dialog of id opens, or asks once more inside the popover (confirm: a form to action, or onConfirm).
 export function Light({ id, tone: t, icon, label, href = "#", title, text, details = [], actions = [], open: initial = false, children }) {
   const [step, setStep] = useState(-1);
-  const { open, setOpen, close, box, btn, onKeyDown } = usePop(initial, () => setStep(-1));
+  const { open, close, box, btn, onKeyDown, toggle, space } = usePop(initial, () => setStep(-1));
   const pick = (a, i) => {
     if (a.confirm) return setStep(i);
     if (a.opens) { const d = document.getElementById(a.opens); if (d && d.showModal && !d.open) d.showModal(); }
@@ -511,7 +514,7 @@ export function Light({ id, tone: t, icon, label, href = "#", title, text, detai
     : h("button", { key: i, className: "ui-menu-item", type: "button", "data-variant": a.variant, "aria-haspopup": a.opens ? "dialog" : undefined, "aria-expanded": a.confirm ? String(step === i) : undefined, onClick: () => pick(a, i) }, a.label);
   const c = step >= 0 ? actions[step].confirm : null;
   return h("div", { className: "ui-light", id, ref: box, onKeyDown },
-    h("a", { className: "ui-light-btn", href, ref: btn, "aria-controls": id + "-pop", "aria-expanded": String(open), "aria-haspopup": "dialog", title, onClick: (e) => { e.preventDefault(); open ? close(true) : setOpen(true); } },
+    h("a", { className: "ui-light-btn", href, ref: btn, role: "button", "aria-controls": id + "-pop", "aria-expanded": String(open), "aria-haspopup": "dialog", title, onClick: toggle, onKeyDown: space },
       h("span", { className: "ui-dot", "data-tone": t || "none" }), icon ? h(Icon, { name: icon }) : null, h("span", { className: "ui-light-word" }, label), title ? h("span", { className: "ui-sr" }, ": " + title) : null),
     h("div", { className: "ui-pop", id: id + "-pop", role: "dialog", "aria-labelledby": id + "-pop-title", tabIndex: -1, hidden: !open, ref: (el) => { if (el && open && !el.contains(document.activeElement)) el.focus(); } },
       h("b", { className: "ui-pop-title", id: id + "-pop-title" }, title || label),
