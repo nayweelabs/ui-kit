@@ -549,12 +549,58 @@ function addForm({ pasted = "", file, org = false } = {}) {
   app.checked = !org;
   all.checked = org;
   const form = new El("form", { class: "ui-license-add-form", method: "dialog", "data-ui-license-add": "", "data-ui-post": "/api/licenses", "data-ui-post-name": "license", "data-ui-post-label": "Add the license" },
-    [input, text, new El("fieldset", {}, [app, all]), new El("button", { class: "ui-btn", type: "submit" })]);
+    [input, text, new El("p", { class: "ui-license-add-hint", hidden: true }), new El("fieldset", {}, [app, all]), new El("button", { class: "ui-btn", type: "submit" })]);
   form.method = "dialog";
   return new El("details", { class: "ui-license-add" }, [form]);
 }
 const licenseFile = '{"apiVersion":"elderlygate/mankit/license/v1","kind":"License","data":{"id":"lic-20261201-ada"}}';
 const taken = { kind: "LicenseShow", data: { state: "licensed" }, errors: [] };
+
+for (const c of gateAnswers) {
+  test(`adding a license reads ${c.name} as React does`, async () => {
+    const part = addForm({ pasted: licenseFile });
+    const form = part.querySelector("form");
+    const p = page("http://localhost/settings", [part], { post: () => [c.status, c.body, c.statusText] });
+    p.fire("submit", form);
+    await tick();
+    const dlg = part.parent.querySelector("dialog.ui-dialog");
+    const alert = form.querySelector("[role=alert]");
+    if (c.want.question) {
+      assert.ok(dlg && dlg.open, "the Question is asked");
+      assert.equal(dlg.querySelector(".ui-dialog-title").textContent, c.want.question.detail);
+      assert.equal(dlg.querySelector("[data-ui-name]").hidden, !c.want.question.typeName);
+      assert.equal(alert, null);
+    } else {
+      assert.ok(!dlg || !dlg.open, "nothing is asked");
+      assert.equal(alert ? alert.textContent : null, c.want.problem || null);
+    }
+    assert.equal(p.location.reloaded, c.want.done ? 1 : undefined);
+    assert.equal(form.getAttribute("aria-busy"), null, "the form is free again");
+    assert.equal(form.querySelector("button[type=submit]").getAttribute("aria-busy"), null, "so is its button");
+  });
+}
+
+test("the submit button is aria-busy with the form while the post is out", async () => {
+  const part = addForm({ pasted: licenseFile });
+  const form = part.querySelector("form");
+  const p = page("http://localhost/settings", [part], { post: () => [200, taken] });
+  p.fire("submit", form);
+  assert.equal(form.querySelector("button[type=submit]").getAttribute("aria-busy"), "true");
+  await tick();
+  assert.equal(form.querySelector("button[type=submit]").getAttribute("aria-busy"), null);
+});
+
+test("a hint says the picked file is used only while a file is picked and text is pasted", () => {
+  const part = addForm({ pasted: licenseFile, file: licenseFile });
+  const form = part.querySelector("form");
+  const hint = form.querySelector(".ui-license-add-hint");
+  const p = page("http://localhost/settings", [part]);
+  p.fire("input", form.querySelector("textarea"));
+  assert.equal(hint.hidden, false);
+  form.querySelector("textarea").value = "  ";
+  p.fire("input", form.querySelector("textarea"));
+  assert.equal(hint.hidden, true);
+});
 
 test("adding a license posts the pasted file as the body, asks serve's Question, then posts it again with confirm=<its id> and reloads", async () => {
   const part = addForm({ pasted: licenseFile });

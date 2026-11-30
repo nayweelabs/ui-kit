@@ -235,6 +235,57 @@ async function addPart({ pasted = "", file, org = false } = {}) {
   return { m, added, form, submit: () => press(form, form.querySelector("button[type=submit]")) };
 }
 
+for (const c of gateAnswers) {
+  test(`adding a license reads ${c.name} as kit.js does`, async () => {
+    serveAnswers([c.status, c.body, c.statusText]);
+    const { m, added, form, submit } = await addPart({ pasted: licenseFile });
+    await submit();
+    await settle();
+    const dlg = m.box.querySelector("dialog");
+    const alert = form.querySelector("[role=alert]");
+    if (c.want.question) {
+      assert.ok(dlg, "the Question is asked");
+      assert.equal(dlg.querySelector(".ui-dialog-title").textContent, c.want.question.detail);
+      assert.equal(!!dlg.querySelector("input"), c.want.question.typeName);
+      assert.equal(alert, null);
+    } else {
+      assert.equal(dlg, null, "nothing is asked");
+      assert.equal(alert ? alert.textContent : null, c.want.problem || null);
+    }
+    assert.equal(added.length, c.want.done ? 1 : 0);
+    assert.equal(form.getAttribute("aria-busy"), null, "the form is free again");
+    assert.equal(form.querySelector("button[type=submit]").getAttribute("aria-busy"), null, "so is its button");
+    m.done();
+  });
+}
+
+test("the add form's submit button is aria-busy with the form while the post is out", async () => {
+  let answer;
+  globalThis.fetch = () => new Promise((r) => { answer = r; });
+  const { m, form, submit } = await addPart({ pasted: licenseFile });
+  await submit();
+  assert.equal(form.getAttribute("aria-busy"), "true");
+  assert.equal(form.querySelector("button[type=submit]").getAttribute("aria-busy"), "true");
+  await act(async () => answer({ ok: true, status: 200, statusText: "", json: async () => taken }));
+  await settle();
+  assert.equal(form.querySelector("button[type=submit]").getAttribute("aria-busy"), null);
+  m.done();
+});
+
+test("a hint says the picked file is used only while a file is picked and text is pasted", async () => {
+  const { m, form } = await addPart({ pasted: "" });
+  const hint = form.querySelector(".ui-license-add-hint");
+  const file = form.querySelector("input[type=file]"), text = form.querySelector("textarea");
+  assert.equal(hint.hidden, true);
+  Object.defineProperty(file, "files", { value: [new window.File([licenseFile], "lic.license")] });
+  await act(async () => { file.dispatchEvent(new window.Event("change", { bubbles: true })); });
+  assert.equal(hint.hidden, true, "a file alone");
+  text.value = licenseFile;
+  await act(async () => { text.dispatchEvent(new window.Event("input", { bubbles: true })); });
+  assert.equal(hint.hidden, false);
+  m.done();
+});
+
 test("adding a license posts the pasted file as the body, asks serve's Question, then posts it again with confirm=<its id> and hands on license show", async () => {
   const posts = serveAnswers([428, addQuestion("q-7")], [200, taken]);
   const { m, added, submit } = await addPart({ pasted: licenseFile });

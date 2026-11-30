@@ -444,6 +444,7 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-license-add-form{display:grid;gap:12px;margin-top:10px;padding:12px 14px;border:1px solid var(--ui-rule);border-radius:var(--ui-radius-md);background:var(--ui-sunk);min-width:0}
 .ui-license-add-form[aria-busy="true"]{cursor:progress;opacity:.6;pointer-events:none}
 .ui-license-add-text{width:100%;min-height:84px;box-sizing:border-box;padding:8px 10px;border:1px solid var(--ui-rule-strong);border-radius:var(--ui-radius-md);background:var(--ui-surface);color:var(--ui-ink);font-family:var(--ui-font-data);font-size:var(--ui-text-xs);resize:vertical}
+.ui-license-add-hint{margin:0;font-size:var(--ui-text-xs);color:var(--ui-muted);line-height:1.5}
 .ui-license-add-text:focus{outline:2px solid var(--ui-ring);outline-offset:1px}
 .ui-license-add-place{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0;padding:0;border:0;font-size:var(--ui-text-sm)}
 .ui-license-add-place>legend{padding:0;margin-bottom:4px;font-weight:600}
