@@ -375,10 +375,11 @@ export function Locations({ home, items = [] }) {
 
 // The words of each license state, as the "ui/license" partial draws them.
 const licenseWords = {
-  free: { badge: ["pill", "", "Free"], title: "Enterprise features are locked", line: "Every free feature works. Enterprise features are locked until a license opens them; what they made stays readable." },
-  trial: { badge: ["pill", "info", "Trial"], title: "Trial: every enterprise feature is open", line: "Until the trial ends you can use everything, and each enterprise feature is marked as enterprise. After that, free features keep working and enterprise ones lock again." },
-  licensed: { badge: ["tier"], title: "Licensed", line: "The active license names the enterprise features it opens. When it ends, they lock again; what they made stays readable." },
+  free: { title: "Enterprise features are locked", line: "Every free feature works. Enterprise features are locked until a license opens them; what they made stays readable." },
+  trial: { title: "Trial: every enterprise feature is open", line: "Until the trial ends you can use everything, and each enterprise feature is marked as enterprise. After that, free features keep working and enterprise ones lock again." },
+  licensed: { title: "Licensed", line: "The active license names the enterprise features it opens. When it ends, they lock again; what they made stays readable." },
 };
+const badgeWords = { free: "Free", trial: "Trial", licensed: "Licensed" };
 const placeWords = { org: "org", app: "this app" };
 const refusedWords = { signature: "its signature does not match what it holds", untrusted_key: "it is signed by a key this build does not trust", other_build: "it is signed with the key of the other build", unreadable: "it cannot be read or is not a license", wrong_place: "it is kept in the place of another kind of license", id_mismatch: "its id differs from the id it was signed with", retired_kind: "it is of a kind of license this app no longer reads" };
 const fromWords = { license: "license", trial: "trial" };
@@ -415,8 +416,7 @@ export function LicenseFeatures({ features = [], counts = {} }) {
 export function License({ show = {}, list = {}, version, actions = [] }) {
   const { state, endedOn, sentence, warn, build = {}, license, features = [], counts } = show;
   const { licenses = [], refused = [] } = list;
-  const w = licenseWords[state] || { badge: ["pill", "", state], title: state, line: "" };
-  const [kind, t, word] = w.badge;
+  const w = licenseWords[state] || { title: state, line: "" };
   const fact = (dt, dd) => h("div", { key: dt }, h("dt", null, dt), h("dd", null, dd));
   const code = (v) => (v ? h(Fragment, null, " ", h("code", null, v)) : null);
   const lines = (l) => Object.keys(l.lines || {}).filter(Boolean).sort().flatMap((p) => l.lines[p].map((n) => p.slice(0, 1).toUpperCase() + p.slice(1) + " " + n));
@@ -426,7 +426,7 @@ export function License({ show = {}, list = {}, version, actions = [] }) {
   return h("section", { className: "ui-license", "aria-label": "License and features", "data-state": state },
     h("div", { className: "ui-license-card", "data-tone": warn ? "warn" : state === "trial" ? "info" : undefined },
       h("div", { className: "ui-license-main" },
-        h("div", { className: "ui-license-top" }, kind === "tier" ? h("span", { className: "ui-license-tier", "data-tier": "enterprise", "data-tone": warn ? "warn" : undefined }, "Enterprise") : h(Pill, { tone: warn ? "warn" : tone(t), label: word }),
+        h("div", { className: "ui-license-top" }, h(LicenseBadge, { state, warn }),
           build.release ? null : h(Pill, { tone: "warn", label: "Dev build" }), h("b", { className: "ui-license-title" }, sentence || (endedOn ? h(Fragment, null, "License ended on ", h("code", null, endedOn)) : w.title))),
         h("p", { className: "ui-license-line" }, w.line),
         build.release ? null : h("p", { className: "ui-license-line" }, "This build is not a release, so it accepts only dev-key licenses and keeps its files in its -dev folders."),
@@ -446,6 +446,31 @@ export function License({ show = {}, list = {}, version, actions = [] }) {
     features.length ? h(LicenseFeatures, { features, counts }) : null);
 }
 
+// LicenseBadge is license show's word, Free, Trial or Licensed, in the warn colour when the answer warns (ADR-L3).
+export function LicenseBadge({ state, warn }) {
+  return h("span", { className: "ui-pill ui-license-badge", "data-tone": warn ? "warn" : undefined }, badgeWords[state] || state);
+}
+
+// LicensePanel is the License panel of the top bar, from the License section's parts: the badge, license show's sentence as given, the app's buttons and the features.
+export function LicensePanel({ show = {}, actions = [] }) {
+  const { state, warn, sentence, features = [], counts } = show;
+  return h("div", { className: "ui-license-panel", "data-state": state },
+    h("div", { className: "ui-license-top" }, h("b", { className: "ui-pop-title" }, "License"), h(LicenseBadge, { state, warn })),
+    sentence ? h("p", { className: "ui-license-sentence" }, sentence) : null,
+    actions.length ? h("div", { className: "ui-license-acts" }, actions.map((a) => h(Button, { key: a.label, ...a }))) : null,
+    features.length ? h(LicenseFeatures, { features, counts }) : null);
+}
+
+// LicenseLight is the license badge of the top bar: license show's word as a link to href (the app's Settings page) that opens the License panel.
+export function LicenseLight({ id = "license", href = "#", show = {}, actions, open: initial = false }) {
+  const { open, box, btn, onKeyDown, toggle, space } = usePop(initial);
+  return h("div", { className: "ui-light ui-license-light", ref: box, onKeyDown },
+    h("a", { className: "ui-light-btn", href, ref: btn, role: "button", "aria-controls": id + "-pop", "aria-expanded": String(open), "aria-haspopup": "dialog", title: "License", onClick: toggle, onKeyDown: space },
+      h("span", { className: "ui-sr" }, "License: "), h(LicenseBadge, { state: show.state, warn: show.warn }), show.sentence ? h("span", { className: "ui-sr" }, ". " + show.sentence) : null),
+    h("div", { className: "ui-pop ui-license-pop", id: id + "-pop", role: "dialog", "aria-label": "License", tabIndex: -1, hidden: !open, ref: (el) => { if (el && open && !el.contains(document.activeElement)) el.focus(); } },
+      h(LicensePanel, { show, actions })));
+}
+
 export function Drawer({ id, title, open, onClose, children }) {
   return h("dialog", { className: "ui-drawer", id, "aria-labelledby": id + "-title", ref: useModal(open, onClose) },
     h("div", { className: "ui-drawer-head" }, h("h2", { className: "ui-dialog-title", id: id + "-title" }, title),
@@ -453,15 +478,12 @@ export function Drawer({ id, title, open, onClose, children }) {
     children);
 }
 
-// Light is a status light for the top bar: a dot, an icon and a word that opens a popover with the facts and an
-// Actions menu. Escape, a click outside or focus leaving closes it. An action links (href), runs onSelect, opens
-// the dialog of id opens, or asks once more inside the popover (confirm: a form to action, or onConfirm).
-export function Light({ id, tone: t, icon, label, href = "#", title, text, details = [], actions = [], open: initial = false, children }) {
+// usePop is a top-bar popover's state: Escape, a click outside or focus leaving closes it, and onClose runs on every close.
+function usePop(initial, onClose) {
   const [open, setOpen] = useState(initial);
-  const [step, setStep] = useState(-1);
   const box = useRef(null);
   const btn = useRef(null);
-  const close = (back) => { setOpen(false); setStep(-1); if (back && btn.current) btn.current.focus(); };
+  const close = (back) => { setOpen(false); if (onClose) onClose(); if (back && btn.current) btn.current.focus(); };
   useEffect(() => {
     if (!open) return undefined;
     const away = (e) => { if (box.current && !box.current.contains(e.target) && !e.target.closest("dialog")) close(false); };
@@ -469,6 +491,19 @@ export function Light({ id, tone: t, icon, label, href = "#", title, text, detai
     document.addEventListener("focusin", away);
     return () => { document.removeEventListener("click", away); document.removeEventListener("focusin", away); };
   }, [open]);
+  const onKeyDown = (e) => { if (e.key === "Escape" && open && !e.target.closest("dialog")) { e.preventDefault(); close(true); } };
+  // The link is a button that opens the popover: a click or Enter, and Space as a button answers it.
+  const toggle = (e) => { e.preventDefault(); open ? close(true) : setOpen(true); };
+  const space = (e) => { if (e.key === " ") toggle(e); };
+  return { open, close, box, btn, onKeyDown, toggle, space };
+}
+
+// Light is a status light for the top bar: a dot, an icon and a word that opens a popover with the facts and an
+// Actions menu. Escape, a click outside or focus leaving closes it. An action links (href), runs onSelect, opens
+// the dialog of id opens, or asks once more inside the popover (confirm: a form to action, or onConfirm).
+export function Light({ id, tone: t, icon, label, href = "#", title, text, details = [], actions = [], open: initial = false, children }) {
+  const [step, setStep] = useState(-1);
+  const { open, close, box, btn, onKeyDown, toggle, space } = usePop(initial, () => setStep(-1));
   const pick = (a, i) => {
     if (a.confirm) return setStep(i);
     if (a.opens) { const d = document.getElementById(a.opens); if (d && d.showModal && !d.open) d.showModal(); }
@@ -478,8 +513,8 @@ export function Light({ id, tone: t, icon, label, href = "#", title, text, detai
     ? h("a", { key: i, className: "ui-menu-item", href: a.href, "data-variant": a.variant }, a.label)
     : h("button", { key: i, className: "ui-menu-item", type: "button", "data-variant": a.variant, "aria-haspopup": a.opens ? "dialog" : undefined, "aria-expanded": a.confirm ? String(step === i) : undefined, onClick: () => pick(a, i) }, a.label);
   const c = step >= 0 ? actions[step].confirm : null;
-  return h("div", { className: "ui-light", id, ref: box, onKeyDown: (e) => { if (e.key === "Escape" && open && !e.target.closest("dialog")) { e.preventDefault(); close(true); } } },
-    h("a", { className: "ui-light-btn", href, ref: btn, "aria-controls": id + "-pop", "aria-expanded": String(open), "aria-haspopup": "dialog", title, onClick: (e) => { e.preventDefault(); open ? close(true) : setOpen(true); } },
+  return h("div", { className: "ui-light", id, ref: box, onKeyDown },
+    h("a", { className: "ui-light-btn", href, ref: btn, role: "button", "aria-controls": id + "-pop", "aria-expanded": String(open), "aria-haspopup": "dialog", title, onClick: toggle, onKeyDown: space },
       h("span", { className: "ui-dot", "data-tone": t || "none" }), icon ? h(Icon, { name: icon }) : null, h("span", { className: "ui-light-word" }, label), title ? h("span", { className: "ui-sr" }, ": " + title) : null),
     h("div", { className: "ui-pop", id: id + "-pop", role: "dialog", "aria-labelledby": id + "-pop-title", tabIndex: -1, hidden: !open, ref: (el) => { if (el && open && !el.contains(document.activeElement)) el.focus(); } },
       h("b", { className: "ui-pop-title", id: id + "-pop-title" }, title || label),
@@ -506,7 +541,7 @@ export function ThemeToggle() {
   return h("button", { className: "ui-iconbtn", type: "button", "aria-label": "Switch light or dark theme", title: "Switch light or dark theme", onClick: flip }, h(Icon, { name: "theme" }));
 }
 
-export function Bar({ app, sub, href = "/", pages = [], apps, status = [], lights = [], actions = [], noTheme, children }) {
+export function Bar({ app, sub, href = "/", pages = [], apps, status = [], license, lights = [], actions = [], noTheme, children }) {
   return h("header", { className: "ui-bar ui-gutter" }, h("div", { className: "ui-wrap" },
     apps && apps.length
       ? h("details", { className: "ui-apps" }, h("summary", { className: "ui-brand" }, app, sub ? h(Fragment, null, " ", h("small", null, sub)) : null),
@@ -515,7 +550,7 @@ export function Bar({ app, sub, href = "/", pages = [], apps, status = [], light
     pages.length ? h("nav", { className: "ui-nav", "aria-label": "Pages" }, pages.map((p) => h("a", { key: p.href, href: p.href, "aria-current": p.current ? "page" : undefined }, p.label, p.count ? h(Fragment, null, " ", h(Count, p.count)) : null))) : null,
     h("div", { className: "ui-bar-end" },
       status.map((s) => h("span", { key: s.label, className: "ui-status", title: s.label }, h("span", { className: "ui-dot", "data-tone": s.tone || "none" }), h("span", { className: "ui-status-word" }, s.label))),
-      lights.map((l) => h(Light, { key: l.id, ...l })), children,
+      license ? h(LicenseLight, license) : null, lights.map((l) => h(Light, { key: l.id, ...l })), children,
       actions.map((a, i) => h(BarAction, { key: a.action + " " + i, ...a })), noTheme ? null : h(ThemeToggle))));
 }
 

@@ -649,6 +649,204 @@
    "state": ""
   }
  },
+ "panel-licensed": {
+  "template": "ui/license-light",
+  "props": {
+   "actions": [
+    {
+     "href": "#add-license",
+     "label": "Add a license",
+     "variant": ""
+    }
+   ],
+   "href": "#license",
+   "id": "license-panel-licensed",
+   "open": true,
+   "show": {
+    "build": {
+     "release": true
+    },
+    "counts": {
+     "enterprise": 2,
+     "free": 4,
+     "locked": 0,
+     "on": 4
+    },
+    "features": [
+     {
+      "covers": "GET /api/events, the live stream of what changed",
+      "from": "license",
+      "id": "events",
+      "on": true,
+      "startsOff": true,
+      "tier": "enterprise",
+      "title": "Live events"
+     },
+     {
+      "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
+      "from": "license",
+      "id": "telemetry",
+      "missing": [
+       {
+        "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
+        "purpose": "where telemetry is sent"
+       }
+      ],
+      "on": true,
+      "startsOff": true,
+      "tier": "enterprise",
+      "title": "Telemetry"
+     },
+     {
+      "covers": "apply, edit, connect, delete, focus, the design files and word lists",
+      "from": "none",
+      "id": "edit",
+      "on": true,
+      "tier": "free",
+      "title": "Edit"
+     },
+     {
+      "covers": "moving, tidying and arranging boxes and lines",
+      "from": "none",
+      "id": "layout",
+      "on": true,
+      "tier": "free",
+      "title": "Layout"
+     },
+     {
+      "by": "default",
+      "covers": "saved requests, runs and suites",
+      "from": "none",
+      "id": "tracing",
+      "on": false,
+      "startsOff": true,
+      "tier": "free",
+      "title": "Tracing"
+     },
+     {
+      "by": "switch",
+      "covers": "reading a project’s code into documents",
+      "from": "none",
+      "id": "workshop",
+      "on": false,
+      "tier": "free",
+      "title": "Workshop"
+     }
+    ],
+    "license": {
+     "active": true,
+     "ended": false,
+     "for": "Ada Example",
+     "id": "lic-20261201-ada",
+     "issued": "2026-12-01",
+     "keyId": "test-2026",
+     "lines": {
+      "designer": [
+       1
+      ]
+     },
+     "place": "app"
+    },
+    "sentence": "Licensed to Ada Example · Designer 1",
+    "state": "licensed"
+   }
+  }
+ },
+ "panel-trial-last-days": {
+  "template": "ui/license-light",
+  "props": {
+   "actions": [
+    {
+     "href": "#add-license",
+     "label": "Add a license",
+     "variant": ""
+    }
+   ],
+   "href": "#license",
+   "id": "license-panel-trial",
+   "open": true,
+   "show": {
+    "build": {
+     "release": true
+    },
+    "counts": {
+     "enterprise": 2,
+     "free": 4,
+     "locked": 0,
+     "on": 3
+    },
+    "features": [
+     {
+      "covers": "GET /api/events, the live stream of what changed",
+      "from": "trial",
+      "id": "events",
+      "on": true,
+      "startsOff": true,
+      "tier": "enterprise",
+      "title": "Live events",
+      "until": "2026-11-27"
+     },
+     {
+      "by": "default",
+      "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
+      "from": "trial",
+      "id": "telemetry",
+      "on": false,
+      "startsOff": true,
+      "tier": "enterprise",
+      "title": "Telemetry",
+      "until": "2026-11-27"
+     },
+     {
+      "covers": "apply, edit, connect, delete, focus, the design files and word lists",
+      "from": "none",
+      "id": "edit",
+      "on": true,
+      "tier": "free",
+      "title": "Edit"
+     },
+     {
+      "covers": "moving, tidying and arranging boxes and lines",
+      "from": "none",
+      "id": "layout",
+      "on": true,
+      "tier": "free",
+      "title": "Layout"
+     },
+     {
+      "by": "default",
+      "covers": "saved requests, runs and suites",
+      "from": "none",
+      "id": "tracing",
+      "on": false,
+      "startsOff": true,
+      "tier": "free",
+      "title": "Tracing"
+     },
+     {
+      "by": "switch",
+      "covers": "reading a project’s code into documents",
+      "from": "none",
+      "id": "workshop",
+      "on": false,
+      "tier": "free",
+      "title": "Workshop"
+     }
+    ],
+    "sentence": "Trial: 2 days left, until 2026-11-27.",
+    "state": "trial",
+    "trial": {
+     "daysLeft": 2,
+     "ended": false,
+     "until": "2026-11-27",
+     "window": {
+      "of": 14
+     }
+    },
+    "warn": true
+   }
+  }
+ },
  "trial": {
   "template": "ui/license",
   "props": {

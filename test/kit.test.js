@@ -60,6 +60,10 @@ class El {
   all() { return this.children.flatMap((c) => (c.tagName === "template" ? [c] : [c, ...c.all()])); }
   querySelectorAll(sel) { return this.all().filter(matcher(sel)); }
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  contains(o) {
+    for (let e = o; e; e = e.parent) if (e === this) return true;
+    return false;
+  }
   closest(sel) {
     const m = matcher(sel);
     for (let e = this; e; e = e.parent) if (m(e)) return e;
@@ -413,4 +417,20 @@ test("the fold button folds its section to the head and opens it again, and says
   p.fire("click", btn);
   assert.equal(sec.hasAttribute("data-ui-folded"), false, "a second click opens it");
   assert.equal(btn.getAttribute("aria-expanded"), "true");
+});
+
+test("a light's link is a button with kit.js, so Space opens its popover as Enter does, and its href stays for no JS", () => {
+  const btn = new El("a", { class: "ui-light-btn", href: "/settings#license", "data-ui-light": "", "aria-controls": "license-pop", "aria-expanded": "false" });
+  const pop = new El("div", { class: "ui-pop", id: "license-pop", hidden: "" });
+  pop.hidden = true;
+  const p = page("http://localhost/", [new El("div", { class: "ui-light" }, [btn, pop])]);
+  assert.equal(btn.getAttribute("role"), "button");
+  assert.equal(btn.getAttribute("href"), "/settings#license");
+  const space = p.fire("keydown", btn, { key: " " });
+  assert.ok(space.prevented, "Space does not scroll the page");
+  assert.equal(btn.getAttribute("aria-expanded"), "true");
+  assert.equal(pop.hidden, false);
+  p.fire("keydown", btn, { key: " " });
+  assert.equal(btn.getAttribute("aria-expanded"), "false", "a second Space closes it");
+  assert.equal(pop.hidden, true);
 });

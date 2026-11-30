@@ -393,7 +393,7 @@ type Drawer struct {
 	Open  bool
 }
 
-// Bar is the top bar. Pages are up to 6 links; Apps, when set, turns the app name into a switcher menu. Lights sit left of Refresh and the theme switch.
+// Bar is the top bar. Pages are up to 6 links; Apps, when set, turns the app name into a switcher menu. License, the license badge, and the Lights sit left of Refresh and the theme switch.
 type Bar struct {
 	App     string
 	Sub     string
@@ -402,6 +402,7 @@ type Bar struct {
 	Apps    []Link
 	Status  []Status
 	Lights  []Light
+	License *LicenseLight // the license badge, left of the lights
 	Refresh *Link
 	Read    *ReadAt // when the page was read, left of Refresh
 	Actions []BarAction

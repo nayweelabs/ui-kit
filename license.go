@@ -16,6 +16,17 @@ type License struct {
 	Actions []Button    `json:"-"`                 // the app's own buttons, such as Add a license
 }
 
+// LicenseLight is the license badge of the top bar ("ui/license-light"), set on kit.Bar.License: license show's word, Free, Trial or Licensed, in the warn colour when Show.Warn is set (ADR-L3).
+// It is a link to Href, the app's Settings page; kit.js opens the License panel under it instead ("ui/license-panel"), drawn from the License section's parts: the badge, Show.Sentence as given, the app's Actions and the features table.
+// Show is GET /api/license as it is. ID names the panel ("license" when empty); Open draws it open.
+type LicenseLight struct {
+	ID      string      `json:"id,omitempty"`
+	Href    string      `json:"href,omitempty"`
+	Show    LicenseShow `json:"show"`
+	Actions []Button    `json:"-"` // the app's own buttons, such as Add a license
+	Open    bool        `json:"open,omitempty"`
+}
+
 // LicenseShow is the data of license show (mankit/v3 license-show).
 type LicenseShow struct {
 	State    string           `json:"state"`

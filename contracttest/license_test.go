@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"html/template"
 	"os"
 	"os/exec"
 	"path"
@@ -109,12 +110,6 @@ func TestLicenseTypesMeetTheSchemas(t *testing.T) {
 
 // Every contracts sample of the three answers decodes into the kit's types with no field left over, and writes back an answer the schema takes, with nothing lost.
 func TestLicenseTypesReadTheContractsSamples(t *testing.T) {
-	cmd := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "go.naywee.com/contracts/v2")
-	cmd.Env = append(os.Environ(), "GOWORK=off")
-	dir, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("go list contracts: %v", err)
-	}
 	for _, a := range []struct {
 		name, schema string
 		into         func() any
@@ -123,23 +118,7 @@ func TestLicenseTypesReadTheContractsSamples(t *testing.T) {
 		{"license-list", listSchema, func() any { return new(kit.LicenseList) }},
 		{"license", licenseSchema, func() any { return new(kit.LicenseFile) }},
 	} {
-		sample, err := contracts.FS.ReadFile("mankit/v3/samples/" + a.name + ".json")
-		if err != nil {
-			t.Fatal(err)
-		}
-		docs := map[string][]byte{"samples/" + a.name + ".json": sample}
-		good, err := filepath.Glob(filepath.Join(strings.TrimSpace(string(dir)), "testdata", "good", "mankit", "v3", a.name, "*.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, f := range good {
-			b, err := os.ReadFile(f)
-			if err != nil {
-				t.Fatal(err)
-			}
-			docs[filepath.Base(f)] = b
-		}
-		for name, doc := range docs {
+		for name, doc := range samples(t, a.name) {
 			t.Run(a.name+"/"+name, func(t *testing.T) {
 				var env map[string]json.RawMessage
 				if err := json.Unmarshal(doc, &env); err != nil {
@@ -175,14 +154,100 @@ func TestLicenseTypesReadTheContractsSamples(t *testing.T) {
 	}
 }
 
+// samples is the contracts sample of the answer name, plus its good test answers, by file name.
+func samples(t *testing.T, name string) map[string][]byte {
+	t.Helper()
+	cmd := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "go.naywee.com/contracts/v2")
+	cmd.Env = append(os.Environ(), "GOWORK=off")
+	dir, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go list contracts: %v", err)
+	}
+	sample, err := contracts.FS.ReadFile("mankit/v3/samples/" + name + ".json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs := map[string][]byte{"samples/" + name + ".json": sample}
+	good, err := filepath.Glob(filepath.Join(strings.TrimSpace(string(dir)), "testdata", "good", "mankit", "v3", name, "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range good {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		docs[filepath.Base(f)] = b
+	}
+	return docs
+}
+
+// The top bar's badge draws every contracts license show answer: the word of its state, the warn colour only when it warns, and its sentence once and as given in the panel (ADR-L3).
+// The panel takes its props as license show's own type, in Go and in React.
+func TestTheBarBadgeDrawsEachLicenseShowAnswer(t *testing.T) {
+	words := map[string]string{"free": "Free", "trial": "Trial", "licensed": "Licensed"}
+	for name, doc := range samples(t, "license-show") {
+		t.Run(name, func(t *testing.T) {
+			var env struct{ Data kit.LicenseShow }
+			if err := json.Unmarshal(doc, &env); err != nil {
+				t.Fatal(err)
+			}
+			show := env.Data
+			word, ok := words[show.State]
+			if !ok {
+				t.Fatalf("state %q has no badge word", show.State)
+			}
+			var b bytes.Buffer
+			if err := kit.Render(&b, "ui/bar", kit.Bar{App: "Designer", License: &kit.LicenseLight{Show: show}}); err != nil {
+				t.Fatal(err)
+			}
+			html := b.String()
+			tone := ""
+			if show.Warn {
+				tone = ` data-tone="warn"`
+			}
+			badge := `<span class="ui-pill ui-license-badge"` + tone + `>` + word + `</span>`
+			if n := strings.Count(html, badge); n != 2 {
+				t.Errorf("the bar draws %s %d times, want the badge and the panel's:\n%s", badge, n, html)
+			}
+			var esc bytes.Buffer
+			template.HTMLEscape(&esc, []byte(show.Sentence))
+			if show.Sentence != "" && strings.Count(html, `<p class="ui-license-sentence">`+esc.String()+`</p>`) != 1 {
+				t.Errorf("the panel lacks the sentence %q as given:\n%s", show.Sentence, html)
+			}
+		})
+	}
+	dts, err := os.ReadFile("../react/index.d.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	members, err := tsInterface(string(dts), "LicensePanelProps")
+	if err != nil {
+		t.Fatalf("react/index.d.ts: %v", err)
+	}
+	for _, m := range members {
+		if m.name == "show" && (m.typ != "LicenseShow" || m.optional) {
+			t.Errorf("React LicensePanelProps.show is %s (optional=%v), want LicenseShow", m.typ, m.optional)
+		}
+	}
+	if f, _ := reflect.TypeFor[kit.LicenseLight]().FieldByName("Show"); f.Type != reflect.TypeFor[kit.LicenseShow]() {
+		t.Error("Go LicenseLight.Show is not LicenseShow")
+	}
+}
+
 // Every license case of the gallery draws answers the contracts schemas take, and its license show's active license is its license list's active row.
 // A features-only case's rows are features the schema takes.
 func TestLicenseCasesAreAnswersTheSchemasTake(t *testing.T) {
 	for _, c := range preview.Cases() {
+		if bar, ok := c.Items[0].Data.(kit.Bar); ok && bar.License != nil {
+			validate(t, c.Part+"--"+c.State, showSchema, bar.License.Show, nil)
+		}
 		if c.Part != "license" {
 			continue
 		}
 		switch d := c.Items[0].Data.(type) {
+		case kit.LicenseLight:
+			validate(t, c.State, showSchema, d.Show, nil)
 		case kit.License:
 			validate(t, c.State, showSchema, d.Show, nil)
 			validate(t, c.State, listSchema, d.List, nil)

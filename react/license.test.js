@@ -3,23 +3,24 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup as render } from "react-dom/server";
-import { License, LicenseFeatures } from "./index.js";
+import { Bar, License, LicenseFeatures, LicenseLight } from "./index.js";
 
 const read = (name) => readFileSync(new URL(`../testdata/golden/${name}`, import.meta.url), "utf8");
 // same is markup with each tag's attributes in one order, since React and html/template write them in their own.
 const same = (html) => html.replace(/\n/g, "").replace(/<([a-z]+)((?:\s+[^\s=>]+(?:="[^"]*")?)*)>/g, (_, tag, attrs) => `<${tag}${(attrs.match(/\s+[^\s=>]+(?:="[^"]*")?/g) || []).map((a) => a.trim()).sort().map((a) => " " + a).join("")}>`);
-const parts = { "ui/license": License, "ui/license-features": LicenseFeatures };
+const parts = { "ui/license": License, "ui/license-features": LicenseFeatures, "ui/license-light": LicenseLight };
 
 // The cases are the Go preview's own (written by go test -run Golden -update), so React must draw each Go golden.
 for (const [name, { template, props }] of Object.entries(JSON.parse(read("license-cases.json")))) {
   test(`license ${name} draws the same markup as the Go partial`, () => {
-    assert.equal(same(render(h(parts[template], props))), same(read(`license--${name}.html`)));
+    // data-ui-light is kit.js's hook to make the badge a button that opens the panel; React draws the button itself.
+    assert.equal(same(render(h(parts[template], props))), same(read(`license--${name}.html`).replace(" data-ui-light", ' role="button"')));
   });
 }
 
 test("license draws a state and a closing word it has no words for as given", () => {
   const html = render(h(License, { show: { state: "public", build: { release: true }, features: [{ id: "share", tier: "enterprise", on: false, by: "public_mode", from: "none" }] } }));
-  assert.match(html, /<span class="ui-pill">public<\/span><b class="ui-license-title">public<\/b>/);
+  assert.match(html, /<span class="ui-pill ui-license-badge">public<\/span><b class="ui-license-title">public<\/b>/);
   assert.match(html, /<td>public_mode<\/td>/);
   assert.match(html, /<span class="ui-dot" data-tone="none"><\/span>Off/);
 });
@@ -33,4 +34,25 @@ test("license draws its lines apart from until, in the row and in the facts, as 
   const html = render(h(License, { show: { state: "licensed", build: { release: true }, license: file }, list: { licenses: [file] } }));
   assert.match(html, /<span>Designer 1<\/span><span class="ui-item-sub">until <code>2027-10-31<\/code><\/span>/);
   assert.match(html, /<div><dt>Lines<\/dt><dd>Designer 1<\/dd><\/div><div><dt>Until<\/dt><dd><code>2027-10-31<\/code><\/dd><\/div>/);
+});
+
+test("the badge says the state and only warn colours it, in the Settings card and the bar, as the Go partial does", () => {
+  const words = { free: "Free", trial: "Trial", licensed: "Licensed" };
+  for (const [state, word] of Object.entries(words)) {
+    for (const warn of [false, true]) {
+      const want = `<span class="ui-pill ui-license-badge"${warn ? ' data-tone="warn"' : ""}>${word}</span>`;
+      assert.ok(render(h(License, { show: { state, warn, build: { release: true } } })).includes(want), `License ${state} warn=${warn}`);
+      assert.ok(render(h(Bar, { app: "Designer", license: { show: { state, warn } } })).includes(want), `Bar ${state} warn=${warn}`);
+    }
+  }
+});
+
+test("the bar's badge links to the Settings page and holds the hidden License panel, with no trial-key button", () => {
+  const html = render(h(Bar, { app: "Designer", license: { href: "/settings#license", show: { state: "trial", warn: true, sentence: "Trial: 2 days left, until 2026-11-27.", features: [{ id: "events", tier: "enterprise", on: true, from: "trial" }] }, actions: [{ label: "Add a license", href: "#add" }] } }));
+  assert.match(html, /<a class="ui-light-btn" href="\/settings#license" role="button" aria-controls="license-pop" aria-expanded="false" aria-haspopup="dialog" title="License">/);
+  assert.match(html, /<div class="ui-pop ui-license-pop" id="license-pop" role="dialog" aria-label="License" tabindex="-1" hidden="">/);
+  assert.match(html, /<span class="ui-sr">License: <\/span><span class="ui-pill ui-license-badge" data-tone="warn">Trial<\/span><span class="ui-sr">. Trial: 2 days left, until 2026-11-27.<\/span><\/a>/);
+  assert.match(html, /<p class="ui-license-sentence">Trial: 2 days left, until 2026-11-27.<\/p>/);
+  assert.match(html, />Add a license<\/a>/);
+  assert.doesNotMatch(html, /trial key/i);
 });
