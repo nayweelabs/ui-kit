@@ -5,7 +5,7 @@ const prs: PR[] = [{ repo: "checkman", number: "5", title: "chore: close the acc
 const products: Product[] = [{ name: "hubman", href: "/p/hubman", focus: true, facts: [{ label: "Installed", tone: "good", num: { text: "v0.7.0" }, text: "current" }] }];
 
 export const page = (
-  <Shell build={{ branch: "feat/road-focus", commit: "758ac48", dirty: true, released: false }} bar={{ app: "Control room", pages: [{ label: "Focus", href: "/", current: true }] }} header={{ title: "Focus" }} footer={{ version: "v0.4.0" }}>
+  <Shell build={{ branch: "feat/road-focus", commit: "758ac48", dirty: true, released: false }} bar={{ app: "Control room", pages: [{ label: "Focus", href: "/", current: true }], license: { href: "/settings#license", show: { state: "trial", sentence: "Trial: 2 days left, until 2026-11-27.", warn: true, build: { release: true }, trial: { until: "2026-11-27", daysLeft: 2, ended: false }, counts: { free: 0, enterprise: 0, on: 0, locked: 0 }, features: [] }, actions: [{ label: "Add a license", href: "#add" }] } }} header={{ title: "Focus" }} footer={{ version: "v0.4.0" }}>
     <Section id="prs" title="Open pull requests" count={{ tone: "accent", n: 1 }}>
       <PrList items={prs} />
     </Section>

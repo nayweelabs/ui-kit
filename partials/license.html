@@ -1,4 +1,4 @@
-{{/* License and features: the License card and the features table of a Settings page, drawn from license show as given. */}}
+{{/* License and features: the License card and the features table of a Settings page, and the badge and License panel of the top bar, drawn from license show as given. */}}
 
 {{define "ui/license" -}}
 <section class="ui-license" aria-label="License and features" data-state="{{.Show.State}}">
@@ -64,8 +64,32 @@
 </div>
 {{- end}}
 
+{{define "ui/license-light" -}}
+{{- $id := orDefault "license" .ID -}}
+<div class="ui-light ui-license-light"><a class="ui-light-btn" href="{{orDefault "#" .Href}}"{{ext (orDefault "#" .Href)}} data-ui-light aria-controls="{{$id}}-pop" aria-expanded="{{.Open}}" aria-haspopup="dialog" title="License"><span class="ui-sr">License: </span>{{template "ui/license-badge" .Show}}</a>
+<div class="ui-pop ui-license-pop" id="{{$id}}-pop" role="dialog" aria-label="License" tabindex="-1"{{if not .Open}} hidden{{end}}>
+{{template "ui/license-panel" .}}
+</div>
+</div>
+{{- end}}
+
+{{define "ui/license-panel" -}}
+<div class="ui-license-panel" data-state="{{.Show.State}}">
+<div class="ui-license-top"><b class="ui-pop-title">License</b>{{template "ui/license-badge" .Show}}</div>
+{{- with .Show.Sentence}}
+<p class="ui-license-sentence">{{.}}</p>
+{{- end}}
+{{- if .Actions}}
+<div class="ui-license-acts">{{range .Actions}}{{template "ui/button" .}}{{end}}</div>
+{{- end}}
+{{- if .Show.Features}}
+{{template "ui/license-features" .Show}}
+{{- end}}
+</div>
+{{- end}}
+
 {{define "ui/license-badge" -}}
-{{if eq .State "licensed"}}<span class="ui-license-tier" data-tier="enterprise"{{if .Warn}} data-tone="warn"{{end}}>Enterprise</span>{{else if eq .State "trial"}}<span class="ui-pill" data-tone="{{if .Warn}}warn{{else}}info{{end}}">Trial</span>{{else}}<span class="ui-pill"{{if .Warn}} data-tone="warn"{{end}}>{{if eq .State "free"}}Free{{else}}{{.State}}{{end}}</span>{{end}}
+<span class="ui-pill ui-license-badge"{{if .Warn}} data-tone="warn"{{end}}>{{if eq .State "free"}}Free{{else if eq .State "trial"}}Trial{{else if eq .State "licensed"}}Licensed{{else}}{{.State}}{{end}}</span>
 {{- end}}
 
 {{define "ui/license-title" -}}

@@ -471,7 +471,7 @@ func TestLicenseDrawsAnUnknownWordAsGiven(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`<span class="ui-pill">public</span><b class="ui-license-title">public</b>`, `<td>public_mode</td>`, `<span class="ui-dot" data-tone="none"></span>Off`} {
+	for _, want := range []string{`<span class="ui-pill ui-license-badge">public</span><b class="ui-license-title">public</b>`, `<td>public_mode</td>`, `<span class="ui-dot" data-tone="none"></span>Off`} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("license lacks %q:\n%s", want, b.String())
 		}
@@ -517,9 +517,15 @@ func TestGoldenLicenseCasesForReact(t *testing.T) {
 		if err := json.Unmarshal(b, &props); err != nil {
 			t.Fatal(err)
 		}
-		l, _ := c.Items[0].Data.(kit.License)
+		var buttons []kit.Button
+		switch d := c.Items[0].Data.(type) {
+		case kit.License:
+			buttons = d.Actions
+		case kit.LicenseLight:
+			buttons = d.Actions
+		}
 		var actions []map[string]string
-		for _, a := range l.Actions {
+		for _, a := range buttons {
 			actions = append(actions, map[string]string{"label": a.Label, "href": a.Href, "variant": a.Variant})
 		}
 		if actions != nil {
@@ -560,5 +566,58 @@ func TestLicenseDrawsLinesApartFromUntil(t *testing.T) {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("license lacks %q:\n%s", want, b.String())
 		}
+	}
+}
+
+// The badge's word is license show's state, Free, Trial or Licensed, and only the answer's warn colours it, in the Settings card, the bar and the panel alike (ADR-L3).
+func TestLicenseBadgeSaysTheStateAndTakesItsColourFromWarn(t *testing.T) {
+	for _, c := range []struct {
+		show kit.LicenseShow
+		want string
+	}{
+		{kit.LicenseShow{State: "free"}, `<span class="ui-pill ui-license-badge">Free</span>`},
+		{kit.LicenseShow{State: "free", Warn: true}, `<span class="ui-pill ui-license-badge" data-tone="warn">Free</span>`},
+		{kit.LicenseShow{State: "trial"}, `<span class="ui-pill ui-license-badge">Trial</span>`},
+		{kit.LicenseShow{State: "trial", Warn: true}, `<span class="ui-pill ui-license-badge" data-tone="warn">Trial</span>`},
+		{kit.LicenseShow{State: "licensed"}, `<span class="ui-pill ui-license-badge">Licensed</span>`},
+		{kit.LicenseShow{State: "licensed", Warn: true}, `<span class="ui-pill ui-license-badge" data-tone="warn">Licensed</span>`},
+	} {
+		for _, it := range []preview.Item{
+			{Template: "ui/license", Data: kit.License{Show: c.show}},
+			{Template: "ui/bar", Data: kit.Bar{App: "Designer", License: &kit.LicenseLight{Show: c.show}}},
+		} {
+			var b bytes.Buffer
+			if err := kit.Render(&b, it.Template, it.Data); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(b.String(), c.want) {
+				t.Errorf("%s in state %s warn=%v lacks %s:\n%s", it.Template, c.show.State, c.show.Warn, c.want, b.String())
+			}
+		}
+	}
+}
+
+// The bar's badge links to the Settings page, and its hidden panel holds the sentence as given, the app's buttons and the features table, with no trial-key button.
+func TestTheBarBadgeOpensTheLicensePanel(t *testing.T) {
+	show := kit.LicenseShow{State: "trial", Sentence: "Trial: 2 days left, until 2026-11-27.", Warn: true, Features: []kit.LicenseFeature{{ID: "events", Tier: "enterprise", On: true, From: "trial"}}}
+	var b bytes.Buffer
+	err := kit.Render(&b, "ui/bar", kit.Bar{App: "Designer", License: &kit.LicenseLight{Href: "/settings#license", Show: show, Actions: []kit.Button{{Label: "Add a license", Href: "#add"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := b.String()
+	for _, want := range []string{
+		`<a class="ui-light-btn" href="/settings#license" data-ui-light aria-controls="license-pop" aria-expanded="false" aria-haspopup="dialog" title="License">`,
+		`<div class="ui-pop ui-license-pop" id="license-pop" role="dialog" aria-label="License" tabindex="-1" hidden>`,
+		`<p class="ui-license-sentence">Trial: 2 days left, until 2026-11-27.</p>`,
+		`>Add a license</a>`,
+		`<code class="ui-license-id">events</code>`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("bar lacks %q:\n%s", want, html)
+		}
+	}
+	if strings.Contains(strings.ToLower(html), "trial key") {
+		t.Errorf("bar draws a trial-key button:\n%s", html)
 	}
 }

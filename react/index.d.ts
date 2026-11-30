@@ -81,6 +81,8 @@ export interface LicenseFeature { id: string; title: string; covers: string; nee
 export interface LicenseCounts { free: number; enterprise: number; on: number; locked: number }
 export interface LicenseShow { state: "free" | "trial" | "licensed"; endedOn?: string; sentence?: string; warn?: boolean; build: LicenseBuild; license?: LicenseFile; trial?: LicenseTrial; counts: LicenseCounts; features: LicenseFeature[] }
 export interface LicenseList { licenses: LicenseFile[]; refused: RefusedFile[] }
+export interface LicensePanelProps { show: LicenseShow; actions?: ButtonProps[] }
+export interface LicenseLightProps extends LicensePanelProps { id?: string; href?: string; open?: boolean }
 export interface LicenseProps { show: LicenseShow; list?: LicenseList; version?: string; actions?: ButtonProps[] }
 export interface LocationsProps { home?: string; items?: Location[] }
 export interface DrawerProps { id: string; title: string; open?: boolean; onClose?: () => void; children?: ReactNode }
@@ -89,7 +91,7 @@ export interface LightConfirm { text: string; label: string; action?: string; hi
 export interface LightAction { label: string; variant?: "danger"; href?: string; opens?: string; onSelect?: () => void; confirm?: LightConfirm }
 export interface LightProps { id: string; tone?: Tone; icon?: string; label: string; href?: string; title?: string; text?: string; details?: LightDetail[]; actions?: LightAction[]; open?: boolean; children?: ReactNode }
 export interface BarActionProps { button: ButtonProps; action: string; target?: string; count?: CountProps }
-export interface BarProps { app: string; sub?: string; href?: string; pages?: Link[]; apps?: Link[]; status?: StatusProps[]; lights?: LightProps[]; actions?: BarActionProps[]; noTheme?: boolean; children?: ReactNode }
+export interface BarProps { app: string; sub?: string; href?: string; pages?: Link[]; apps?: Link[]; status?: StatusProps[]; license?: LicenseLightProps; lights?: LightProps[]; actions?: BarActionProps[]; noTheme?: boolean; children?: ReactNode }
 export interface HeadProps { crumb?: Link[]; title: string; lede?: string; actions?: ButtonProps[] }
 export interface Build { version?: string; branch?: string; commit?: string; dirty?: boolean; released?: boolean }
 export interface FooterProps { version?: string; versionHref?: string; branch?: string; fresh?: StatusProps; links?: Link[] }
@@ -128,6 +130,9 @@ export function resolveConfirm(app: string | undefined, def?: ConfirmStyle): { s
 export function ConfirmSettings(props: ConfirmSettingsProps): ReactElement;
 export function Locations(props: LocationsProps): ReactElement;
 export function License(props: LicenseProps): ReactElement;
+export function LicenseBadge(props: Pick<LicenseShow, "state" | "warn">): ReactElement;
+export function LicensePanel(props: LicensePanelProps): ReactElement;
+export function LicenseLight(props: LicenseLightProps): ReactElement;
 export function LicenseFeatures(props: Partial<Pick<LicenseShow, "features" | "counts">>): ReactElement;
 export function Drawer(props: DrawerProps): ReactElement;
 export function ThemeToggle(): ReactElement;
