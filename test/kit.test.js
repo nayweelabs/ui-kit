@@ -60,6 +60,10 @@ class El {
   all() { return this.children.flatMap((c) => (c.tagName === "template" ? [c] : [c, ...c.all()])); }
   querySelectorAll(sel) { return this.all().filter(matcher(sel)); }
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  contains(o) {
+    for (let e = o; e; e = e.parent) if (e === this) return true;
+    return false;
+  }
   closest(sel) {
     const m = matcher(sel);
     for (let e = this; e; e = e.parent) if (m(e)) return e;
@@ -78,7 +82,8 @@ function page(href, children, fetched = {}) {
     Object.assign(location, { href: u.href, origin: u.origin, pathname: u.pathname, search: u.search });
   };
   go(href);
-  const fetches = [];
+  location.reload = () => { location.reloaded = (location.reloaded || 0) + 1; };
+  const fetches = [], sent = [];
   const document = {
     documentElement: new El("html"), readyState: "complete",
     querySelectorAll: (s) => body.querySelectorAll(s), querySelector: (s) => body.querySelector(s),
@@ -87,8 +92,14 @@ function page(href, children, fetched = {}) {
     addEventListener: (type, fn, capture) => { (handlers[type] = handlers[type] || []).push({ fn, capture: !!capture }); },
   };
   const window = {
-    location, document, fetch: (url) => {
+    location, document, fetch: (url, opts) => {
       fetches.push(url);
+      // A POST is answered by fetched.post(url), a status and a JSON body, as serve answers a change.
+      if (opts && opts.method === "POST") {
+        sent.push({ url, body: opts.body, headers: opts.headers });
+        const [status, body, statusText = ""] = fetched.post(url);
+        return Promise.resolve({ ok: status < 300, status, statusText, json: () => (body === undefined ? Promise.reject(new Error("no JSON")) : Promise.resolve(body)) });
+      }
       const text = fetched[url];
       const headers = { get: (k) => (k === "UI-Read-At" ? fetched.readAt || null : null) };
       return text === undefined ? new Promise(() => {}) : Promise.resolve({ ok: true, status: 200, headers, text: () => Promise.resolve(text) });
@@ -109,7 +120,7 @@ function page(href, children, fetched = {}) {
     for (const h of order) { if (e.stopped) break; h.fn(e); }
     return e;
   };
-  return { location, fetches, fire };
+  return { location, fetches, sent, fire };
 }
 
 // The control room's bar, product tabs and lazy GitHub light, drawn for /product/kanban?tab=prs.
@@ -413,4 +424,253 @@ test("the fold button folds its section to the head and opens it again, and says
   p.fire("click", btn);
   assert.equal(sec.hasAttribute("data-ui-folded"), false, "a second click opens it");
   assert.equal(btn.getAttribute("aria-expanded"), "true");
+});
+
+test("a light's link is a button with kit.js, so Space opens its popover as Enter does, and its href stays for no JS", () => {
+  const btn = new El("a", { class: "ui-light-btn", href: "/settings#license", "data-ui-light": "", "aria-controls": "license-pop", "aria-expanded": "false" });
+  const pop = new El("div", { class: "ui-pop", id: "license-pop", hidden: "" });
+  pop.hidden = true;
+  const p = page("http://localhost/", [new El("div", { class: "ui-light" }, [btn, pop])]);
+  assert.equal(btn.getAttribute("role"), "button");
+  assert.equal(btn.getAttribute("href"), "/settings#license");
+  const space = p.fire("keydown", btn, { key: " " });
+  assert.ok(space.prevented, "Space does not scroll the page");
+  assert.equal(btn.getAttribute("aria-expanded"), "true");
+  assert.equal(pop.hidden, false);
+  p.fire("keydown", btn, { key: " " });
+  assert.equal(btn.getAttribute("aria-expanded"), "false", "a second Space closes it");
+  assert.equal(pop.hidden, true);
+});
+
+// The License section's features table with one feature switch, as ui/license-features draws it with Switches, posting to mankit's route.
+function switchTable(id, on) {
+  const btn = new El("button", { class: "ui-license-switch", type: "button", role: "switch", "aria-checked": String(on), "data-ui-post": `/api/features/${id}/${on ? "disable" : "enable"}`, "data-ui-post-name": id, "data-ui-post-label": `Switch ${on ? "off" : "on"}` });
+  const table = new El("div", { class: "ui-list ui-license-features", role: "region" }, [new El("table", {}, [btn]), new El("p", { class: "ui-license-note" })]);
+  return { btn, table };
+}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const askedQuestion = (id, style = "yes_no") => ({ kind: "Question", data: { id, action: "change", system: false, style, detail: "Switch on the feature tracing?" }, errors: [] });
+
+test("a feature switch posts to mankit's route, asks serve's Question in the kit's dialog, then posts again with confirm=<its id> and reloads the page", async () => {
+  const { btn, table } = switchTable("tracing", false);
+  const answers = [[428, askedQuestion("q-1")], [200, { kind: "FeatureList", data: [], errors: [] }]];
+  const p = page("http://localhost/settings", [table], { post: () => answers.shift() });
+  assert.ok(p.fire("click", btn).prevented);
+  assert.equal(btn.getAttribute("aria-busy"), "true");
+  assert.equal(p.fire("click", btn) && p.fetches.length, 1, "a busy switch posts nothing more");
+  await tick();
+  assert.deepEqual(p.fetches, ["/api/features/tracing/enable"], "the first post goes without a yes");
+  const dlg = table.parent.querySelector("dialog.ui-dialog");
+  assert.ok(dlg.open);
+  assert.equal(dlg.querySelector(".ui-dialog-title").textContent, "Switch on the feature tracing?", "the dialog asks the Question's own words");
+  const yes = dlg.querySelector("button[value='confirm']");
+  assert.equal(yes.textContent, "Switch on");
+  assert.equal(dlg.querySelector("[data-ui-name]").hidden, true, "a yes_no Question asks for no name");
+  yes.click();
+  await tick();
+  assert.deepEqual(p.fetches, ["/api/features/tracing/enable", "/api/features/tracing/enable?confirm=q-1"]);
+  assert.equal(p.location.reloaded, 1, "a switch that went through redraws the page");
+  assert.equal(table.querySelector("[role=alert]"), null);
+});
+
+test("a type_name Question waits for the feature's id, and Cancel posts nothing more", async () => {
+  const { btn, table } = switchTable("tracing", true);
+  const p = page("http://localhost/settings", [table], { post: () => [428, askedQuestion("q-2", "type_name")] });
+  p.fire("click", btn);
+  await tick();
+  const dlg = table.parent.querySelector("dialog.ui-dialog");
+  assert.equal(dlg.querySelector("[data-ui-name] code").textContent, "tracing");
+  assert.equal(dlg.querySelector("button[value='confirm']").disabled, true);
+  assert.equal(dlg.querySelector("button[value='confirm']").textContent, "Switch off");
+  answer(dlg, "cancel");
+  await tick();
+  assert.deepEqual(p.fetches, ["/api/features/tracing/disable"]);
+  assert.equal(p.location.reloaded, undefined);
+});
+
+test("a feature a license keeps closed is refused before any question: its detail shows in the table and nothing reloads", async () => {
+  const { btn, table } = switchTable("events", false);
+  const detail = "the feature events needs a license or trial";
+  const p = page("http://localhost/settings", [table], { post: () => [400, { kind: "Error", data: null, errors: [{ type: "refused", reason: "feature_locked", detail }] }] });
+  p.fire("click", btn);
+  await tick();
+  assert.equal(table.parent.querySelector("dialog.ui-dialog"), null, "nothing is asked");
+  const box = table.querySelector(".ui-box[role=alert]");
+  assert.equal(box.textContent, detail);
+  assert.equal(box.getAttribute("data-tone"), "bad");
+  assert.equal(btn.getAttribute("aria-busy"), null);
+  assert.equal(p.location.reloaded, undefined);
+});
+
+test("a switch that went through inside a lazy section reloads only that section", async () => {
+  const { btn, table } = switchTable("tracing", false);
+  const box = new El("div", { class: "ui-lazy", "data-ui-src": "/part/settings/license" }, [new El("section", { class: "ui-section" }, [table])]);
+  const p = page("http://localhost/settings", [box], { post: () => [200, { kind: "FeatureList", data: [], errors: [] }] });
+  await tick();
+  p.fire("click", btn);
+  await tick();
+  assert.deepEqual(p.fetches.slice(-2), ["/api/features/tracing/enable", "/part/settings/license"]);
+  assert.equal(p.location.reloaded, undefined);
+});
+
+// serve's gate answers, and what the kit makes of each, shared with react/confirm.test.js.
+const gateAnswers = JSON.parse(readFileSync(new URL("../testdata/gate-answers.json", import.meta.url), "utf8")).cases;
+
+for (const c of gateAnswers) {
+  test(`a switch reads ${c.name} as React does`, async () => {
+    const { btn, table } = switchTable("tracing", true);
+    const p = page("http://localhost/settings", [table], { post: () => [c.status, c.body, c.statusText] });
+    p.fire("click", btn);
+    await tick();
+    const dlg = table.parent.querySelector("dialog.ui-dialog");
+    const alert = table.querySelector("[role=alert]");
+    if (c.want.question) {
+      assert.ok(dlg && dlg.open, "the Question is asked");
+      assert.equal(dlg.querySelector(".ui-dialog-title").textContent, c.want.question.detail);
+      assert.equal(dlg.querySelector("[data-ui-name]").hidden, !c.want.question.typeName);
+      assert.equal(alert, null);
+    } else {
+      assert.ok(!dlg || !dlg.open, "nothing is asked");
+      assert.equal(alert ? alert.textContent : null, c.want.problem || null);
+    }
+    assert.equal(p.location.reloaded, c.want.done ? 1 : undefined);
+    assert.equal(btn.getAttribute("aria-busy"), null, "the switch is free again");
+  });
+}
+
+// The add-license part as ui/license-add draws it: a file input, a textarea and the place radios in a form marked for kit.js.
+function addForm({ pasted = "", file, org = false } = {}) {
+  const input = new El("input", { id: "license-add-file", type: "file" });
+  input.files = file ? [{ text: () => Promise.resolve(file) }] : [];
+  const text = new El("textarea", { id: "license-add-text" });
+  text.value = pasted;
+  const app = new El("input", { type: "radio", name: "license-add-place", value: "app" });
+  const all = new El("input", { type: "radio", name: "license-add-place", value: "org" });
+  app.checked = !org;
+  all.checked = org;
+  const form = new El("form", { class: "ui-license-add-form", method: "dialog", "data-ui-license-add": "", "data-ui-post": "/api/licenses", "data-ui-post-name": "license", "data-ui-post-label": "Add the license" },
+    [input, text, new El("p", { class: "ui-license-add-hint", hidden: true }), new El("fieldset", {}, [app, all]), new El("button", { class: "ui-btn", type: "submit" })]);
+  form.method = "dialog";
+  return new El("details", { class: "ui-license-add" }, [form]);
+}
+const licenseFile = '{"apiVersion":"elderlygate/mankit/license/v1","kind":"License","data":{"id":"lic-20261201-ada"}}';
+const taken = { kind: "LicenseShow", data: { state: "licensed" }, errors: [] };
+
+for (const c of gateAnswers) {
+  test(`adding a license reads ${c.name} as React does`, async () => {
+    const part = addForm({ pasted: licenseFile });
+    const form = part.querySelector("form");
+    const p = page("http://localhost/settings", [part], { post: () => [c.status, c.body, c.statusText] });
+    p.fire("submit", form);
+    await tick();
+    const dlg = part.parent.querySelector("dialog.ui-dialog");
+    const alert = form.querySelector("[role=alert]");
+    if (c.want.question) {
+      assert.ok(dlg && dlg.open, "the Question is asked");
+      assert.equal(dlg.querySelector(".ui-dialog-title").textContent, c.want.question.detail);
+      assert.equal(dlg.querySelector("[data-ui-name]").hidden, !c.want.question.typeName);
+      assert.equal(alert, null);
+    } else {
+      assert.ok(!dlg || !dlg.open, "nothing is asked");
+      assert.equal(alert ? alert.textContent : null, c.want.problem || null);
+    }
+    assert.equal(p.location.reloaded, c.want.done ? 1 : undefined);
+    assert.equal(form.getAttribute("aria-busy"), null, "the form is free again");
+    assert.equal(form.querySelector("button[type=submit]").getAttribute("aria-busy"), null, "so is its button");
+  });
+}
+
+test("the submit button is aria-busy with the form while the post is out", async () => {
+  const part = addForm({ pasted: licenseFile });
+  const form = part.querySelector("form");
+  const p = page("http://localhost/settings", [part], { post: () => [200, taken] });
+  p.fire("submit", form);
+  assert.equal(form.querySelector("button[type=submit]").getAttribute("aria-busy"), "true");
+  await tick();
+  assert.equal(form.querySelector("button[type=submit]").getAttribute("aria-busy"), null);
+});
+
+test("a hint says the picked file is used only while a file is picked and text is pasted", () => {
+  const part = addForm({ pasted: licenseFile, file: licenseFile });
+  const form = part.querySelector("form");
+  const hint = form.querySelector(".ui-license-add-hint");
+  const p = page("http://localhost/settings", [part]);
+  p.fire("input", form.querySelector("textarea"));
+  assert.equal(hint.hidden, false);
+  form.querySelector("textarea").value = "  ";
+  p.fire("input", form.querySelector("textarea"));
+  assert.equal(hint.hidden, true);
+});
+
+test("adding a license posts the pasted file as the body, asks serve's Question, then posts it again with confirm=<its id> and reloads", async () => {
+  const part = addForm({ pasted: licenseFile });
+  const form = part.querySelector("form");
+  const answers = [[428, askedQuestion("q-7")], [200, taken]];
+  const p = page("http://localhost/settings", [part], { post: () => answers.shift() });
+  assert.ok(p.fire("submit", form).prevented, "the form itself sends nothing");
+  assert.equal(form.getAttribute("aria-busy"), "true");
+  p.fire("submit", form);
+  await tick();
+  assert.equal(p.sent.length, 1, "a busy form posts nothing more");
+  assert.deepEqual(JSON.parse(JSON.stringify(p.sent[0])), { url: "/api/licenses", body: licenseFile, headers: { Accept: "application/json", "Content-Type": "application/json" } });
+  const dlg = part.parent.querySelector("dialog.ui-dialog");
+  assert.ok(dlg.open);
+  assert.equal(dlg.querySelector("button[value='confirm']").textContent, "Add the license");
+  dlg.querySelector("button[value='confirm']").click();
+  await tick();
+  assert.deepEqual(p.sent.map((s) => [s.url, s.body]), [["/api/licenses", licenseFile], ["/api/licenses?confirm=q-7", licenseFile]]);
+  assert.equal(p.location.reloaded, 1);
+  assert.equal(form.getAttribute("aria-busy"), null);
+});
+
+test("a picked license file is sent as it is, and for every app it names the post carries ?org=true, then &confirm=", async () => {
+  const part = addForm({ file: licenseFile, pasted: "ignored", org: true });
+  const answers = [[428, askedQuestion("q-8")], [200, taken]];
+  const p = page("http://localhost/settings", [part], { post: () => answers.shift() });
+  p.fire("submit", part.querySelector("form"));
+  await tick();
+  part.parent.querySelector("dialog.ui-dialog button[value='confirm']").click();
+  await tick();
+  assert.deepEqual(p.sent.map((s) => [s.url, s.body]), [["/api/licenses?org=true", licenseFile], ["/api/licenses?org=true&confirm=q-8", licenseFile]]);
+});
+
+test("a refused license file shows its detail in the form, asks nothing and reloads nothing", async () => {
+  const part = addForm({ pasted: licenseFile });
+  const detail = "the license file's signature does not match what it holds";
+  const p = page("http://localhost/settings", [part], { post: () => [400, { kind: "Error", data: null, errors: [{ type: "refused", reason: "signature", detail }] }] });
+  p.fire("submit", part.querySelector("form"));
+  await tick();
+  assert.equal(part.parent.querySelector("dialog.ui-dialog"), null);
+  assert.equal(part.querySelector("form [role=alert]").textContent, detail);
+  assert.equal(p.location.reloaded, undefined);
+});
+
+test("Cancel on the add Question posts nothing more, and an empty form posts nothing at all", async () => {
+  const part = addForm({ pasted: licenseFile });
+  const p = page("http://localhost/settings", [part], { post: () => [428, askedQuestion("q-9")] });
+  p.fire("submit", part.querySelector("form"));
+  await tick();
+  answer(part.parent.querySelector("dialog.ui-dialog"), "cancel");
+  await tick();
+  assert.equal(p.sent.length, 1);
+  assert.equal(p.location.reloaded, undefined);
+
+  const empty = addForm({ pasted: "  " });
+  const q = page("http://localhost/settings", [empty], { post: () => [200, taken] });
+  q.fire("submit", empty.querySelector("form"));
+  await tick();
+  assert.equal(q.sent.length, 0);
+  assert.equal(empty.querySelector("form [role=alert]").textContent, "Pick a license file or paste it first.");
+  assert.equal(empty.querySelector("form").getAttribute("aria-busy"), null);
+});
+
+test("a license taken inside a lazy section reloads only that section", async () => {
+  const part = addForm({ pasted: licenseFile });
+  const box = new El("div", { class: "ui-lazy", "data-ui-src": "/part/settings/license" }, [new El("section", { class: "ui-section" }, [part])]);
+  const p = page("http://localhost/settings", [box], { post: () => [200, taken] });
+  await tick();
+  p.fire("submit", part.querySelector("form"));
+  await tick();
+  assert.deepEqual(p.fetches.slice(-2), ["/api/licenses", "/part/settings/license"]);
+  assert.equal(p.location.reloaded, undefined);
 });

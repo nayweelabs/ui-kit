@@ -1,6 +1,6 @@
 // Thin React wrappers over the kit's classes. Plain ES modules with createElement, so consumers need no build step;
 // types are in index.d.ts. Each wrapper draws the same markup as the Go partial of the same name; kit.css does the rest.
-import { Component, createElement as h, Fragment, useEffect, useRef, useState } from "react";
+import { Component, createElement as h, Fragment, useEffect, useId, useRef, useState } from "react";
 
 const cx = (...names) => names.filter(Boolean).join(" ");
 const tone = (t) => (t ? t : undefined);
@@ -15,6 +15,7 @@ const paths = {
   list: [["path", { d: "M2 3.5h12M2 8h12M2 12.5h12", strokeWidth: 1.5 }]],
   theme: [["circle", { cx: 8, cy: 8, r: 5.6, strokeWidth: 1.4 }], ["path", { d: "M8 2.4a5.6 5.6 0 0 1 0 11.2z", fill: "currentColor", stroke: "none" }]],
   close: [["path", { d: "M4 4l8 8M12 4l-8 8", strokeWidth: 1.6 }]],
+  lock: [["rect", { x: 3.5, y: 7, width: 9, height: 7, rx: 1.5 }], ["path", { d: "M5.5 7V5a2.5 2.5 0 0 1 5 0v2" }]],
   eye: [["path", { d: "M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z" }], ["circle", { cx: 8, cy: 8, r: 2 }]],
   edit: [["path", { d: "M10.8 2.7l2.5 2.5-7.6 7.6-3.2.7.7-3.2z" }], ["path", { d: "M9.3 4.2l2.5 2.5" }]],
   github: [["path", { d: "M8 0c4.42 0 8 3.58 8 8a8.01 8.01 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A8 8 0 0 1 0 8c0-4.42 3.58-8 8-8z", fill: "currentColor", stroke: "none" }]],
@@ -375,17 +376,14 @@ export function Locations({ home, items = [] }) {
 
 // The words of each license state, as the "ui/license" partial draws them.
 const licenseWords = {
-  none: { badge: ["pill", "", "Free"], title: "No license", line: "Every free feature works. Enterprise features are locked until a license or a trial key names them." },
-  trial: { badge: ["pill", "info", "Trial"], title: "Trial: every enterprise feature is open", line: "Until the trial ends you can use everything, and each enterprise feature is marked as enterprise. After that, free features keep working and enterprise ones lock again." },
-  "trial-ended": { badge: ["pill", "", "Free"], title: "The trial has ended", line: "Free features keep working. Enterprise features are locked again; what they made stays readable." },
-  licensed: { badge: ["tier"], title: "Licensed", line: "A license names the enterprise features it unlocks, until a date." },
-  ending: { badge: ["tier"], title: "A license ends soon", line: "When it ends, the enterprise features it names lock again. What they made stays readable, and free features keep working." },
-  ended: { badge: ["pill", "warn", "Ended"], title: "License ended", line: "Enterprise features are locked again until the license is replaced. What they made stays readable, and free features keep working." },
+  free: { title: "Enterprise features are locked", line: "Every free feature works. Enterprise features are locked until a license opens them; what they made stays readable." },
+  trial: { title: "Trial: every enterprise feature is open", line: "Until the trial ends you can use everything, and each enterprise feature is marked as enterprise. After that, free features keep working and enterprise ones lock again." },
+  licensed: { title: "Licensed", line: "The active license names the enterprise features it opens. When it ends, they lock again; what they made stays readable." },
 };
-const licenseTone = { trial: "info", ending: "warn", ended: "warn" };
-const kindWords = { org: "org license", product: "product license", trial: "trial key" };
-const refusedWords = { signature: "its signature does not match what it holds", untrusted_key: "it is signed by a key this build does not trust", other_build: "it is signed with the key of the other build", unreadable: "it cannot be read or is not a license", wrong_place: "it is kept in the place of another kind of license", id_mismatch: "its id differs from the id it was signed with" };
-const fromWords = { org: "org", product: "product", both: "org and product", trial: "trial key" };
+const badgeWords = { free: "Free", trial: "Trial", licensed: "Licensed" };
+const placeWords = { org: "org", app: "this app" };
+const refusedWords = { signature: "its signature does not match what it holds", untrusted_key: "it is signed by a key this build does not trust", other_build: "it is signed with the key of the other build", unreadable: "it cannot be read or is not a license", wrong_place: "it is kept in the place of another kind of license", id_mismatch: "its id differs from the id it was signed with", retired_kind: "it is of a kind of license this app no longer reads" };
+const fromWords = { license: "license", trial: "trial" };
 const byWords = { license: "needs a license or trial", switch: "switched off in config", default: "starts off" };
 const Tier = ({ enterprise }) => (enterprise ? h("span", { className: "ui-license-tier", "data-tier": "enterprise" }, "Enterprise") : h("span", { className: "ui-license-tier" }, "Free"));
 const dot = (t, word, warn) => h("span", { className: "ui-status", "data-tone": warn ? "warn" : undefined }, h("span", { className: "ui-dot", "data-tone": t }), word);
@@ -396,13 +394,81 @@ function featureWhy(f) {
   return byWords[f.by] || f.by;
 }
 
-// LicenseFeatures is the features table of license show: its features and counts as given.
-export function LicenseFeatures({ features = [], counts = {} }) {
+// postGated posts to a route behind serve's confirm gate (mankit's feature switches and license add) and reads the answer: a 428 Question ({ question }),
+// a problem's detail ({ problem }, such as refused feature_locked) or the answer that went through ({ data }); confirm is the Question's id, sent with the yes, and body, when given, goes as JSON.
+async function postGated(url, confirm, body) {
+  let res;
+  const headers = { Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  try {
+    res = await fetch(confirm ? url + (url.includes("?") ? "&" : "?") + "confirm=" + encodeURIComponent(confirm) : url, { method: "POST", credentials: "same-origin", headers, body });
+  } catch (err) {
+    return { problem: "The page could not reach the server (" + err.message + ")" };
+  }
+  const answer = await res.json().catch(() => null);
+  if (res.status === 428 && answer && answer.kind === "Question" && answer.data && answer.data.id) return { question: answer.data };
+  if (!res.ok) {
+    const p = answer && answer.errors && answer.errors[0];
+    return { problem: (p && (p.detail || p.message)) || "The server answered " + res.status + (res.statusText ? " " + res.statusText : "") };
+  }
+  return { data: answer && answer.data };
+}
+
+// useGate is a part's posts through serve's gate (postGated), as kit.js's post does: send(req) posts req.url with req.body and ignores presses while a post is out (busy is req.key);
+// a Question asks in the kit's Dialog (req.label on the yes, req.name to type for type_name) and posts again with confirm=<its id>; a problem's detail is kept to show; req.done gets what went through.
+function useGate(id) {
+  const out = useRef(false);
+  const [busy, setBusy] = useState(null);
+  const [asking, setAsking] = useState(null);
+  const [problem, setProblem] = useState("");
+  const [typed, setTyped] = useState("");
+  const send = async (req, confirm) => {
+    if (out.current) return;
+    out.current = true;
+    setBusy(req.key);
+    setProblem("");
+    const got = await postGated(req.url, confirm, req.body);
+    out.current = false;
+    setBusy(null);
+    if (got.question) {
+      setTyped("");
+      return setAsking({ req, q: got.question });
+    }
+    if (got.problem) return setProblem(got.problem);
+    req.done(got.data);
+  };
+  const name = asking && asking.q.style === "type_name" ? asking.req.name : "";
+  const named = !name || typed.trim() === name;
+  const dialog = asking ? h(Dialog, { id, title: asking.q.detail, open: true, confirm: { label: asking.req.label, variant: "primary", disabled: !named },
+    onClose: () => setAsking(null), onConfirm: () => named && send(asking.req, asking.q.id) },
+    name ? h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-name" }, "Type ", h("code", null, name), " to go ahead"),
+      h("div", { className: "ui-input" }, h("input", { id: id + "-name", value: typed, onChange: (e) => setTyped(e.target.value), autoComplete: "off", spellCheck: false, autoCapitalize: "off" }))) : null) : null;
+  return { send, busy, problem, setProblem, dialog };
+}
+
+const said = (problem) => (problem ? h("div", { className: "ui-box", "data-tone": "bad", role: "alert" }, problem) : null);
+
+// FeatureSwitch is a feature row's on/off switch, drawn from license show's row; a row a license locks (by: license, as the State column says) has a locked switch that says why and can still take focus.
+function FeatureSwitch({ feature: f, busy, onPress }) {
+  const name = f.title || f.id;
+  if (f.by === "license") {
+    return h("button", { className: "ui-license-switch", type: "button", role: "switch", "aria-checked": String(f.on), "aria-disabled": "true", title: "Locked: " + featureWhy(f), onClick: () => {} }, h(Icon, { name: "lock" }), h("span", { className: "ui-sr" }, name));
+  }
+  return h("button", { className: "ui-license-switch", type: "button", role: "switch", "aria-checked": String(f.on), "aria-busy": busy ? "true" : undefined, onClick: onPress }, h("span", { className: "ui-sr" }, name));
+}
+
+// LicenseFeatures is the features table of license show: its features and counts as given, and with switches an on/off switch per row.
+// A switch posts to mankit's POST /api/features/<id>/enable or /disable; serve's Question (428) asks in the kit's Dialog and the post goes again with confirm=<its id>;
+// a problem's detail shows in the table; a switch that went through calls switches.onSwitched with the feature list, else reloads the page. While a post is out, its switch is aria-busy and presses are ignored.
+export function LicenseFeatures({ features = [], counts = {}, switches }) {
+  const gate = useGate(useId() + "switch");
+  const press = (f) => gate.send({ key: f.id, url: "/api/features/" + f.id + "/" + (f.on ? "disable" : "enable"), label: "Switch " + (f.on ? "off" : "on"), name: f.id,
+    done: (list) => (switches && switches.onSwitched ? switches.onSwitched(list) : window.location.reload()) });
   return h("div", { className: "ui-list ui-license-features", role: "region", "aria-label": "Features", tabIndex: 0 },
     h("div", { className: "ui-license-head" }, h("h3", null, "Features"),
       h("span", null, `${counts.free ?? 0} free`), h("span", null, `${counts.enterprise ?? 0} enterprise`), h("span", null, `${counts.on ?? 0} on`), h("span", null, `${counts.locked ?? 0} locked`)),
     h("table", null,
-      h("thead", null, h("tr", null, ["Feature", "Tier", "State", "Why", "Unlocked by"].map((c) => h("th", { key: c, scope: "col" }, c)))),
+      h("thead", null, h("tr", null, ["Feature", "Tier", "State", "Why", "Unlocked by", ...(switches ? ["Switch"] : [])].map((c) => h("th", { key: c, scope: "col" }, c)))),
       h("tbody", null, features.map((f) => {
         const ent = f.tier === "enterprise";
         return h("tr", { key: f.id },
@@ -410,38 +476,110 @@ export function LicenseFeatures({ features = [], counts = {} }) {
           h("td", null, h(Tier, { enterprise: ent })),
           h("td", null, f.on ? dot(f.missing && f.missing.length ? "warn" : "good", "On") : f.by === "license" ? dot("warn", "Locked", true) : dot("none", "Off")),
           h("td", null, featureWhy(f)),
-          h("td", null, ent ? fromWords[f.from] || "none" : "free, no license needed", ent && f.until ? h(Fragment, null, " · until ", h("code", null, f.until)) : null));
+          h("td", null, ent ? fromWords[f.from] || "none" : "free, no license needed", ent && f.until ? h(Fragment, null, " · until ", h("code", null, f.until)) : null),
+          switches ? h("td", null, h(FeatureSwitch, { feature: f, busy: gate.busy === f.id, onPress: () => press(f) })) : null);
       }))),
-    h("p", { className: "ui-license-note" }, "Locked means the feature is enterprise and no valid license or trial names it. What it already made stays readable. Free features never need a license."));
+    h("p", { className: "ui-license-note" }, "Locked means the feature is enterprise and no valid license or trial names it. What it already made stays readable. Free features never need a license."),
+    said(gate.problem),
+    gate.dialog);
 }
 
-// License is the License and features section of a Settings page: license show's data as given, the build's version, the date an ended license ended, where to ask for a trial key (set by the app for none and trial-ended), and the app's buttons.
-export function License({ state, build = {}, licenses = [], refused = [], features = [], counts, version, endedOn, trial, actions = [] }) {
-  const w = licenseWords[state] || { badge: ["pill", "", state], title: state, line: "" };
-  const [kind, t, word] = w.badge;
+// LicenseAdd is the add-license part, as "ui/license-add" draws it: a button that opens a form to pick a license file or paste it, kept for this app or for every app it names.
+// It posts the file as the body to mankit's POST /api/licenses (?org=true for every app it names) the way a switch posts: serve's Question asks in the kit's Dialog, a refusal's detail shows in the form,
+// and a license that was taken calls onAdded with license show's answer, else reloads the page.
+export function LicenseAdd({ id = "license-add", label = "Add a license", variant, open, onAdded }) {
+  const gate = useGate(id + "-ask");
+  const file = useRef(null);
+  const pasted = useRef(null);
+  const org = useRef(null);
+  const [both, setBoth] = useState(false);
+  const mixed = () => setBoth(!!(file.current.files && file.current.files[0] && pasted.current.value.trim()));
+  const submit = async (e) => {
+    e.preventDefault();
+    if (gate.busy) return;
+    const picked = file.current.files && file.current.files[0];
+    let text;
+    try {
+      text = picked ? await picked.text() : pasted.current.value;
+    } catch (err) {
+      return gate.setProblem("The file could not be read (" + err.message + ")");
+    }
+    if (!text.trim()) return gate.setProblem("Pick a license file or paste it first.");
+    gate.send({ key: "add", url: "/api/licenses" + (org.current.checked ? "?org=true" : ""), body: text, label: "Add the license", name: "license",
+      done: (show) => (onAdded ? onAdded(show) : window.location.reload()) });
+  };
+  return h("details", { className: "ui-license-add", open },
+    h("summary", { className: "ui-btn", "data-variant": variant || undefined }, label),
+    h("form", { className: "ui-license-add-form", method: "dialog", "aria-label": "Add a license", "aria-busy": gate.busy ? "true" : undefined, onSubmit: submit },
+      h("noscript", null, h("p", { className: "ui-license-add-hint" }, "Adding a license needs JavaScript.")),
+      h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-file" }, "License file"), h("input", { id: id + "-file", type: "file", accept: ".license,.json,application/json", ref: file, onChange: mixed })),
+      h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-text" }, "Or paste it"), h("textarea", { className: "ui-license-add-text", id: id + "-text", rows: 4, spellCheck: false, autoComplete: "off", ref: pasted, onInput: mixed })),
+      h("p", { className: "ui-license-add-hint", hidden: !both }, "The picked file is used; the pasted text is ignored."),
+      h("fieldset", { className: "ui-license-add-place" }, h("legend", null, "Keep it"),
+        h("label", { className: "ui-check" }, h("input", { type: "radio", name: id + "-place", value: "app", defaultChecked: true }), h("span", null, "for this app")),
+        h("label", { className: "ui-check" }, h("input", { type: "radio", name: id + "-place", value: "org", ref: org }), h("span", null, "for every app it names"))),
+      h("div", { className: "ui-license-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": gate.busy ? "true" : undefined }, "Add the license")),
+      said(gate.problem)),
+    gate.dialog);
+}
+
+// License is the License and features section of a Settings page: the app's license show (show) and license list (list) as given, the build's version, the add-license part's props (add) and the app's buttons.
+export function License({ show = {}, list = {}, version, switches, add, actions = [] }) {
+  const { state, endedOn, sentence, warn, build = {}, license, features = [], counts } = show;
+  const { licenses = [], refused = [] } = list;
+  const w = licenseWords[state] || { title: state, line: "" };
   const fact = (dt, dd) => h("div", { key: dt }, h("dt", null, dt), h("dd", null, dd));
   const code = (v) => (v ? h(Fragment, null, " ", h("code", null, v)) : null);
+  const lines = (l) => Object.keys(l.lines || {}).filter(Boolean).sort().flatMap((p) => l.lines[p].map((n) => p.slice(0, 1).toUpperCase() + p.slice(1) + " " + n));
+  const until = (l) => l.until ? h(Fragment, null, h("code", null, l.until), l.ended ? " (ended)" : null) : "never ends";
+  const place = (p) => placeWords[p] || p;
+  const meter = (key, of, left, tone, words) => h("div", { key, className: "ui-license-count" }, h("meter", { className: "ui-license-meter", min: 0, max: of, value: left, "data-tone": tone, "aria-label": words }), h("span", null, words));
   return h("section", { className: "ui-license", "aria-label": "License and features", "data-state": state },
-    h("div", { className: "ui-license-card", "data-tone": licenseTone[state] },
+    h("div", { className: "ui-license-card", "data-tone": warn ? "warn" : state === "trial" ? "info" : undefined },
       h("div", { className: "ui-license-main" },
-        h("div", { className: "ui-license-top" }, kind === "tier" ? h(Tier, { enterprise: true }) : h(Pill, { tone: tone(t), label: word }),
-          build.release ? null : h(Pill, { tone: "warn", label: "Dev build" }), h("b", { className: "ui-license-title" }, state === "ended" && endedOn ? h(Fragment, null, "License ended on ", h("code", null, endedOn)) : w.title)),
+        h("div", { className: "ui-license-top" }, h(LicenseBadge, { state, warn }),
+          build.release ? null : h(Pill, { tone: "warn", label: "Dev build" }), h("b", { className: "ui-license-title" }, sentence || (endedOn ? h(Fragment, null, "License ended on ", h("code", null, endedOn)) : w.title))),
         h("p", { className: "ui-license-line" }, w.line),
         build.release ? null : h("p", { className: "ui-license-line" }, "This build is not a release, so it accepts only dev-key licenses and keeps its files in its -dev folders."),
-        licenses.filter((l) => l.window).map((l, i) => {
-          const left = state === "trial" ? `${l.daysLeft} of ${l.window.of} days left` : `${l.daysLeft} days left`;
-          return h("div", { key: i, className: "ui-license-count" }, h("meter", { className: "ui-license-meter", min: 0, max: l.window.of, value: l.daysLeft, "data-tone": state === "trial" ? "info" : "warn", "aria-label": left }), h("span", null, left));
-        }),
-        refused.map((r) => h("p", { key: r.file, className: "ui-license-refused" }, h("span", { className: "ui-dot", "data-tone": "warn" }), h("span", null, "Not taken: ", h("code", null, r.file), ": ", refusedWords[r.reason] || r.reason)))),
+        show.trial && show.trial.window ? meter("trial", show.trial.window.of, show.trial.daysLeft, warn ? "warn" : "info", `Trial: ${show.trial.daysLeft} of ${show.trial.window.of} days left`) : null,
+        license && license.window ? meter("license", license.window.of, license.daysLeft, "warn", `${license.daysLeft} days left`) : null,
+        licenses.length ? h("ul", { className: "ui-license-files", "aria-label": "Licenses" }, licenses.map((l) => h("li", { key: l.id },
+          h("code", null, l.id), h("span", null, l.for), h(Pill, { label: place(l.place) }), l.active ? h(Pill, { tone: l.ended ? "warn" : "good", label: "Active" }) : null,
+          lines(l).length ? h("span", null, lines(l).join(", ")) : null, h("span", { className: "ui-item-sub" }, l.until ? "until " : null, until(l))))) : null,
+        refused.map((r, i) => h("p", { key: (r.id || r.file) + ":" + i, className: "ui-license-refused" }, h("span", { className: "ui-dot", "data-tone": "warn" }), h("span", null, "Not taken: ", r.id ? h(Fragment, null, h("code", null, r.id), " in ") : null, h("code", null, r.file), ": ", refusedWords[r.reason] || r.reason)))),
       h("dl", { className: "ui-license-facts" },
-        licenses.length ? licenses.map((l, i) => h(Fragment, { key: i },
-          fact("For", l.for), fact("Kind", (kindWords[l.kind] || l.kind) + (l.ended ? " (ended)" : "")), fact("Until", h("code", null, l.until)), fact("Signed by key", h("code", null, l.keyId))))
-          : [fact("For", "—"), fact("Kind", "none"), fact("Until", "—"), fact("Signed by key", "—")],
+        license ? [fact("For", license.for), fact("Place", place(license.place)), lines(license).length ? fact("Lines", lines(license).join(", ")) : null, fact("Until", until(license)), fact("Signed by key", h("code", null, license.keyId))]
+          : [fact("For", "—"), fact("Place", "—"), fact("Until", "—"), fact("Signed by key", "—")],
+        show.trial ? fact("Trial", show.trial.ended ? h(Fragment, null, "ended on ", h("code", null, show.trial.until)) : h(Fragment, null, `${show.trial.daysLeft} days left · until `, h("code", null, show.trial.until))) : null,
         fact("This build", build.release ? h(Fragment, null, "release", code(version), " (prod)") : h(Fragment, null, "PREVIEW", code(version)))),
-      trial || actions.length ? h("div", { className: "ui-license-acts" },
-        trial ? h(Button, { label: "How to get a trial key", variant: "primary", href: trial }) : null,
+      add || actions.length ? h("div", { className: "ui-license-acts" }, add ? h(LicenseAdd, { id: "license-add-section", ...add }) : null,
         actions.map((a) => h(Button, { key: a.label, ...a }))) : null),
+    features.length ? h(LicenseFeatures, { features, counts, switches }) : null);
+}
+
+// LicenseBadge is license show's word, Free, Trial or Licensed, in the warn colour when the answer warns (ADR-L3).
+export function LicenseBadge({ state, warn }) {
+  return h("span", { className: "ui-pill ui-license-badge", "data-tone": warn ? "warn" : undefined }, badgeWords[state] || state);
+}
+
+// LicensePanel is the License panel of the top bar, from the License section's parts: the badge, license show's sentence as given, the add-license part, the app's buttons and the features.
+export function LicensePanel({ show = {}, add, actions = [] }) {
+  const { state, warn, sentence, features = [], counts } = show;
+  return h("div", { className: "ui-license-panel", "data-state": state },
+    h("div", { className: "ui-license-top" }, h("b", { className: "ui-pop-title" }, "License"), h(LicenseBadge, { state, warn })),
+    sentence ? h("p", { className: "ui-license-sentence" }, sentence) : null,
+    add || actions.length ? h("div", { className: "ui-license-acts" }, add ? h(LicenseAdd, { id: "license-add-panel", ...add }) : null, actions.map((a) => h(Button, { key: a.label, ...a }))) : null,
     features.length ? h(LicenseFeatures, { features, counts }) : null);
+}
+
+// LicenseLight is the license badge of the top bar: license show's word as a link to href (the app's Settings page) that opens the License panel.
+export function LicenseLight({ id = "license", href = "#", show = {}, add, actions, open: initial = false }) {
+  const { open, box, btn, onKeyDown, toggle, space } = usePop(initial);
+  return h("div", { className: "ui-light ui-license-light", ref: box, onKeyDown },
+    h("a", { className: "ui-light-btn", href, ref: btn, role: "button", "aria-controls": id + "-pop", "aria-expanded": String(open), "aria-haspopup": "dialog", title: "License", onClick: toggle, onKeyDown: space },
+      h("span", { className: "ui-sr" }, "License: "), h(LicenseBadge, { state: show.state, warn: show.warn }), show.sentence ? h("span", { className: "ui-sr" }, ". " + show.sentence) : null),
+    h("div", { className: "ui-pop ui-license-pop", id: id + "-pop", role: "dialog", "aria-label": "License", tabIndex: -1, hidden: !open, ref: (el) => { if (el && open && !el.contains(document.activeElement)) el.focus(); } },
+      h(LicensePanel, { show, add, actions })));
 }
 
 export function Drawer({ id, title, open, onClose, children }) {
@@ -451,15 +589,12 @@ export function Drawer({ id, title, open, onClose, children }) {
     children);
 }
 
-// Light is a status light for the top bar: a dot, an icon and a word that opens a popover with the facts and an
-// Actions menu. Escape, a click outside or focus leaving closes it. An action links (href), runs onSelect, opens
-// the dialog of id opens, or asks once more inside the popover (confirm: a form to action, or onConfirm).
-export function Light({ id, tone: t, icon, label, href = "#", title, text, details = [], actions = [], open: initial = false, children }) {
+// usePop is a top-bar popover's state: Escape, a click outside or focus leaving closes it, and onClose runs on every close.
+function usePop(initial, onClose) {
   const [open, setOpen] = useState(initial);
-  const [step, setStep] = useState(-1);
   const box = useRef(null);
   const btn = useRef(null);
-  const close = (back) => { setOpen(false); setStep(-1); if (back && btn.current) btn.current.focus(); };
+  const close = (back) => { setOpen(false); if (onClose) onClose(); if (back && btn.current) btn.current.focus(); };
   useEffect(() => {
     if (!open) return undefined;
     const away = (e) => { if (box.current && !box.current.contains(e.target) && !e.target.closest("dialog")) close(false); };
@@ -467,6 +602,19 @@ export function Light({ id, tone: t, icon, label, href = "#", title, text, detai
     document.addEventListener("focusin", away);
     return () => { document.removeEventListener("click", away); document.removeEventListener("focusin", away); };
   }, [open]);
+  const onKeyDown = (e) => { if (e.key === "Escape" && open && !e.target.closest("dialog")) { e.preventDefault(); close(true); } };
+  // The link is a button that opens the popover: a click or Enter, and Space as a button answers it.
+  const toggle = (e) => { e.preventDefault(); open ? close(true) : setOpen(true); };
+  const space = (e) => { if (e.key === " ") toggle(e); };
+  return { open, close, box, btn, onKeyDown, toggle, space };
+}
+
+// Light is a status light for the top bar: a dot, an icon and a word that opens a popover with the facts and an
+// Actions menu. Escape, a click outside or focus leaving closes it. An action links (href), runs onSelect, opens
+// the dialog of id opens, or asks once more inside the popover (confirm: a form to action, or onConfirm).
+export function Light({ id, tone: t, icon, label, href = "#", title, text, details = [], actions = [], open: initial = false, children }) {
+  const [step, setStep] = useState(-1);
+  const { open, close, box, btn, onKeyDown, toggle, space } = usePop(initial, () => setStep(-1));
   const pick = (a, i) => {
     if (a.confirm) return setStep(i);
     if (a.opens) { const d = document.getElementById(a.opens); if (d && d.showModal && !d.open) d.showModal(); }
@@ -476,8 +624,8 @@ export function Light({ id, tone: t, icon, label, href = "#", title, text, detai
     ? h("a", { key: i, className: "ui-menu-item", href: a.href, "data-variant": a.variant }, a.label)
     : h("button", { key: i, className: "ui-menu-item", type: "button", "data-variant": a.variant, "aria-haspopup": a.opens ? "dialog" : undefined, "aria-expanded": a.confirm ? String(step === i) : undefined, onClick: () => pick(a, i) }, a.label);
   const c = step >= 0 ? actions[step].confirm : null;
-  return h("div", { className: "ui-light", id, ref: box, onKeyDown: (e) => { if (e.key === "Escape" && open && !e.target.closest("dialog")) { e.preventDefault(); close(true); } } },
-    h("a", { className: "ui-light-btn", href, ref: btn, "aria-controls": id + "-pop", "aria-expanded": String(open), "aria-haspopup": "dialog", title, onClick: (e) => { e.preventDefault(); open ? close(true) : setOpen(true); } },
+  return h("div", { className: "ui-light", id, ref: box, onKeyDown },
+    h("a", { className: "ui-light-btn", href, ref: btn, role: "button", "aria-controls": id + "-pop", "aria-expanded": String(open), "aria-haspopup": "dialog", title, onClick: toggle, onKeyDown: space },
       h("span", { className: "ui-dot", "data-tone": t || "none" }), icon ? h(Icon, { name: icon }) : null, h("span", { className: "ui-light-word" }, label), title ? h("span", { className: "ui-sr" }, ": " + title) : null),
     h("div", { className: "ui-pop", id: id + "-pop", role: "dialog", "aria-labelledby": id + "-pop-title", tabIndex: -1, hidden: !open, ref: (el) => { if (el && open && !el.contains(document.activeElement)) el.focus(); } },
       h("b", { className: "ui-pop-title", id: id + "-pop-title" }, title || label),
@@ -504,7 +652,7 @@ export function ThemeToggle() {
   return h("button", { className: "ui-iconbtn", type: "button", "aria-label": "Switch light or dark theme", title: "Switch light or dark theme", onClick: flip }, h(Icon, { name: "theme" }));
 }
 
-export function Bar({ app, sub, href = "/", pages = [], apps, status = [], lights = [], actions = [], noTheme, children }) {
+export function Bar({ app, sub, href = "/", pages = [], apps, status = [], license, lights = [], actions = [], noTheme, children }) {
   return h("header", { className: "ui-bar ui-gutter" }, h("div", { className: "ui-wrap" },
     apps && apps.length
       ? h("details", { className: "ui-apps" }, h("summary", { className: "ui-brand" }, app, sub ? h(Fragment, null, " ", h("small", null, sub)) : null),
@@ -513,7 +661,7 @@ export function Bar({ app, sub, href = "/", pages = [], apps, status = [], light
     pages.length ? h("nav", { className: "ui-nav", "aria-label": "Pages" }, pages.map((p) => h("a", { key: p.href, href: p.href, "aria-current": p.current ? "page" : undefined }, p.label, p.count ? h(Fragment, null, " ", h(Count, p.count)) : null))) : null,
     h("div", { className: "ui-bar-end" },
       status.map((s) => h("span", { key: s.label, className: "ui-status", title: s.label }, h("span", { className: "ui-dot", "data-tone": s.tone || "none" }), h("span", { className: "ui-status-word" }, s.label))),
-      lights.map((l) => h(Light, { key: l.id, ...l })), children,
+      license ? h(LicenseLight, license) : null, lights.map((l) => h(Light, { key: l.id, ...l })), children,
       actions.map((a, i) => h(BarAction, { key: a.action + " " + i, ...a })), noTheme ? null : h(ThemeToggle))));
 }
 

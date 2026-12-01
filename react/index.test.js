@@ -82,7 +82,7 @@ test("preview banner draws the same markup as the Go partial, and nothing for a 
 
 test("light draws the same link, dot and hidden popover as the Go partial", () => {
   const light = render(h(kit.Light, { id: "gh", tone: "warn", icon: "github", label: "GitHub", href: "/settings/github", title: "Connected, the last read failed.", details: [{ label: "Account", value: "bot" }], actions: [{ label: "Disconnect", variant: "danger", confirm: { text: "x", label: "Disconnect now" } }] }));
-  assert.match(light, /<a class="ui-light-btn" href="\/settings\/github" aria-controls="gh-pop" aria-expanded="false" aria-haspopup="dialog"/);
+  assert.match(light, /<a class="ui-light-btn" href="\/settings\/github" role="button" aria-controls="gh-pop" aria-expanded="false" aria-haspopup="dialog"/);
   assert.match(light, /<span class="ui-dot" data-tone="warn"><\/span>/);
   assert.match(light, /class="ui-pop" id="gh-pop" role="dialog" aria-labelledby="gh-pop-title" tabindex="-1" hidden=""/);
   assert.match(light, /<dt>Account<\/dt><dd>bot<\/dd>/);

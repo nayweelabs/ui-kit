@@ -1,11 +1,11 @@
 // Compiles only if the types in index.d.ts fit the way an app uses the wrappers.
-import { Shell, Section, PrList, Products, Pill, Count, Field, Dialog, ConfirmForm, ConfirmSettings, resolveConfirm, Locations, License, Light, type PR, type Product } from "./index";
+import { Shell, Section, PrList, Products, Pill, Count, Field, Dialog, ConfirmForm, ConfirmSettings, resolveConfirm, Locations, License, LicenseAdd, LicenseFeatures, Light, type PR, type Product } from "./index";
 
 const prs: PR[] = [{ repo: "checkman", number: "5", title: "chore: close the accepted review cards", review: { tone: "accent", label: "your review" }, ci: { tone: "good", label: "CI passing" } }];
 const products: Product[] = [{ name: "hubman", href: "/p/hubman", focus: true, facts: [{ label: "Installed", tone: "good", num: { text: "v0.7.0" }, text: "current" }] }];
 
 export const page = (
-  <Shell build={{ branch: "feat/road-focus", commit: "758ac48", dirty: true, released: false }} bar={{ app: "Control room", pages: [{ label: "Focus", href: "/", current: true }] }} header={{ title: "Focus" }} footer={{ version: "v0.4.0" }}>
+  <Shell build={{ branch: "feat/road-focus", commit: "758ac48", dirty: true, released: false }} bar={{ app: "Control room", pages: [{ label: "Focus", href: "/", current: true }], license: { href: "/settings#license", show: { state: "trial", sentence: "Trial: 2 days left, until 2026-11-27.", warn: true, build: { release: true }, trial: { until: "2026-11-27", daysLeft: 2, ended: false }, counts: { free: 0, enterprise: 0, on: 0, locked: 0 }, features: [] }, add: { id: "bar-add" } } }} header={{ title: "Focus" }} footer={{ version: "v0.4.0" }}>
     <Section id="prs" title="Open pull requests" count={{ tone: "accent", n: 1 }}>
       <PrList items={prs} />
     </Section>
@@ -17,7 +17,12 @@ export const page = (
     <ConfirmForm id="ask-save" question="Save the settings?" remember method="post" action="/settings" onSubmit={(data) => data.get("confirm")}><button type="submit">Save</button></ConfirmForm>
     <ConfirmForm id="ask-delete" question="Delete card 7?" confirmName="7" remember={resolveConfirm(undefined, "name").style !== "never"}><button type="submit">Delete</button></ConfirmForm>
     <Locations home="/home/ada" items={[{ label: "This app’s config", path: "/home/ada/.config/elderlygate/kanban/config.yaml" }]} />
-    <License state="licensed" build={{ release: true }} version="v9.4.1" licenses={[{ kind: "org", for: "Example Ltd", until: "2027-11-19", daysLeft: 365, ended: false, keyId: "test-2026-a" }]} features={[{ id: "telemetry", title: "Telemetry", covers: "traces", tier: "enterprise", on: true, missing: [{ name: "OTEL_EXPORTER_OTLP_ENDPOINT", purpose: "where telemetry is sent" }], from: "org" }]} counts={{ free: 0, enterprise: 1, on: 1, locked: 0 }} actions={[{ label: "Replace the license", href: "#add" }]} />
+    <License show={{ state: "licensed", sentence: "Licensed to Example Ltd", build: { release: true }, license: { id: "lic-20261101-org", place: "org", for: "Example Ltd", issued: "2026-11-01", until: "2027-11-19", daysLeft: 365, ended: false, keyId: "test-2026", active: true }, trial: { until: "2026-12-03", daysLeft: 0, ended: true }, features: [{ id: "telemetry", title: "Telemetry", covers: "traces", tier: "enterprise", on: true, missing: [{ name: "OTEL_EXPORTER_OTLP_ENDPOINT", purpose: "where telemetry is sent" }], from: "license" }], counts: { free: 0, enterprise: 1, on: 1, locked: 0 } }} list={{ licenses: [], refused: [{ id: "old-app", file: "/home/ada/.config/example/license", type: "refused", reason: "retired_kind" }] }} version="v9.4.1" add={{ label: "Replace the license", variant: "primary", onAdded: () => {} }} actions={[{ label: "Show the license file", href: "#file" }]} />
+    <LicenseAdd id="settings-add" open />
+    <LicenseFeatures switches />
+    <LicenseFeatures switches={{ onSwitched: () => {} }} />
+    {/* @ts-expect-error the switches post to mankit's feature routes, never an app address */}
+    <LicenseFeatures switches={{ action: "/settings/features" }} />
     <ConfirmSettings action="/settings" types={["move", "delete"]} app={{ move: "never" }} />
     <Light id="gh" tone="good" icon="github" label="GitHub" details={[{ label: "Account", value: "bot" }]} actions={[{ label: "Enter a new token…", opens: "d" }, { label: "Disconnect", variant: "danger", confirm: { text: "Removes it.", label: "Disconnect now", onConfirm: () => {} } }]} />
   </Shell>

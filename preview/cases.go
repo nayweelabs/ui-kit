@@ -187,7 +187,7 @@ func SampleMilestones() kit.Milestones {
 
 var (
 	lockedEvents    = kit.LicenseFeature{ID: "events", Title: "Live events", Covers: "GET /api/events, the live stream of what changed", Tier: "enterprise", By: "license", StartsOff: true, From: "none"}
-	brokenTelemetry = kit.LicenseFeature{ID: "telemetry", Title: "Telemetry", Covers: "traces, metrics and logs sent to another system over OpenTelemetry", Tier: "enterprise", On: true, StartsOff: true, Missing: []kit.FeatureValue{{Name: "OTEL_EXPORTER_OTLP_ENDPOINT", Purpose: "where telemetry is sent"}}, From: "org", Until: "2027-11-19"}
+	brokenTelemetry = kit.LicenseFeature{ID: "telemetry", Title: "Telemetry", Covers: "traces, metrics and logs sent to another system over OpenTelemetry", Tier: "enterprise", On: true, StartsOff: true, Missing: []kit.FeatureValue{{Name: "OTEL_EXPORTER_OTLP_ENDPOINT", Purpose: "where telemetry is sent"}}, From: "license"}
 	freeFeatures    = []kit.LicenseFeature{
 		{ID: "edit", Title: "Edit", Covers: "apply, edit, connect, delete, focus, the design files and word lists", Tier: "free", On: true, From: "none"},
 		{ID: "layout", Title: "Layout", Covers: "moving, tidying and arranging boxes and lines", Tier: "free", On: true, From: "none"},
@@ -211,43 +211,58 @@ func enterprise(from, until string) []kit.LicenseFeature {
 }
 
 var (
-	addLicense  = kit.Button{Label: "Add a license", Href: "#add-license"}
+	addLicense  = &kit.LicenseAdd{}
 	showLicense = kit.Button{Label: "Show the license file", Href: "#license-file"}
-	trialFile   = kit.LicenseFile{Kind: "trial", For: "Ada Example", Until: "2026-12-03", DaysLeft: 10, KeyID: "test-2026-a", Window: &kit.Window{Of: 14}}
-	orgFile     = kit.LicenseFile{Kind: "org", For: "Example Ltd", Until: "2027-11-19", DaysLeft: 365, KeyID: "test-2026-a"}
 	locked      = kit.LicenseCounts{Free: 4, Enterprise: 2, On: 2, Locked: 2}
 	open        = kit.LicenseCounts{Free: 4, Enterprise: 2, On: 3}
 )
 
-// SampleLicenses is e-designer's license show answer in each state the gallery shows, by case name.
+// days is n as a license's daysLeft, which is absent for a license that never ends.
+func days(n int) *int { return &n }
+
+// SampleLicenses is an app's license show and license list answers in each state the gallery shows, by case name.
 func SampleLicenses() map[string]kit.License {
-	trialEnded := trialFile
-	trialEnded.DaysLeft, trialEnded.Ended, trialEnded.Window = 0, true, nil
+	appFile := kit.LicenseFile{ID: "lic-20261201-ada", Place: "app", For: "Ada Example", Lines: map[string][]int{"designer": {1}}, Issued: "2026-12-01", KeyID: "test-2026", Active: true}
+	orgFile := kit.LicenseFile{ID: "lic-20261101-org", Place: "org", For: "Example Ltd", Issued: "2026-11-01", Until: "2027-10-31", DaysLeft: days(338), KeyID: "test-2026"}
 	ending := orgFile
-	ending.Until, ending.DaysLeft, ending.Window = "2026-12-01", 12, &kit.Window{Of: 14}
+	ending.Until, ending.DaysLeft, ending.Window, ending.Active = "2026-12-01", days(12), &kit.Window{Of: 14}, true
 	ended := orgFile
-	ended.Until, ended.DaysLeft, ended.Ended = "2026-11-10", 0, true
-	product := kit.LicenseFile{Kind: "product", For: "Example Ltd", Until: "2027-03-01", DaysLeft: 102, KeyID: "test-2026-a"}
-	licensed := enterprise("both", "2027-11-19")
-	licensed[1] = brokenTelemetry
-	devFile := kit.LicenseFile{Kind: "product", For: "Ada Example", Until: "2027-01-01", DaysLeft: 43, KeyID: "dev-1"}
+	ended.Until, ended.DaysLeft, ended.Ended, ended.Active = "2026-11-10", days(0), true, true
+	devFile := kit.LicenseFile{ID: "lic-20261120-dev", Place: "app", For: "Ada Example", Issued: "2026-11-20", Until: "2027-01-01", DaysLeft: days(43), KeyID: "dev-1", Active: true}
+	trial := &kit.LicenseTrial{Until: "2026-12-03", DaysLeft: 10, Window: &kit.Window{Of: 14}}
+	lastDays := &kit.LicenseTrial{Until: "2026-11-27", DaysLeft: 2, Window: &kit.Window{Of: 14}}
+	trialEnded := &kit.LicenseTrial{Until: "2026-11-01", Ended: true}
 	release, version := kit.LicenseBuild{Release: true}, "v9.4.1"
+	none := kit.LicenseList{Licenses: []kit.LicenseFile{}, Refused: []kit.RefusedFile{}}
 	all := map[string]kit.License{
-		"none":        {State: "none", Build: release, Version: version, Licenses: []kit.LicenseFile{}, Features: enterprise("none", ""), Counts: locked, Trial: "https://example.com/trial-key", Actions: []kit.Button{addLicense}},
-		"trial":       {State: "trial", Build: release, Version: version, Licenses: []kit.LicenseFile{trialFile}, Features: enterprise("trial", "2026-12-03"), Counts: open, Actions: []kit.Button{{Label: "Add a license", Variant: "primary", Href: "#add-license"}, showLicense}},
-		"trial-ended": {State: "trial-ended", Build: release, Version: version, Licenses: []kit.LicenseFile{trialEnded}, Features: enterprise("none", ""), Counts: locked, Trial: "https://example.com/trial-key", Actions: []kit.Button{addLicense, showLicense}},
-		"licensed":    {State: "licensed", Build: release, Version: version, Licenses: []kit.LicenseFile{orgFile, product}, Features: licensed, Counts: kit.LicenseCounts{Free: 4, Enterprise: 2, On: 4}, Actions: []kit.Button{{Label: "Replace the license", Href: "#add-license"}, showLicense}},
-		"ending":      {State: "ending", Build: release, Version: version, Licenses: []kit.LicenseFile{ending}, Features: enterprise("org", "2026-12-01"), Counts: open, Actions: []kit.Button{{Label: "Add the renewed license", Variant: "primary", Href: "#add-license"}, showLicense}},
-		"ended":       {State: "ended", Build: release, Version: version, EndedOn: "2026-11-10", Licenses: []kit.LicenseFile{ended}, Features: enterprise("none", ""), Counts: locked, Actions: []kit.Button{{Label: "Add the renewed license", Variant: "primary", Href: "#add-license"}, showLicense}},
-		"dev-build":   {State: "licensed", Version: "main@3d91aef", Licenses: []kit.LicenseFile{devFile}, Refused: []kit.RefusedFile{{File: "/home/ada/.config/elderlygate/license", Type: "refused", Reason: "other_build"}, {File: "/home/ada/.config/elderlygate/designer-dev/license", Type: "refused", Reason: "wrong_place"}}, Features: enterprise("product", "2027-01-01"), Counts: open, Actions: []kit.Button{{Label: "Add a dev license", Href: "#add-license"}, showLicense}},
+		"free": {Show: kit.LicenseShow{State: "free", Build: release, Features: enterprise("none", ""), Counts: locked}, List: none, Version: version, Add: addLicense},
+		"trial": {Show: kit.LicenseShow{State: "trial", Sentence: "Trial: 10 days left, until 2026-12-03.", Build: release, Trial: trial, Features: enterprise("trial", "2026-12-03"), Counts: open}, List: none, Version: version,
+			Add: &kit.LicenseAdd{Variant: "primary"}},
+		"trial-last-days": {Show: kit.LicenseShow{State: "trial", Sentence: "Trial: 2 days left, until 2026-11-27.", Warn: true, Build: release, Trial: lastDays, Features: enterprise("trial", "2026-11-27"), Counts: open}, List: none, Version: version,
+			Add: &kit.LicenseAdd{Variant: "primary", Open: true}},
+		"trial-ended": {Show: kit.LicenseShow{State: "free", Sentence: "The trial ended on 2026-11-01.", Warn: true, Build: release, Trial: trialEnded, Features: enterprise("none", ""), Counts: locked}, List: none, Version: version, Add: addLicense},
+		"licensed": {Show: kit.LicenseShow{State: "licensed", Sentence: "Licensed to Ada Example · Designer 1", Build: release, License: &appFile, Features: licensedFeatures(), Counts: kit.LicenseCounts{Free: 4, Enterprise: 2, On: 4}}, List: kit.LicenseList{Licenses: []kit.LicenseFile{appFile, orgFile}, Refused: []kit.RefusedFile{}}, Version: version,
+			Add: &kit.LicenseAdd{Label: "Replace the license"}, Actions: []kit.Button{showLicense}},
+		"ending": {Show: kit.LicenseShow{State: "licensed", Sentence: "Licensed to Example Ltd until 2026-12-01.", Warn: true, Build: release, License: &ending, Features: enterprise("license", "2026-12-01"), Counts: open}, List: kit.LicenseList{Licenses: []kit.LicenseFile{ending}, Refused: []kit.RefusedFile{}}, Version: version,
+			Add: &kit.LicenseAdd{Label: "Add the renewed license", Variant: "primary"}, Actions: []kit.Button{showLicense}},
+		"ended": {Show: kit.LicenseShow{State: "free", EndedOn: "2026-11-10", Sentence: "The license for Example Ltd ended on 2026-11-10.", Warn: true, Build: release, License: &ended, Features: enterprise("none", ""), Counts: locked}, List: kit.LicenseList{Licenses: []kit.LicenseFile{ended}, Refused: []kit.RefusedFile{}}, Version: version,
+			Add: &kit.LicenseAdd{Label: "Add the renewed license", Variant: "primary"}, Actions: []kit.Button{showLicense}},
+		"dev-build": {Show: kit.LicenseShow{State: "licensed", Sentence: "Licensed to Ada Example until 2027-01-01.", Build: kit.LicenseBuild{}, License: &devFile, Features: enterprise("license", "2027-01-01"), Counts: open},
+			List:    kit.LicenseList{Licenses: []kit.LicenseFile{devFile}, Refused: []kit.RefusedFile{{ID: "lic-20261101-org", File: "/home/ada/.config/elderlygate/licenses/lic-20261101-org.license", Type: "refused", Reason: "other_build"}, {ID: "old-app", File: "/home/ada/.config/elderlygate/designer-dev/license", Type: "refused", Reason: "retired_kind"}}},
+			Version: "main@3d91aef", Add: &kit.LicenseAdd{Label: "Add a dev license"}, Actions: []kit.Button{showLicense}},
 	}
 	for name, l := range all {
-		if l.Refused == nil {
-			l.Refused = []kit.RefusedFile{}
-		}
+		l.Switches = true
 		all[name] = l
 	}
 	return all
+}
+
+// licensedFeatures is events and telemetry from the license, telemetry on but missing a value.
+func licensedFeatures() []kit.LicenseFeature {
+	f := enterprise("license", "")
+	f[1] = brokenTelemetry
+	return f
 }
 
 // Parts lists the shell pieces and the 20 parts in the order the gallery shows them.
@@ -280,7 +295,7 @@ func Parts() []Part {
 		{"crumb", "Breadcrumb", ".ui-crumb", "Where this page sits, for pages two or more levels down.", []string{"The last item is the current page and is not a link."}},
 		{"dialog", "Modal", "dialog.ui-dialog", "Asks before acting.", []string{"Native <dialog>: traps focus, closes on Escape. Cancel gets first focus. The confirm button repeats the verb and the count."}},
 		{"confirm-settings", "How changes ask", ".ui-confirm-settings · .ui-choice", "Settings: the user picks, per action type, how a change asks.", []string{"Type the name, Ask y/N, or Don’t ask. By default every type asks y/N, delete included; a change to the system itself asks for the name.", "Each row says the style in use and where it comes from: this app or default.", "Use the default drops this app's own value. Remember my answer sets it."}},
-		{"license", "License and features", ".ui-license · .ui-license-tier", "On a Settings page: the license state and every feature with its tier, its state and what unlocks it, from <app> license show and the feature list.", []string{"Six states: none, trial, trial-ended, licensed, ending, ended. A build that is not a release draws the dev look beside its state. Free use shows no warning; a trial and a license's last days count down.", "Locked is an enterprise feature no license or trial key names; a free feature never needs a license.", "No app starts a trial: a button says how to get a trial key, where the app says.", "It draws license show as given: the features, their order, the counts and the countdown."}},
+		{"license", "License and features", ".ui-license · .ui-license-light · .ui-license-tier · .ui-license-switch", "On a Settings page: the app's license show (GET /api/license) and license list (GET /api/licenses), drawn as given; what each field means is said in the contracts schemas (mankit/v3 license-show and license-list).", []string{"The badge and the card take the answer's state and warn.", "The answer's sentence is the headline, word for word; without one, the state's own headline.", "Each license shows its place, the lines it opens or its last day, and the active one is marked; each refused file shows its id and why.", "The features are drawn in their order, with the counts and the countdown.", "With Switches, each row of license show has an on/off switch that posts to mankit's feature route (/api/features/<id>/enable or disable), asks the server's question in the kit's dialog and says a refusal in the table; a row a license locks has a locked switch that says why.", "Add a license (Add) opens a form: pick the license file or paste it, keep it for this app or for every app it names (?org=true); it posts the file as the body to mankit's license route (POST /api/licenses) the same way a switch posts, says a refused file's detail in the form, and reloads once the license is taken.", "In the top bar (kit.Bar.License) the badge says Free, Trial or Licensed, warn-coloured when the answer warns, and opens the License panel: the badge, the sentence, add a license, the app's actions and the features, from license show alone."}},
 		{"locations", "Where things are kept", ".ui-locations", "On a Settings page: where the app keeps its config and data.", []string{"The app passes the real paths; the home folder shows as ~.", "Each path is a copy button that copies the full path."}},
 		{"drawer", "Drawer", "dialog.ui-drawer", "Detail next to the list you came from.", []string{"On a phone the drawer becomes a full page."}},
 		{"star", "Focus marker", ".ui-star", "A yellow star: this is what we focus on now.", []string{"Only --ui-focus draws it, and it draws nothing else.", "If more than three things carry a star, nothing is in focus.", "Whether a thing is in focus is data (focus: true), never decided by the UI."}},
@@ -305,6 +320,7 @@ func Cases() []Case {
 		{Part: "bar", State: "actions", Note: "The page's own actions sit left of the theme switch; this one asks first, then opens the board in a new tab.", Items: one("ui/bar", kit.Bar{App: "Control room", Sub: "the org", Href: "#", Pages: []kit.Link{{Label: "Epics", Href: "#", Current: true}},
 			Actions: []kit.BarAction{{Button: kit.Button{Label: "Open design", Size: "sm", Confirm: "Open control-room's e-designer board? It is started with docker compose if it is stopped.", Remember: true}, Action: "/product/control-room/open/design", Target: "_blank"},
 				{Button: kit.Button{Label: "Read the board", Size: "sm", Variant: "quiet"}, Action: "#read", Count: &kit.Count{Tone: "accent", N: 3, Label: "3 new"}}}})},
+		{Part: "bar", State: "license", Note: "The license badge, Free, Trial or Licensed, left of the lights; it opens the License panel.", Items: one("ui/bar", kit.Bar{App: "Designer", Href: "#", Pages: []kit.Link{{Label: "Board", Href: "#", Current: true}, {Label: "Settings", Href: "#"}}, License: &kit.LicenseLight{ID: "license-bar", Href: "#license", Show: lic["licensed"].Show, Add: &kit.LicenseAdd{ID: "license-bar-add"}}, Refresh: &kit.Link{Href: "#"}})},
 		{Part: "bar", State: "app-switcher", Note: "The slot for later: it needs an API that lists the running apps.", Items: one("ui/bar", kit.Bar{App: "kanban", Sub: "hubman board", Apps: []kit.Link{{Label: "Control room", Href: "#"}, {Label: "kanban", Href: "#", Current: true}, {Label: "e-designer", Href: "#"}}, Pages: []kit.Link{{Label: "Board", Href: "#", Current: true}, {Label: "Archive", Href: "#"}}})},
 		{Part: "light", State: "good", Items: one("ui/light", lightGood("light-good", false))},
 		{Part: "light", State: "warn", Items: one("ui/light", kit.Light{ID: "light-warn", Tone: "warn", Icon: "github", Label: "GitHub", Href: "/settings/github", Title: "Connected as the org’s bot, read-only.", Text: "The last read failed: cannot reach GitHub.", Details: lightGood("", false).Details, Actions: lightGood("", false).Actions})},
@@ -404,15 +420,18 @@ func Cases() []Case {
 		{Part: "crumb", State: "default", Items: one("ui/crumb", []kit.Link{{Label: "Products", Href: "#"}, {Label: "kanban", Href: "#"}, {Label: "20261027-a188"}})},
 		{Part: "dialog", State: "confirm-danger", Stage: true, Items: one("ui/dialog", kit.Dialog{ID: "dlg-archive-demo", Title: "Archive 4 done cards?", Text: "They move to archive/ and leave the board. You can bring them back with kanban restore.", Confirm: kit.Button{Label: "Archive 4 cards", Variant: "danger", Type: "submit", Value: "confirm"}, Open: true})},
 		{Part: "dialog", State: "with-body", Stage: true, Note: "Body holds fields and steps; the form posts to Action.", Items: one("ui/dialog", tokenDialog("dlg-token-demo", true))},
-		{Part: "license", State: "none", Note: "No license: enterprise features are locked; the app passes where to ask for a trial key.", Items: one("ui/license", lic["none"])},
+		{Part: "license", State: "free", Note: "No active license and no running trial.", Items: one("ui/license", lic["free"])},
 		{Part: "license", State: "trial", Items: one("ui/license", lic["trial"])},
+		{Part: "license", State: "trial-last-days", Note: "A trial in its last days warns.", Items: one("ui/license", lic["trial-last-days"])},
 		{Part: "license", State: "trial-ended", Items: one("ui/license", lic["trial-ended"])},
-		{Part: "license", State: "licensed", Note: "An org and a product license; events comes from both, and telemetry is on but misses a value.", Items: one("ui/license", lic["licensed"])},
+		{Part: "license", State: "licensed", Note: "This app's license is active and never ends; an org license is listed beside it. Telemetry is on but misses a value.", Items: one("ui/license", lic["licensed"])},
 		{Part: "license", State: "ending", Items: one("ui/license", lic["ending"])},
-		{Part: "license", State: "ended", Note: "A paid license has ended; the notice stays until it is replaced.", Items: one("ui/license", lic["ended"])},
-		{Part: "license", State: "dev-build", Note: "A build that is not a release, beside its license state; the prod-key org license and an org license in the app's place are not taken.", Items: one("ui/license", lic["dev-build"])},
-		{Part: "license", State: "locked-row", Note: "An enterprise feature no license or trial key names.", Items: one("ui/license-features", kit.License{Features: []kit.LicenseFeature{lockedEvents}, Counts: kit.LicenseCounts{Enterprise: 1, Locked: 1}})},
-		{Part: "license", State: "broken-row", Note: "An enterprise feature that is on but cannot run: a value it needs is not set.", Items: one("ui/license-features", kit.License{Features: []kit.LicenseFeature{brokenTelemetry}, Counts: kit.LicenseCounts{Enterprise: 1, On: 1}})},
+		{Part: "license", State: "ended", Note: "The active license has ended.", Items: one("ui/license", lic["ended"])},
+		{Part: "license", State: "dev-build", Note: "A build that is not a release, beside its license state; a prod-key org license and an old license file are not taken.", Items: one("ui/license", lic["dev-build"])},
+		{Part: "license", State: "panel-trial-last-days", Note: "The top bar's badge with its License panel open: the answer's warn colours the badge, its sentence is shown as given, then the add license action and the features.", Items: one("ui/license-light", kit.LicenseLight{ID: "license-panel-trial", Href: "#license", Show: lic["trial-last-days"].Show, Add: &kit.LicenseAdd{ID: "license-panel-trial-add"}, Open: true})},
+		{Part: "license", State: "panel-licensed", Note: "The License panel of a licensed app.", Items: one("ui/license-light", kit.LicenseLight{ID: "license-panel-licensed", Href: "#license", Show: lic["licensed"].Show, Add: &kit.LicenseAdd{ID: "license-panel-licensed-add", Open: true}, Open: true})},
+		{Part: "license", State: "locked-row", Note: "An enterprise feature no license or trial opens; its switch is locked and says why.", Items: one("ui/license-features", kit.LicenseFeatures{Features: []kit.LicenseFeature{lockedEvents}, Counts: kit.LicenseCounts{Enterprise: 1, Locked: 1}, Switches: true})},
+		{Part: "license", State: "broken-row", Note: "An enterprise feature that is on but cannot run: a value it needs is not set.", Items: one("ui/license-features", kit.LicenseFeatures{Features: []kit.LicenseFeature{brokenTelemetry}, Counts: kit.LicenseCounts{Enterprise: 1, On: 1}})},
 		{Part: "locations", State: "kanban", Items: one("ui/locations", kit.Locations{Home: "/home/ada", Items: []kit.Location{{Label: "This app’s config", Path: "/home/ada/.config/elderlygate/kanban/config.yaml"}, {Label: "This app’s data", Path: "/home/ada/.local/share/elderlygate/kanban/"}, {Label: "Board", Path: "/srv/work/kit/.kanban"}}})},
 		{Part: "confirm-settings", State: "chosen", Note: "In kanban: move is this app's own (Remember my answer), the rest are defaults; deleting a board is a change to the system, so delete says so (System); Use the default drops a type from this app's config.", Items: one("ui/confirm-settings", kit.ConfirmSettings{Action: "#settings", Types: []string{"edit", "move", "archive", "delete"}, App: map[string]string{"move": kit.AskNever}, System: []string{"delete"}})},
 		{Part: "drawer", State: "open", Stage: true, Items: one("ui/drawer", kit.Drawer{ID: "drw-demo", Title: "checkman #5", Open: true, Body: html("ui/pr-item", compact)})},

@@ -1,26 +1,40 @@
-<section class="ui-license" aria-label="License and features" data-state="trial-ended">
-<div class="ui-license-card">
+<section class="ui-license" aria-label="License and features" data-state="free">
+<div class="ui-license-card" data-tone="warn">
 <div class="ui-license-main">
-<div class="ui-license-top"><span class="ui-pill">Free</span><b class="ui-license-title">The trial has ended</b></div>
-<p class="ui-license-line">Free features keep working. Enterprise features are locked again; what they made stays readable.</p>
+<div class="ui-license-top"><span class="ui-pill ui-license-badge" data-tone="warn">Free</span><b class="ui-license-title">The trial ended on 2026-11-01.</b></div>
+<p class="ui-license-line">Every free feature works. Enterprise features are locked until a license opens them; what they made stays readable.</p>
 </div>
 <dl class="ui-license-facts">
-<div><dt>For</dt><dd>Ada Example</dd></div><div><dt>Kind</dt><dd>trial key (ended)</dd></div><div><dt>Until</dt><dd><code>2026-12-03</code></dd></div><div><dt>Signed by key</dt><dd><code>test-2026-a</code></dd></div>
+<div><dt>For</dt><dd>—</dd></div><div><dt>Place</dt><dd>—</dd></div><div><dt>Until</dt><dd>—</dd></div><div><dt>Signed by key</dt><dd>—</dd></div>
+<div><dt>Trial</dt><dd>ended on <code>2026-11-01</code></dd></div>
 <div><dt>This build</dt><dd>release <code>v9.4.1</code> (prod)</dd></div>
 </dl>
-<div class="ui-license-acts"><a class="ui-btn" href="https://example.com/trial-key" target="_blank" rel="noopener noreferrer" data-variant="primary">How to get a trial key</a><a class="ui-btn" href="#add-license">Add a license</a><a class="ui-btn" href="#license-file">Show the license file</a></div>
+<div class="ui-license-acts"><details class="ui-license-add">
+<summary class="ui-btn">Add a license</summary>
+<form class="ui-license-add-form" method="dialog" aria-label="Add a license" data-ui-license-add data-ui-post="/api/licenses" data-ui-post-name="license" data-ui-post-label="Add the license">
+<noscript><p class="ui-license-add-hint">Adding a license needs JavaScript.</p></noscript>
+<div class="ui-field"><label for="license-add-section-file">License file</label><input id="license-add-section-file" type="file" accept=".license,.json,application/json"></div>
+<div class="ui-field"><label for="license-add-section-text">Or paste it</label><textarea class="ui-license-add-text" id="license-add-section-text" rows="4" spellcheck="false" autocomplete="off"></textarea></div>
+<p class="ui-license-add-hint" hidden>The picked file is used; the pasted text is ignored.</p>
+<fieldset class="ui-license-add-place"><legend>Keep it</legend>
+<label class="ui-check"><input type="radio" name="license-add-section-place" value="app" checked><span>for this app</span></label>
+<label class="ui-check"><input type="radio" name="license-add-section-place" value="org"><span>for every app it names</span></label>
+</fieldset>
+<div class="ui-license-acts"><button class="ui-btn" type="submit" data-variant="primary">Add the license</button></div>
+</form>
+</details></div>
 </div>
 <div class="ui-list ui-license-features" role="region" aria-label="Features" tabindex="0">
 <div class="ui-license-head"><h3>Features</h3><span>4 free</span><span>2 enterprise</span><span>2 on</span><span>2 locked</span></div>
 <table>
-<thead><tr><th scope="col">Feature</th><th scope="col">Tier</th><th scope="col">State</th><th scope="col">Why</th><th scope="col">Unlocked by</th></tr></thead>
+<thead><tr><th scope="col">Feature</th><th scope="col">Tier</th><th scope="col">State</th><th scope="col">Why</th><th scope="col">Unlocked by</th><th scope="col">Switch</th></tr></thead>
 <tbody>
-<tr><td><code class="ui-license-id" title="Live events">events</code><span class="ui-item-sub">GET /api/events, the live stream of what changed</span></td><td><span class="ui-license-tier" data-tier="enterprise">Enterprise</span></td><td><span class="ui-status" data-tone="warn"><span class="ui-dot" data-tone="warn"></span>Locked</span></td><td>needs a license or trial</td><td>none</td></tr>
-<tr><td><code class="ui-license-id" title="Telemetry">telemetry</code><span class="ui-item-sub">traces, metrics and logs sent to another system over OpenTelemetry</span></td><td><span class="ui-license-tier" data-tier="enterprise">Enterprise</span></td><td><span class="ui-status" data-tone="warn"><span class="ui-dot" data-tone="warn"></span>Locked</span></td><td>needs a license or trial</td><td>none</td></tr>
-<tr><td><code class="ui-license-id" title="Edit">edit</code><span class="ui-item-sub">apply, edit, connect, delete, focus, the design files and word lists</span></td><td><span class="ui-license-tier">Free</span></td><td><span class="ui-status"><span class="ui-dot" data-tone="good"></span>On</span></td><td>on by default</td><td>free, no license needed</td></tr>
-<tr><td><code class="ui-license-id" title="Layout">layout</code><span class="ui-item-sub">moving, tidying and arranging boxes and lines</span></td><td><span class="ui-license-tier">Free</span></td><td><span class="ui-status"><span class="ui-dot" data-tone="good"></span>On</span></td><td>on by default</td><td>free, no license needed</td></tr>
-<tr><td><code class="ui-license-id" title="Tracing">tracing</code><span class="ui-item-sub">saved requests, runs and suites</span></td><td><span class="ui-license-tier">Free</span></td><td><span class="ui-status"><span class="ui-dot" data-tone="none"></span>Off</span></td><td>starts off</td><td>free, no license needed</td></tr>
-<tr><td><code class="ui-license-id" title="Workshop">workshop</code><span class="ui-item-sub">reading a project’s code into documents</span></td><td><span class="ui-license-tier">Free</span></td><td><span class="ui-status"><span class="ui-dot" data-tone="none"></span>Off</span></td><td>switched off in config</td><td>free, no license needed</td></tr>
+<tr><td><code class="ui-license-id" title="Live events">events</code><span class="ui-item-sub">GET /api/events, the live stream of what changed</span></td><td><span class="ui-license-tier" data-tier="enterprise">Enterprise</span></td><td><span class="ui-status" data-tone="warn"><span class="ui-dot" data-tone="warn"></span>Locked</span></td><td>needs a license or trial</td><td>none</td><td><button class="ui-license-switch" type="button" role="switch" aria-checked="false" aria-disabled="true" title="Locked: needs a license or trial"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="7" rx="1.5"></rect><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg><span class="ui-sr">Live events</span></button></td></tr>
+<tr><td><code class="ui-license-id" title="Telemetry">telemetry</code><span class="ui-item-sub">traces, metrics and logs sent to another system over OpenTelemetry</span></td><td><span class="ui-license-tier" data-tier="enterprise">Enterprise</span></td><td><span class="ui-status" data-tone="warn"><span class="ui-dot" data-tone="warn"></span>Locked</span></td><td>needs a license or trial</td><td>none</td><td><button class="ui-license-switch" type="button" role="switch" aria-checked="false" aria-disabled="true" title="Locked: needs a license or trial"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="7" rx="1.5"></rect><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg><span class="ui-sr">Telemetry</span></button></td></tr>
+<tr><td><code class="ui-license-id" title="Edit">edit</code><span class="ui-item-sub">apply, edit, connect, delete, focus, the design files and word lists</span></td><td><span class="ui-license-tier">Free</span></td><td><span class="ui-status"><span class="ui-dot" data-tone="good"></span>On</span></td><td>on by default</td><td>free, no license needed</td><td><button class="ui-license-switch" type="button" role="switch" aria-checked="true" data-ui-post="/api/features/edit/disable" data-ui-post-name="edit" data-ui-post-label="Switch off"><span class="ui-sr">Edit</span></button></td></tr>
+<tr><td><code class="ui-license-id" title="Layout">layout</code><span class="ui-item-sub">moving, tidying and arranging boxes and lines</span></td><td><span class="ui-license-tier">Free</span></td><td><span class="ui-status"><span class="ui-dot" data-tone="good"></span>On</span></td><td>on by default</td><td>free, no license needed</td><td><button class="ui-license-switch" type="button" role="switch" aria-checked="true" data-ui-post="/api/features/layout/disable" data-ui-post-name="layout" data-ui-post-label="Switch off"><span class="ui-sr">Layout</span></button></td></tr>
+<tr><td><code class="ui-license-id" title="Tracing">tracing</code><span class="ui-item-sub">saved requests, runs and suites</span></td><td><span class="ui-license-tier">Free</span></td><td><span class="ui-status"><span class="ui-dot" data-tone="none"></span>Off</span></td><td>starts off</td><td>free, no license needed</td><td><button class="ui-license-switch" type="button" role="switch" aria-checked="false" data-ui-post="/api/features/tracing/enable" data-ui-post-name="tracing" data-ui-post-label="Switch on"><span class="ui-sr">Tracing</span></button></td></tr>
+<tr><td><code class="ui-license-id" title="Workshop">workshop</code><span class="ui-item-sub">reading a project’s code into documents</span></td><td><span class="ui-license-tier">Free</span></td><td><span class="ui-status"><span class="ui-dot" data-tone="none"></span>Off</span></td><td>switched off in config</td><td>free, no license needed</td><td><button class="ui-license-switch" type="button" role="switch" aria-checked="false" data-ui-post="/api/features/workshop/enable" data-ui-post-name="workshop" data-ui-post-label="Switch on"><span class="ui-sr">Workshop</span></button></td></tr>
 </tbody>
 </table>
 <p class="ui-license-note">Locked means the feature is enterprise and no valid license or trial names it. What it already made stays readable. Free features never need a license.</p>

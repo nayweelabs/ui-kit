@@ -1,4 +1,4 @@
-/* ui-kit/js/kit.js: theme switch, cards/list toggle, fold, tabs, lazy sections, carried links, status lights, asking before a form is sent, and the small helpers of the field, id and dialog parts.
+/* ui-kit/js/kit.js: theme switch, cards/list toggle, fold, tabs, lazy sections, carried links, status lights, asking before a form is sent, feature switches and the add-license form that speak serve's confirm gate, and the small helpers of the field, id and dialog parts.
    No app logic and no data. Every part works without it; this only saves a reload. Load it in <head> without defer. */
 (function () {
   "use strict";
@@ -151,6 +151,12 @@
     return true;
   }
 
+  // With kit.js a light's link is a button that opens its popover, so it answers Space as well as Enter;
+  // without kit.js it stays a plain link to its page.
+  function initLights(within) {
+    (within || document).querySelectorAll("[data-ui-light]").forEach(function (btn) { btn.setAttribute("role", "button"); });
+  }
+
   function closePops(except, focusBack) {
     document.querySelectorAll("[data-ui-light][aria-expanded='true']").forEach(function (btn) {
       if (!except || !btn.closest(".ui-light").contains(except)) setPop(btn, false, focusBack);
@@ -191,6 +197,7 @@
   }
 
   function onKey(e) {
+    if (e.key === " " && e.target.closest && e.target.closest("[data-ui-light]")) return lightClick(e.target, e);
     if (e.key !== "Escape" || e.target.closest("dialog")) return;
     var open = document.querySelector("[data-ui-light][aria-expanded='true']");
     if (open) {
@@ -209,6 +216,12 @@
     if (!t.closest("dialog")) closePops(t, false);
     if (lightClick(t, e)) return;
     if (t.closest("[data-ui-theme-toggle]")) return toggleTheme();
+    var switching = t.closest("[data-ui-post]");
+    if (switching && window.fetch) {
+      e.preventDefault();
+      if (switching.getAttribute("aria-busy") !== "true") post(switching, { url: switching.getAttribute("data-ui-post") });
+      return;
+    }
     var fold = t.closest("[data-ui-fold]");
     if (fold) {
       var sec = fold.closest(".ui-section");
@@ -361,6 +374,7 @@
         if (fresh) said(box, "Updated");
         initFolds(box);
         initSectionFolds(box);
+        initLights(box);
         carry(box);
       });
     }, function (err) {
@@ -413,48 +427,136 @@
     return dlg;
   }
 
+  // ask asks before form is sent, in the words of from (the pressed button or the form).
   function ask(form, submitter, from) {
+    askWith({
+      question: from.getAttribute("data-ui-confirm"), name: from.getAttribute("data-ui-confirm-name") || "",
+      label: from.getAttribute("data-ui-confirm-label") || (submitter && words(submitter)),
+      danger: !!submitter && submitter.getAttribute("data-variant") === "danger", remember: from.hasAttribute("data-ui-remember")
+    }, function (remember) { send(form, submitter, remember); });
+  }
+
+  // askWith asks o.question in the kit's dialog (o.name to type, o.label on the yes button) and calls yes(remember) inside the yes button's own click.
+  function askWith(o, yes) {
     var dlg = confirmDialog();
-    if (!dlg.showModal) return askNatively(form, submitter, from);
-    var yes = dlg.querySelector("button[value='confirm']");
+    if (!dlg.showModal) return askNatively(o, yes);
+    var btn = dlg.querySelector("button[value='confirm']");
     var remember = dlg.querySelector(".ui-check");
     var box = remember.querySelector("input");
     var field = dlg.querySelector("[data-ui-name]");
     var typed = field.querySelector("input");
-    var name = from.getAttribute("data-ui-confirm-name") || "";
-    var label = from.getAttribute("data-ui-confirm-label") || (submitter && words(submitter));
-    dlg.querySelector(".ui-dialog-title").textContent = from.getAttribute("data-ui-confirm");
-    yes.textContent = label || "Confirm";
-    yes.setAttribute("data-variant", submitter && submitter.getAttribute("data-variant") === "danger" ? "danger" : "primary");
-    remember.hidden = !from.hasAttribute("data-ui-remember");
+    var name = o.name || "";
+    dlg.querySelector(".ui-dialog-title").textContent = o.question;
+    btn.textContent = o.label || "Confirm";
+    btn.setAttribute("data-variant", o.danger ? "danger" : "primary");
+    remember.hidden = !o.remember;
     box.checked = false;
     field.hidden = !name;
     field.querySelector("code").textContent = name;
     typed.value = "";
-    yes.disabled = !!name;
-    typed.oninput = function () { yes.disabled = typed.value.trim() !== name; };
+    btn.disabled = !!name;
+    typed.oninput = function () { btn.disabled = typed.value.trim() !== name; };
     typed.onkeydown = function (k) {
       if (k.key !== "Enter") return;
       k.preventDefault();
-      if (!yes.disabled) yes.click();
+      if (!btn.disabled) btn.click();
     };
     dlg.returnValue = "";
     // Yes sends inside its own click: a form with target="_blank" opens its tab only while the click lasts, and a browser drops one opened later, from the dialog's close.
-    yes.onclick = function (k) {
+    btn.onclick = function (k) {
       k.preventDefault();
-      if (yes.disabled || typed.value.trim() !== name && name) return;
+      if (btn.disabled || typed.value.trim() !== name && name) return;
       dlg.close("confirm");
-      send(form, submitter, !remember.hidden && box.checked);
+      yes(!remember.hidden && box.checked);
     };
     dlg.showModal();
     (name ? typed : dlg.querySelector("button[value='cancel']")).focus();
   }
 
-  // askNatively asks with the browser's own question where there is no <dialog>, so a marked form is never sent unasked.
-  function askNatively(form, submitter, from) {
-    var question = from.getAttribute("data-ui-confirm"), name = from.getAttribute("data-ui-confirm-name") || "";
-    var yes = name ? (window.prompt(question + " Type " + name + " to go ahead.") || "").trim() === name : window.confirm(question);
-    if (yes) send(form, submitter, false);
+  // askNatively asks with the browser's own question where there is no <dialog>, so nothing marked is sent unasked.
+  function askNatively(o, yes) {
+    var name = o.name || "";
+    var said = name ? (window.prompt(o.question + " Type " + name + " to go ahead.") || "").trim() === name : window.confirm(o.question);
+    if (said) yes(false);
+  }
+
+  // A post through serve's gate, from a feature switch (data-ui-post: mankit's /api/features/<id>/enable or disable) or the add-license form (req.body, the license file, to /api/licenses):
+  // req.url is where it posts and req.body, when given, goes as JSON; a 428 Question asks its detail in the kit's dialog (data-ui-post-label on the yes, data-ui-post-name to type for type_name),
+  // then the same post goes again with confirm=<the Question's id>; a problem (refused, such as feature_locked or a bad signature, or any other failure) shows its detail beside btn;
+  // a post that went through reloads the section, or the page. btn is aria-busy while the post is out, and so is the add-license form's submit button, so a screen reader hears it.
+  function postBusy(el, on) {
+    var submit = el.querySelector && el.querySelector("button[type=submit]");
+    [el, submit].forEach(function (b) {
+      if (!b) return;
+      if (on) b.setAttribute("aria-busy", "true");
+      else b.removeAttribute("aria-busy");
+    });
+  }
+
+  function post(btn, req, confirm) {
+    var url = req.url;
+    if (confirm) url += (url.indexOf("?") < 0 ? "?" : "&") + "confirm=" + encodeURIComponent(confirm);
+    var opts = { method: "POST", credentials: "same-origin", headers: { "Accept": "application/json" } };
+    if (req.body !== undefined) {
+      opts.body = req.body;
+      opts.headers["Content-Type"] = "application/json";
+    }
+    postBusy(btn, true);
+    tell(btn, "");
+    return fetch(url, opts).then(function (res) {
+      return res.json().then(null, function () { return null; }).then(function (body) {
+        postBusy(btn, false);
+        var q = res.status === 428 && body && body.kind === "Question" && body.data;
+        if (q && q.id) {
+          return askWith({ question: q.detail, label: btn.getAttribute("data-ui-post-label"), name: q.style === "type_name" ? btn.getAttribute("data-ui-post-name") : "" },
+            function () { post(btn, req, q.id); });
+        }
+        if (!res.ok) {
+          var p = body && body.errors && body.errors[0];
+          return tell(btn, p && (p.detail || p.message) || "The server answered " + res.status + (res.statusText ? " " + res.statusText : ""));
+        }
+        var box = btn.closest(".ui-lazy[data-ui-src]");
+        if (box) return load(box);
+        location.reload();
+      });
+    }, function (err) {
+      postBusy(btn, false);
+      tell(btn, "The page could not reach the server (" + err.message + ")");
+    });
+  }
+
+  // addLicense posts the add-license form's file, the picked file or else the pasted text, as the body to its data-ui-post, with ?org=true when "for every app it names" is chosen.
+  function addLicense(form) {
+    if (form.getAttribute("aria-busy") === "true") return;
+    var file = form.querySelector("input[type=file]"), pasted = form.querySelector("textarea"), org = form.querySelector("input[value=org]");
+    var picked = file && file.files && file.files[0];
+    var req = { url: form.getAttribute("data-ui-post") + (org && org.checked ? "?org=true" : "") };
+    var stop = function (text) {
+      postBusy(form, false);
+      tell(form, text);
+    };
+    postBusy(form, true);
+    return (picked ? picked.text() : Promise.resolve(pasted ? pasted.value : "")).then(function (text) {
+      if (!text.trim()) return stop("Pick a license file or paste it first.");
+      req.body = text;
+      return post(form, req);
+    }, function (err) { stop("The file could not be read (" + err.message + ")"); });
+  }
+
+  // tell shows text, a problem's detail, in the error box of btn's features table or add-license form (role="alert", so it is heard), or takes the box away when text is empty.
+  function tell(btn, text) {
+    var table = btn.closest(".ui-license-features, [data-ui-license-add]");
+    if (!table) return;
+    var box = table.querySelector("[data-ui-post-said]");
+    if (!text) {
+      if (box) box.remove();
+      return;
+    }
+    if (!box) {
+      box = el("div", { class: "ui-box", "data-tone": "bad", role: "alert", "data-ui-post-said": "" });
+      table.appendChild(box);
+    }
+    box.textContent = text;
   }
 
   // send sends form after a yes, with confirm=yes (or confirm=remember) so the server knows it was asked; without requestSubmit it sends the pressed button's value itself.
@@ -482,9 +584,13 @@
     ask(form, submitter, from);
   }
 
-  // A GET form inside a lazy section reloads only that section; the address keeps the form's values.
+  // The add-license form posts through serve's gate (addLicense); a GET form inside a lazy section reloads only that section, and the address keeps the form's values.
   function onSubmit(e) {
     var form = e.target;
+    if (form.hasAttribute && form.hasAttribute("data-ui-license-add") && window.fetch) {
+      e.preventDefault();
+      return addLicense(form);
+    }
     var box = form.closest && form.closest(".ui-lazy[data-ui-src]");
     if (!box || !window.fetch || !window.URLSearchParams || (form.method || "get").toLowerCase() !== "get") return;
     e.preventDefault();
@@ -508,7 +614,17 @@
   }
 
   // A filter select in a toolbar applies on change, the same as pressing Apply.
+  // addHint shows the add-license form's hint, "the picked file is used", while a file is picked and text is pasted too.
+  function addHint(e) {
+    var form = e.target.closest && e.target.closest("[data-ui-license-add]");
+    var hint = form && form.querySelector(".ui-license-add-hint");
+    if (!hint) return;
+    var file = form.querySelector("input[type=file]"), pasted = form.querySelector("textarea");
+    hint.hidden = !(file && file.files && file.files[0] && pasted && pasted.value.trim());
+  }
+
   function onChange(e) {
+    addHint(e);
     var sel = e.target.closest("select[data-ui-submit]");
     if (sel && sel.form) sel.form.requestSubmit ? sel.form.requestSubmit() : sel.form.submit();
   }
@@ -517,12 +633,14 @@
     initViews();
     initFolds();
     initSectionFolds();
+    initLights();
     initLazy();
     document.addEventListener("click", onClick);
     document.addEventListener("keydown", tabKey);
     document.addEventListener("keydown", onKey);
     document.addEventListener("focusin", onFocus);
     document.addEventListener("change", onChange);
+    document.addEventListener("input", addHint);
     document.addEventListener("submit", asks, true);
     document.addEventListener("submit", onSubmit);
   }

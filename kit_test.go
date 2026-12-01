@@ -467,25 +467,25 @@ func TestActionTypesAreTheSameInGoReactAndMankit(t *testing.T) {
 // A closing word the kit has no words for is drawn as given, since by is an open word in the contracts schema; so is a state it does not know.
 func TestLicenseDrawsAnUnknownWordAsGiven(t *testing.T) {
 	var b bytes.Buffer
-	err := kit.Render(&b, "ui/license", kit.License{State: "public", Build: kit.LicenseBuild{Release: true}, Features: []kit.LicenseFeature{{ID: "share", Tier: "enterprise", By: "public_mode", From: "none"}}})
+	err := kit.Render(&b, "ui/license", kit.License{Show: kit.LicenseShow{State: "public", Build: kit.LicenseBuild{Release: true}, Features: []kit.LicenseFeature{{ID: "share", Tier: "enterprise", By: "public_mode", From: "none"}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`<span class="ui-pill">public</span><b class="ui-license-title">public</b>`, `<td>public_mode</td>`, `<span class="ui-dot" data-tone="none"></span>Off`} {
+	for _, want := range []string{`<span class="ui-pill ui-license-badge">public</span><b class="ui-license-title">public</b>`, `<td>public_mode</td>`, `<span class="ui-dot" data-tone="none"></span>Off`} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("license lacks %q:\n%s", want, b.String())
 		}
 	}
 }
 
-// The ended headline's date is license show's endedOn, decoded with the rest of the answer; without one it is the plain headline.
+// The ended headline's date is license show's endedOn, decoded with the rest of the answer; without one it is the state's headline.
 func TestLicenseEndedHeadlineTakesEndedOnFromTheAnswer(t *testing.T) {
 	for answer, want := range map[string]string{
-		`{"state":"ended","endedOn":"2026-11-10","build":{"release":true}}`: `<b class="ui-license-title">License ended on <code>2026-11-10</code></b>`,
-		`{"state":"ended","build":{"release":true}}`:                        `<b class="ui-license-title">License ended</b>`,
+		`{"state":"free","endedOn":"2026-11-10","warn":true,"build":{"release":true}}`: `<b class="ui-license-title">License ended on <code>2026-11-10</code></b>`,
+		`{"state":"free","build":{"release":true}}`:                                    `<b class="ui-license-title">Enterprise features are locked</b>`,
 	} {
 		var l kit.License
-		if err := json.Unmarshal([]byte(answer), &l); err != nil {
+		if err := json.Unmarshal([]byte(answer), &l.Show); err != nil {
 			t.Fatal(err)
 		}
 		var b bytes.Buffer
@@ -509,8 +509,7 @@ func TestGoldenLicenseCasesForReact(t *testing.T) {
 		if c.Part != "license" {
 			continue
 		}
-		l := c.Items[0].Data.(kit.License)
-		b, err := json.Marshal(l)
+		b, err := json.Marshal(c.Items[0].Data)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -518,14 +517,15 @@ func TestGoldenLicenseCasesForReact(t *testing.T) {
 		if err := json.Unmarshal(b, &props); err != nil {
 			t.Fatal(err)
 		}
-		if l.Version != "" {
-			props["version"] = l.Version
-		}
-		if l.Trial != "" {
-			props["trial"] = l.Trial
+		var buttons []kit.Button
+		switch d := c.Items[0].Data.(type) {
+		case kit.License:
+			buttons = d.Actions
+		case kit.LicenseLight:
+			buttons = d.Actions
 		}
 		var actions []map[string]string
-		for _, a := range l.Actions {
+		for _, a := range buttons {
 			actions = append(actions, map[string]string{"label": a.Label, "href": a.Href, "variant": a.Variant})
 		}
 		if actions != nil {
@@ -551,5 +551,114 @@ func TestGoldenLicenseCasesForReact(t *testing.T) {
 	}
 	if !bytes.Equal(got, want) {
 		t.Error("testdata/golden/license-cases.json differs from the license cases; run go test -run Golden -update")
+	}
+}
+
+// A license with lines and an end date (the kit's types allow both) draws its lines apart from "until <date>", in the row and in the facts; react/license.test.js asserts the same markup.
+func TestLicenseDrawsLinesApartFromUntil(t *testing.T) {
+	file := kit.LicenseFile{ID: "lic-1", Place: "app", For: "Ada Example", Lines: map[string][]int{"": {7}, "designer": {1}}, Until: "2027-10-31", DaysLeft: new(335), KeyID: "k", Active: true}
+	var b bytes.Buffer
+	err := kit.Render(&b, "ui/license", kit.License{Show: kit.LicenseShow{State: "licensed", Build: kit.LicenseBuild{Release: true}, License: &file}, List: kit.LicenseList{Licenses: []kit.LicenseFile{file}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`<span>Designer 1</span><span class="ui-item-sub">until <code>2027-10-31</code></span>`, `<div><dt>Lines</dt><dd>Designer 1</dd></div><div><dt>Until</dt><dd><code>2027-10-31</code></dd></div>`} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("license lacks %q:\n%s", want, b.String())
+		}
+	}
+}
+
+// The badge's word is license show's state, Free, Trial or Licensed, and only the answer's warn colours it, in the Settings card, the bar and the panel alike (ADR-L3).
+func TestLicenseBadgeSaysTheStateAndTakesItsColourFromWarn(t *testing.T) {
+	for _, c := range []struct {
+		show kit.LicenseShow
+		want string
+	}{
+		{kit.LicenseShow{State: "free"}, `<span class="ui-pill ui-license-badge">Free</span>`},
+		{kit.LicenseShow{State: "free", Warn: true}, `<span class="ui-pill ui-license-badge" data-tone="warn">Free</span>`},
+		{kit.LicenseShow{State: "trial"}, `<span class="ui-pill ui-license-badge">Trial</span>`},
+		{kit.LicenseShow{State: "trial", Warn: true}, `<span class="ui-pill ui-license-badge" data-tone="warn">Trial</span>`},
+		{kit.LicenseShow{State: "licensed"}, `<span class="ui-pill ui-license-badge">Licensed</span>`},
+		{kit.LicenseShow{State: "licensed", Warn: true}, `<span class="ui-pill ui-license-badge" data-tone="warn">Licensed</span>`},
+	} {
+		for _, it := range []preview.Item{
+			{Template: "ui/license", Data: kit.License{Show: c.show}},
+			{Template: "ui/bar", Data: kit.Bar{App: "Designer", License: &kit.LicenseLight{Show: c.show}}},
+		} {
+			var b bytes.Buffer
+			if err := kit.Render(&b, it.Template, it.Data); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(b.String(), c.want) {
+				t.Errorf("%s in state %s warn=%v lacks %s:\n%s", it.Template, c.show.State, c.show.Warn, c.want, b.String())
+			}
+		}
+	}
+}
+
+// The bar's badge links to the Settings page, and its hidden panel holds the sentence as given, the app's buttons and the features table, with no trial-key button.
+func TestTheBarBadgeOpensTheLicensePanel(t *testing.T) {
+	show := kit.LicenseShow{State: "trial", Sentence: "Trial: 2 days left, until 2026-11-27.", Warn: true, Features: []kit.LicenseFeature{{ID: "events", Tier: "enterprise", On: true, From: "trial"}}}
+	var b bytes.Buffer
+	err := kit.Render(&b, "ui/bar", kit.Bar{App: "Designer", License: &kit.LicenseLight{Href: "/settings#license", Show: show, Add: &kit.LicenseAdd{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := b.String()
+	for _, want := range []string{
+		`<a class="ui-light-btn" href="/settings#license" data-ui-light aria-controls="license-pop" aria-expanded="false" aria-haspopup="dialog" title="License">`,
+		`<div class="ui-pop ui-license-pop" id="license-pop" role="dialog" aria-label="License" tabindex="-1" hidden>`,
+		`<p class="ui-license-sentence">Trial: 2 days left, until 2026-11-27.</p>`,
+		`<summary class="ui-btn">Add a license</summary>`,
+		`<form class="ui-license-add-form" method="dialog" aria-label="Add a license" data-ui-license-add data-ui-post="/api/licenses"`,
+		`<code class="ui-license-id">events</code>`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("bar lacks %q:\n%s", want, html)
+		}
+	}
+	if strings.Contains(strings.ToLower(html), "trial key") {
+		t.Errorf("bar draws a trial-key button:\n%s", html)
+	}
+}
+
+// Each feature row gets a switch drawn from license show's row: it posts to mankit's feature route, enable when off and disable when on, where serve's gate asks.
+// A row a license locks (by: license, as the State column says) has a locked switch that keeps focus and says why; a free feature off by switch or default switches as any other.
+func TestFeatureSwitchesPostToTheFeatureRouteAndALicenseLocksWithItsReason(t *testing.T) {
+	rows := []kit.LicenseFeature{
+		{ID: "events", Title: "Live events", Tier: "enterprise", By: "license", From: "none"},
+		{ID: "layout", Title: "Layout", Tier: "free", On: true, From: "none"},
+		{ID: "tracing", Title: "Tracing", Tier: "free", By: "switch", From: "none"},
+		{ID: "preview", Tier: "free", StartsOff: true, By: "default", From: "none"},
+	}
+	var b bytes.Buffer
+	if err := kit.Render(&b, "ui/license", kit.License{Show: kit.LicenseShow{State: "free", Features: rows}, Switches: true}); err != nil {
+		t.Fatal(err)
+	}
+	html := b.String()
+	for _, want := range []string{
+		`<th scope="col">Switch</th>`,
+		`<button class="ui-license-switch" type="button" role="switch" aria-checked="false" aria-disabled="true" title="Locked: needs a license or trial"><svg viewBox="0 0 16 16"`,
+		`<path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg><span class="ui-sr">Live events</span></button>`,
+		`<button class="ui-license-switch" type="button" role="switch" aria-checked="true" data-ui-post="/api/features/layout/disable" data-ui-post-name="layout" data-ui-post-label="Switch off"><span class="ui-sr">Layout</span></button>`,
+		`<button class="ui-license-switch" type="button" role="switch" aria-checked="false" data-ui-post="/api/features/tracing/enable" data-ui-post-name="tracing" data-ui-post-label="Switch on"><span class="ui-sr">Tracing</span></button>`,
+		`<button class="ui-license-switch" type="button" role="switch" aria-checked="false" data-ui-post="/api/features/preview/enable" data-ui-post-name="preview" data-ui-post-label="Switch on"><span class="ui-sr">preview</span></button>`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("license lacks %q:\n%s", want, html)
+		}
+	}
+	for _, not := range []string{" disabled", `aria-haspopup="dialog"><span class="ui-sr">`, "<form", "data-ui-confirm"} {
+		if strings.Contains(html, not) {
+			t.Errorf("license switches draw %q:\n%s", not, html)
+		}
+	}
+	b.Reset()
+	if err := kit.Render(&b, "ui/license", kit.License{Show: kit.LicenseShow{State: "free", Features: rows}}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "ui-license-switch") || strings.Contains(b.String(), ">Switch</th>") {
+		t.Errorf("license without switches draws one:\n%s", b.String())
 	}
 }
