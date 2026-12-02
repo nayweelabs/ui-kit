@@ -16,7 +16,8 @@ function compound(text) {
 }
 
 function matcher(selector) {
-  const alternatives = selector.split(",").map((s) => s.trim().split(/\s+/).map(compound));
+  // Compounds are split at spaces outside brackets, so an attribute's value may hold a space, as [data-ui-cli="feature enable"].
+  const alternatives = selector.split(",").map((s) => s.trim().match(/(?:[^\s\[]+|\[[^\]]*\])+/g).map(compound));
   return (el) => alternatives.some((parts) => {
     if (!parts[parts.length - 1](el)) return false;
     let i = parts.length - 2;
@@ -44,6 +45,20 @@ class El {
   close(v) { this.returnValue = v; this.open = false; }
   click() { if (this.onclick) this.onclick({ preventDefault() {} }); }
   remove() { if (this.parent) { this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; } }
+  insertBefore(c, before) {
+    if (!before) return this.appendChild(c);
+    if (c.parent) c.parent.children.splice(c.parent.children.indexOf(c), 1);
+    c.parent = this;
+    this.children.splice(this.children.indexOf(before), 0, c);
+    return c;
+  }
+  replaceChildren(...cs) {
+    this.children.forEach((c) => { c.parent = null; });
+    this.children = [];
+    cs.forEach((c) => this.appendChild(c));
+  }
+  get parentNode() { return this.parent; }
+  get nextSibling() { return this.parent ? this.parent.children[this.parent.children.indexOf(this) + 1] || null : null; }
   appendChild(c) {
     if (c.parent) c.parent.children.splice(c.parent.children.indexOf(c), 1);
     c.parent = this;
@@ -73,6 +88,7 @@ class El {
 El.parse = {};
 
 // page loads kit.js on a document whose body holds children, at the address href.
+// fetched answers the page's GETs by address (fetched.commands answers GET /api/commands with a status and a JSON body).
 function page(href, children, fetched = {}) {
   const body = new El("body", {}, children);
   const handlers = {};
@@ -88,16 +104,20 @@ function page(href, children, fetched = {}) {
     documentElement: new El("html"), readyState: "complete",
     querySelectorAll: (s) => body.querySelectorAll(s), querySelector: (s) => body.querySelector(s),
     getElementById: (id) => body.all().find((e) => e.attrs.id === id) || null,
-    body, createElement: (tag) => new El(tag),
+    body, createElement: (tag) => new El(tag), createTextNode: (text) => Object.assign(new El("#text"), { text }),
     addEventListener: (type, fn, capture) => { (handlers[type] = handlers[type] || []).push({ fn, capture: !!capture }); },
   };
   const window = {
     location, document, fetch: (url, opts) => {
       fetches.push(url);
-      // A POST is answered by fetched.post(url), a status and a JSON body, as serve answers a change.
-      if (opts && opts.method === "POST") {
-        sent.push({ url, body: opts.body, headers: opts.headers });
+      // A POST or PUT is answered by fetched.post(url), a status and a JSON body, as serve answers a change.
+      if (opts && (opts.method === "POST" || opts.method === "PUT")) {
+        sent.push({ url, body: opts.body, headers: opts.headers, ...(opts.method === "PUT" ? { method: "PUT" } : {}) });
         const [status, body, statusText = ""] = fetched.post(url);
+        return Promise.resolve({ ok: status < 300, status, statusText, json: () => (body === undefined ? Promise.reject(new Error("no JSON")) : Promise.resolve(body)) });
+      }
+      if (url === "/api/commands" && fetched.commands) {
+        const [status, body, statusText = ""] = fetched.commands;
         return Promise.resolve({ ok: status < 300, status, statusText, json: () => (body === undefined ? Promise.reject(new Error("no JSON")) : Promise.resolve(body)) });
       }
       const text = fetched[url];
@@ -673,4 +693,343 @@ test("a license taken inside a lazy section reloads only that section", async ()
   await tick();
   assert.deepEqual(p.fetches.slice(-2), ["/api/licenses", "/part/settings/license"]);
   assert.equal(p.location.reloaded, undefined);
+});
+
+test("a click inside the add-license form, such as in its text area, posts nothing; only its submit does", async () => {
+  const part = addForm({ pasted: licenseFile });
+  const p = page("http://localhost/settings", [part], { post: () => [200, taken] });
+  assert.equal(p.fire("click", part.querySelector("textarea")).prevented, undefined, "the click goes on as a plain click");
+  assert.equal(p.fire("click", part.querySelector("button[type=submit]")).prevented, undefined, "the submit button's click goes on to submit the form");
+  await tick();
+  assert.equal(p.sent.length, 0, "only the submit posts");
+});
+
+// The Config file section as ui/config-editor draws it for a loaded file: the version, the line numbers and the text area in a form marked for kit.js, Save and Reload.
+const configText = "# example's settings\nconfirm:\n  move: yes-no\ntoken: <hidden>\nport: 7790\n";
+const configVersion = "sha256:3f1c0a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a19";
+function configSection(text = configText) {
+  const area = new El("textarea", { class: "ui-config-text", id: "config-file-text", name: "text" });
+  area.value = area.defaultValue = text;
+  area.setSelectionRange = (from, to) => { area.selected = [from, to]; };
+  const ol = new El("ol", { class: "ui-config-lines" }, text.split("\n").map((_, i) => Object.assign(new El("li"), { text: String(i + 1) })));
+  const reload = new El("button", { class: "ui-btn", type: "button", "data-ui-config-reload": "" });
+  const acts = new El("div", { class: "ui-config-acts" }, [new El("button", { class: "ui-btn", type: "submit" }), reload]);
+  const form = new El("form", { class: "ui-config-form", method: "dialog", "data-ui-config-form": "", "data-ui-put": "/api/config", "data-ui-post-name": "config.yaml", "data-ui-post-label": "Save the config file" },
+    [new El("input", { type: "hidden", name: "version", value: configVersion }), new El("div", { class: "ui-config-edit" }, [ol, area]), acts]);
+  return { section: new El("section", { class: "ui-config" }, [form]), form, area, ol, reload };
+}
+// refusal is what the form shows of a refused save: each listed problem as {line, detail}, the marked line numbers, and whether it says the file changed.
+function refusal(form) {
+  const list = form.querySelector(".ui-config-errors");
+  const errors = list ? list.children.map((li) => ({ line: li.children[0].tagName === "button" ? Number(li.children[0].getAttribute("data-ui-line")) : 0, detail: li.children[li.children.length - 1].text })) : [];
+  const marked = form.querySelectorAll(".ui-config-lines li[data-tone=bad]").map((li) => [li.text, li.getAttribute("title")]);
+  const box = form.querySelector("[data-ui-config-changed]");
+  return { errors, marked, changed: box ? box.children[0].text : null };
+}
+const configDoor = JSON.parse(readFileSync(new URL("../testdata/config-answers.json", import.meta.url), "utf8"));
+const configAnswers = configDoor.cases;
+const configQuestion = configAnswers[0];
+const configSaved = configAnswers.find((c) => c.want.done);
+
+test("Save sends PUT {text, version}, asks the Question with the name to type and no Remember, then sends it again with confirm=<its id> and reloads", async () => {
+  const { section, form, area } = configSection();
+  area.value = configDoor.put.text;
+  const answers = [[configQuestion.status, configQuestion.body], [configSaved.status, configSaved.body]];
+  const p = page("http://localhost/settings", [section], { post: () => answers.shift() });
+  assert.ok(p.fire("submit", form).prevented, "the form itself sends nothing");
+  assert.equal(form.getAttribute("aria-busy"), "true");
+  await tick();
+  assert.deepEqual(JSON.parse(JSON.stringify(p.sent[0])), { url: "/api/config", method: "PUT", body: JSON.stringify(configDoor.put), headers: { Accept: "application/json", "Content-Type": "application/json" } });
+  const dlg = section.parent.querySelector("dialog.ui-dialog");
+  assert.ok(dlg.open);
+  assert.equal(dlg.querySelector(".ui-dialog-title").textContent, configQuestion.want.question.detail);
+  assert.equal(dlg.querySelector("[data-ui-name] code").textContent, "config.yaml");
+  assert.equal(dlg.querySelector(".ui-check").hidden, true, "the answer is never remembered, so nothing offers it");
+  const yes = dlg.querySelector("button[value='confirm']");
+  assert.equal(yes.textContent, "Save the config file");
+  assert.equal(yes.disabled, true);
+  const typed = dlg.querySelector("[data-ui-name] input");
+  typed.value = "config.yaml";
+  typed.oninput();
+  yes.click();
+  await tick();
+  assert.deepEqual(p.sent.map((s) => [s.method, s.url, s.body]), [["PUT", "/api/config", p.sent[0].body], ["PUT", "/api/config?confirm=qConfig7Hk2mPz9Lw", p.sent[0].body]]);
+  assert.equal(p.location.reloaded, 1, "the saved file is drawn again from the server");
+});
+
+for (const c of configAnswers) {
+  test(`Save reads ${c.name} as React does`, async () => {
+    const { section, form } = configSection();
+    const p = page("http://localhost/settings", [section], { post: () => [c.status, c.body, c.statusText] });
+    p.fire("submit", form);
+    await tick();
+    const dlg = section.parent.querySelector("dialog.ui-dialog");
+    if (c.want.question) {
+      assert.ok(dlg && dlg.open, "the Question is asked");
+      assert.equal(dlg.querySelector("[data-ui-name]").hidden, !c.want.question.typeName);
+    } else {
+      assert.ok(!dlg || !dlg.open, "nothing is asked");
+    }
+    const said = form.querySelector("[data-ui-post-said]");
+    assert.equal(said ? said.textContent : null, c.want.problem || null);
+    const r = refusal(form);
+    assert.deepEqual(r.errors, c.want.errors || []);
+    assert.deepEqual(r.marked, (c.want.errors || []).filter((e) => e.line).sort((a, b) => a.line - b.line).map((e) => [String(e.line), e.detail]));
+    assert.equal(r.changed, c.want.changed || null);
+    if (c.want.changed) {
+      const again = form.querySelector("[data-ui-config-changed] .ui-config-again");
+      assert.deepEqual(again.children.map((b) => [b.getAttribute("type"), b.text, b.hasAttribute("data-ui-config-reload")]), [["submit", "Save again", false], ["button", "Reload", true]]);
+    }
+    assert.equal(form.querySelector("textarea").getAttribute("aria-invalid"), c.want.errors ? "true" : null);
+    assert.equal(p.location.reloaded, c.want.done ? 1 : undefined);
+    assert.equal(form.getAttribute("aria-busy"), null, "the form is free again");
+  });
+}
+
+test("the next Save takes the last refusal away before it draws its own", async () => {
+  const { section, form } = configSection();
+  const lined = configAnswers.find((c) => c.want.errors), changed = configAnswers.find((c) => c.want.changed);
+  const answers = [[lined.status, lined.body], [changed.status, changed.body]];
+  const p = page("http://localhost/settings", [section], { post: () => answers.shift() });
+  p.fire("submit", form);
+  await tick();
+  assert.equal(refusal(form).errors.length, 3);
+  assert.equal(form.querySelector(".ui-config-errors").getAttribute("id"), "config-file-errors");
+  assert.equal(form.querySelector("textarea").getAttribute("aria-describedby"), "config-file-errors");
+  assert.ok(form.children.indexOf(form.querySelector(".ui-config-errors")) < form.children.indexOf(form.querySelector(".ui-config-acts")), "the list sits before the buttons, as the partial draws it");
+  p.fire("submit", form);
+  await tick();
+  assert.deepEqual(refusal(form), { errors: [], marked: [], changed: changed.want.changed });
+  assert.equal(form.querySelector("textarea").getAttribute("aria-describedby"), null);
+});
+
+test("a problem's Line button selects that line in the text", async () => {
+  const { section, form, area } = configSection();
+  const lined = configAnswers.find((c) => c.want.errors);
+  const p = page("http://localhost/settings", [section], { post: () => [lined.status, lined.body] });
+  p.fire("submit", form);
+  await tick();
+  p.fire("click", form.querySelector("[data-ui-line='5']"));
+  assert.equal(El.focused, area);
+  assert.deepEqual(area.selected, [configText.indexOf("port"), configText.indexOf("port") + "port: 7790".length]);
+});
+
+test("the line numbers follow the text as it is typed", () => {
+  const { section, area, ol } = configSection();
+  const p = page("http://localhost/settings", [section]);
+  area.value = configText + "extra: 1\nmore: 2\n";
+  p.fire("input", area);
+  assert.deepEqual(ol.children.map((li) => li.text), ["1", "2", "3", "4", "5", "6", "7", "8"]);
+});
+
+test("Reload of an unedited file reloads at once; of an edited one it asks first, and Cancel keeps the edits", () => {
+  const { section, area, reload } = configSection();
+  const p = page("http://localhost/settings", [section]);
+  p.fire("click", reload);
+  assert.equal(p.location.reloaded, 1, "nothing to drop, nothing to ask");
+  area.value = "port: 1\n";
+  p.fire("click", reload);
+  const dlg = section.parent.querySelector("dialog.ui-dialog");
+  assert.ok(dlg.open);
+  assert.equal(dlg.querySelector(".ui-dialog-title").textContent, "Drop your edits and load the config file again?");
+  assert.equal(dlg.querySelector("button[value='confirm']").getAttribute("data-variant"), "danger");
+  assert.equal(dlg.querySelector(".ui-check").hidden, true);
+  answer(dlg, "cancel");
+  assert.equal(p.location.reloaded, 1);
+  assert.equal(area.value, "port: 1\n");
+  p.fire("click", reload);
+  answer(dlg, "confirm");
+  assert.equal(p.location.reloaded, 2);
+});
+
+test("Reload inside a lazy section reloads only that section, and a file that could not be read has Reload too", async () => {
+  const { section, reload } = configSection();
+  const box = new El("div", { class: "ui-lazy", "data-ui-src": "/part/settings/config" }, [section]);
+  const failed = new El("section", { class: "ui-config" }, [new El("div", { class: "ui-box", "data-tone": "bad", role: "alert" }), new El("div", { class: "ui-config-acts" }, [new El("button", { class: "ui-btn", type: "button", "data-ui-config-reload": "" })])]);
+  const p = page("http://localhost/settings", [box, failed]);
+  await tick();
+  p.fire("click", reload);
+  assert.deepEqual(p.fetches.slice(-1), ["/part/settings/config"]);
+  p.fire("click", failed.querySelector("[data-ui-config-reload]"));
+  assert.equal(p.location.reloaded, 1);
+});
+
+test("Save again in the changed box sends the save again, and takes the box away first", async () => {
+  const { section, form } = configSection();
+  const changed = configAnswers.find((c) => c.want.changed);
+  const answers = [[changed.status, changed.body], [configQuestion.status, configQuestion.body]];
+  const p = page("http://localhost/settings", [section], { post: () => answers.shift() });
+  p.fire("submit", form);
+  await tick();
+  El.focused = null;
+  p.fire("submit", form, { submitter: form.querySelector("[data-ui-config-changed] button[type=submit]") });
+  assert.equal(form.querySelector("[data-ui-config-changed]"), null);
+  assert.equal(El.focused, form.querySelector("textarea"), "the focus goes to the text, not with the button");
+  await tick();
+  assert.equal(p.sent.length, 2);
+  assert.ok(section.parent.querySelector("dialog.ui-dialog").open, "the second try asks the Question");
+});
+
+test("Read again on a lazy section asks before it drops edits in its config text, and Cancel keeps them", async () => {
+  const again = new El("a", { class: "ui-iconbtn", href: "/settings?fresh=1", "data-ui-again": "" });
+  const tools = new El("span", { class: "ui-section-tools", "data-ui-tools": "" }, [again]);
+  const { section, area } = configSection();
+  const box = new El("div", { class: "ui-lazy", "data-ui-src": "/part/settings/config" }, [new El("section", { class: "ui-section" }, [new El("div", { class: "ui-section-head" }, [tools]), section])]);
+  const p = page("http://localhost/settings", [box]);
+  await tick();
+  p.fire("click", again);
+  assert.equal(p.fetches.at(-1), "/part/settings/config?fresh=1", "nothing edited, nothing to ask");
+  again.removeAttribute("aria-busy");
+  area.value = "port: 1\n";
+  const before = p.fetches.length;
+  p.fire("click", again);
+  const dlg = box.parent.querySelector("dialog.ui-dialog");
+  assert.ok(dlg.open);
+  assert.equal(dlg.querySelector(".ui-dialog-title").textContent, "Drop your edits and load the config file again?");
+  answer(dlg, "cancel");
+  assert.equal(p.fetches.length, before, "Cancel reads nothing");
+  p.fire("click", again);
+  answer(dlg, "confirm");
+  assert.equal(p.fetches.at(-1), "/part/settings/config?fresh=1");
+  assert.equal(p.fetches.length, before + 1);
+});
+
+test("a 409 changed without a detail says its message, else what the server answered, as React does", async () => {
+  for (const [problem, want] of [[{ type: "refused", reason: "changed", message: "the config moved on" }, "the config moved on"], [{ type: "refused", reason: "changed" }, "The server answered 409 Conflict"]]) {
+    const { section, form } = configSection();
+    const p = page("http://localhost/settings", [section], { post: () => [409, { kind: "Error", data: null, errors: [problem] }, "Conflict"] });
+    p.fire("submit", form);
+    await tick();
+    assert.equal(refusal(form).changed, want);
+  }
+});
+
+// CLI only (ADR-S04): each action names the command it runs (data-ui-cli), and kit.js disables those GET /api/commands says are CLI only, shared with react/cli-only.test.js.
+const cliDoc = JSON.parse(readFileSync(new URL("../testdata/commands-answers.json", import.meta.url), "utf8"));
+const cliOnlyAll = cliDoc.cases[0];
+// said is the words of el and all it holds, as a reader hears them.
+const said = (el) => el.children.length ? el.children.map(said).join("") : el.textContent;
+
+// cliPage is a Settings page with each action that can be made CLI only, as the partials draw them: the config file's Save, a switch that enables and one that disables, and the add-license form's button.
+function cliPage(fetched) {
+  const config = configSection();
+  const save = config.form.querySelector(".ui-config-acts button[type=submit]");
+  save.setAttribute("data-ui-cli", "config apply");
+  const on = switchTable("tracing", false), off = switchTable("layout", true);
+  on.btn.setAttribute("data-ui-cli", "feature enable");
+  off.btn.setAttribute("data-ui-cli", "feature disable");
+  on.table.querySelector("table").appendChild(off.btn);
+  const add = addForm({ pasted: licenseFile });
+  const addButton = add.querySelector("button[type=submit]");
+  addButton.setAttribute("data-ui-cli", "license add");
+  const p = page("http://localhost/settings", [config.section, on.table, add], fetched);
+  return { p, config, save, on: on.btn, off: off.btn, features: on.table, add: add.querySelector("form"), addButton };
+}
+const lines = (scope) => scope.querySelectorAll(".ui-cli-only").map(said);
+const offered = (b) => !b.hasAttribute("disabled") && b.getAttribute("aria-disabled") !== "true";
+
+for (const c of cliDoc.cases) {
+  test(`GET /api/commands: ${c.name} disables what React disables`, async () => {
+    const x = cliPage({ commands: [c.status, c.body, c.statusText] });
+    await tick();
+    assert.ok(x.p.fetches.includes("/api/commands"));
+    const off = { "config apply": x.save, "feature enable": x.on, "feature disable": x.off, "license add": x.addButton };
+    assert.deepEqual(Object.keys(off).filter((cmd) => !offered(off[cmd])), c.want.cliOnly);
+    assert.deepEqual([...lines(x.config.form), ...lines(x.features), ...lines(x.add)], c.want.cliOnly.map((cmd) => `CLI only on this machine: run ${c.want.command} ${cmd} in a terminal`));
+    // Each disabled action is described by its line.
+    for (const cmd of c.want.cliOnly) assert.equal(off[cmd].getAttribute("aria-describedby"), [x.config.form, x.features, x.add].flatMap((sc) => sc.querySelectorAll(".ui-cli-only")).find((l) => l.getAttribute("data-ui-cli-said") === cmd).getAttribute("id"));
+  });
+}
+
+test("a CLI-only Save is disabled, its line sits after the buttons, the text stays readable, and a submit sends nothing", async () => {
+  const x = cliPage({ commands: [cliOnlyAll.status, cliOnlyAll.body], post: () => assert.fail("nothing is sent") });
+  await tick();
+  const form = x.config.form;
+  assert.equal(x.save.getAttribute("disabled"), "");
+  const line = form.querySelector(".ui-cli-only");
+  assert.equal(form.children.indexOf(line), form.children.indexOf(form.querySelector(".ui-config-acts")) + 1);
+  assert.equal(line.querySelector("code").textContent, "nw-example config apply");
+  assert.equal(x.config.area.hasAttribute("disabled") || x.config.area.hasAttribute("readonly"), false);
+  x.config.area.value = "port: 1\n";
+  x.p.fire("submit", form);
+  x.p.fire("submit", form, { submitter: x.save });
+  await tick();
+  assert.deepEqual(x.p.sent, []);
+  assert.equal(x.config.area.value, "port: 1\n");
+});
+
+test("a CLI-only switch keeps its focus, says why and posts nothing; the add-license form's button is disabled and its form sends nothing", async () => {
+  const x = cliPage({ commands: [cliOnlyAll.status, cliOnlyAll.body], post: () => assert.fail("nothing is sent") });
+  await tick();
+  assert.equal(x.on.getAttribute("aria-disabled"), "true");
+  assert.equal(x.on.getAttribute("title"), "CLI only on this machine");
+  assert.equal(x.on.hasAttribute("disabled"), false, "a switch keeps its focus");
+  assert.ok(offered(x.off), "feature disable is not CLI only");
+  x.p.fire("click", x.on);
+  x.p.fire("submit", x.add);
+  await tick();
+  assert.deepEqual(x.p.sent, []);
+  assert.equal(lines(x.features).length, 1, "one line for the command, under the table");
+  assert.ok(x.features.children.indexOf(x.features.querySelector(".ui-cli-only")) < x.features.children.indexOf(x.features.querySelector(".ui-license-note")));
+});
+
+test("a page with no action that can be made CLI only does not read GET /api/commands", async () => {
+  const { section } = configSection();
+  const p = page("http://localhost/settings", [section], { commands: [cliOnlyAll.status, cliOnlyAll.body] });
+  await tick();
+  assert.equal(p.fetches.includes("/api/commands"), false);
+});
+
+test("a lazy section is marked once it lands, and the list is read once for the page", async () => {
+  const config = configSection();
+  config.form.querySelector(".ui-config-acts button[type=submit]").setAttribute("data-ui-cli", "config apply");
+  El.parse["<config>"] = () => [config.section];
+  const add = addForm();
+  add.querySelector("button[type=submit]").setAttribute("data-ui-cli", "license add");
+  const box = new El("div", { class: "ui-lazy", "data-ui-src": "/part/settings/config" });
+  const p = page("http://localhost/settings", [add, box], { "/part/settings/config": "<config>", commands: [cliOnlyAll.status, cliOnlyAll.body] });
+  await tick();
+  await tick();
+  assert.equal(config.form.querySelector("button[type=submit]").getAttribute("disabled"), "");
+  assert.equal(p.fetches.filter((u) => u === "/api/commands").length, 1);
+});
+
+// A list read before a restart can miss a command made CLI only since: the click is refused, 403 cli_only, and the section shows the detail as any problem, keeping what was typed.
+for (const [cmd, r] of Object.entries(cliDoc.refused)) {
+  test(`a click refused as ${cmd} CLI only shows the detail in its section and keeps the edits`, async () => {
+    const x = cliPage({ post: () => [r.status, r.body, r.statusText] });
+    const scope = { "config apply": x.config.form, "feature enable": x.features, "license add": x.add }[cmd];
+    if (cmd === "config apply") {
+      x.config.area.value = "port: 1\n";
+      x.p.fire("submit", x.config.form);
+    } else if (cmd === "feature enable") x.p.fire("click", x.on);
+    else x.p.fire("submit", x.add);
+    await tick();
+    assert.equal(scope.querySelector("[data-ui-post-said]").textContent, r.body.errors[0].detail);
+    assert.equal(x.p.location.reloaded, undefined);
+    if (cmd === "config apply") assert.equal(x.config.area.value, "port: 1\n");
+    // From then on the action is CLI only; with no list read, the line names the app's command as the app's.
+    const b = { "config apply": x.save, "feature enable": x.on, "license add": x.addButton }[cmd];
+    assert.equal(offered(b), false);
+    assert.deepEqual(lines(scope), [`CLI only on this machine: run the app's ${cmd} in a terminal`]);
+    assert.equal(b.getAttribute("aria-describedby"), scope.querySelector(".ui-cli-only").getAttribute("id"));
+  });
+}
+
+test("a click refused as CLI only marks every action on the page that runs the same command", async () => {
+  const r = cliDoc.refused["feature enable"];
+  const first = switchTable("tracing", false), second = switchTable("preview", false);
+  first.btn.setAttribute("data-ui-cli", "feature enable");
+  second.btn.setAttribute("data-ui-cli", "feature enable");
+  first.table.querySelector("table").appendChild(second.btn);
+  const p = page("http://localhost/settings", [first.table], { post: () => [r.status, r.body, r.statusText] });
+  p.fire("click", first.btn);
+  await tick();
+  assert.deepEqual([first.btn, second.btn].map((b) => b.getAttribute("aria-disabled")), ["true", "true"]);
+  const line = first.table.querySelectorAll(".ui-cli-only");
+  assert.equal(line.length, 1, "one line for the command");
+  assert.deepEqual([first.btn, second.btn].map((b) => b.getAttribute("aria-describedby")), [line[0].getAttribute("id"), line[0].getAttribute("id")]);
+  p.fire("click", second.btn);
+  await tick();
+  assert.equal(p.sent.length, 1, "the second switch posts nothing");
 });

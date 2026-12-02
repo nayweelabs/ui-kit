@@ -1,0 +1,217 @@
+// Tests ConfigEditor: the Go cases drawn in React, and in a browser-like DOM (jsdom) what it reads, sends and shows for each answer of mankit's config door.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
+import "./commands-server.js";
+
+const dom = new JSDOM("<!doctype html><body></body>", { url: "http://localhost/" });
+Object.assign(globalThis, { window: dom.window, document: dom.window.document, FormData: dom.window.FormData, IS_REACT_ACT_ENVIRONMENT: true });
+globalThis.HTMLElement = dom.window.HTMLElement;
+const { createElement: h, act } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const { renderToStaticMarkup: render } = await import("react-dom/server");
+const { ConfigEditor } = await import("./index.js");
+
+const read = (name) => readFileSync(new URL(`../testdata/${name}`, import.meta.url), "utf8");
+// same is markup with each tag's attributes in one order and no line breaks, since React and html/template write them in their own way.
+const same = (html) => html.replace(/\n/g, "").replace(/<([a-z]+)((?:\s+[^\s=>]+(?:="[^"]*")?)*)>/g, (_, tag, attrs) => `<${tag}${(attrs.match(/\s+[^\s=>]+(?:="[^"]*")?/g) || []).map((a) => a.trim()).sort().map((a) => " " + a).join("")}>`);
+// react is React's drawing in html/template's spelling; goHooks takes kit.js's data-ui-* hooks out of a Go golden, as React acts from its own clicks and submit.
+const react = (html) => html.replace(/\/>/g, ">").replace(/ (disabled|open|checked|hidden)=""/g, " $1").replace(/ (spellCheck|autoComplete|autoCapitalize)=/g, (_, a) => ` ${a.toLowerCase()}=`).replace(/&#x27;/g, "&#39;").replace(/&quot;/g, "&#34;");
+const goHooks = (html) => html.replace(/ data-ui-[a-z-]+(="[^"]*")?/g, "");
+// clis is the commands a Go golden's actions name for kit.js (data-ui-cli), which it disables when GET /api/commands says they are CLI only.
+const clis = (html) => [...html.matchAll(/ data-ui-cli="([^"]*)"/g)].map((m) => m[1]);
+
+// The cases are the Go preview's own (written by go test -run Golden -update), so React must draw each Go golden.
+for (const [name, props] of Object.entries(JSON.parse(read("golden/config-cases.json")))) {
+  test(`config file ${name} draws the same markup as the Go partial`, () => {
+    const golden = read(`golden/config-editor--${name}.html`);
+    assert.equal(same(react(render(h(ConfigEditor, props)))), same(goHooks(golden)));
+    // Save names config apply, the command React disables too; with no file there is no Save.
+    assert.deepEqual(clis(golden), props.file ? ["config apply"] : []);
+  });
+}
+
+async function mount(el) {
+  const box = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(box);
+  await act(async () => root.render(el));
+  return { box, done: () => { root.unmount(); box.remove(); } };
+}
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+const press = (form, button) => act(async () => form.requestSubmit(button));
+// type puts value in a text area or input as the viewer does, so React sees the change.
+const type = (el, value) => act(async () => {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, value);
+  el.dispatchEvent(new window.Event("input", { bubbles: true }));
+});
+
+// door answers each mocked request in turn, as mankit's config door answers through serve's gate: [status, body, statusText]; a body left out answers no JSON.
+function door(...answers) {
+  const sent = [];
+  globalThis.fetch = async (url, opts = {}) => {
+    sent.push({ method: opts.method || "GET", url, body: opts.body });
+    const [status, body, statusText = ""] = answers.shift();
+    return { ok: status < 300, status, statusText, json: async () => { if (body === undefined) throw new Error("no JSON"); return body; } };
+  };
+  return sent;
+}
+const file = { path: "/home/ada/.config/example/config.yaml", text: "# example's settings\nconfirm:\n  move: yes-no\ntoken: <hidden>\nport: 7790\n", version: "sha256:3f1c0a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a19", hidden: "<hidden>" };
+const loaded = { kind: "ConfigFile", data: file, errors: [] };
+const doorDoc = JSON.parse(read("config-answers.json"));
+const answers = doorDoc.cases;
+const question = answers[0], saved = answers.find((c) => c.want.done);
+
+test("it reads GET /api/config and shows the path, the text with its line numbers, and the note on hidden secrets", async () => {
+  const sent = door([200, loaded]);
+  const m = await mount(h(ConfigEditor, {}));
+  await settle();
+  assert.deepEqual(sent, [{ method: "GET", url: "/api/config", body: undefined }]);
+  assert.equal(m.box.querySelector(".ui-config-path").textContent, file.path);
+  assert.equal(m.box.querySelector("textarea").value, file.text);
+  assert.equal(m.box.querySelectorAll(".ui-config-lines li").length, 6);
+  assert.equal(m.box.querySelector(".ui-config-note").textContent, "Secret values show as <hidden>. Leave one as it is and its value is kept; type over it to change it.");
+  m.done();
+});
+
+test("a GET that fails shows the problem's detail, which points to config apply, and Reload reads again", async () => {
+  const detail = "config.yaml line 4: the key port is written twice; mend the file by hand, or write a whole new one with example config apply";
+  const sent = door([500, { kind: "Error", data: null, errors: [{ type: "failed", detail }] }], [200, loaded]);
+  const m = await mount(h(ConfigEditor, {}));
+  await settle();
+  assert.equal(m.box.querySelector(".ui-box[role=alert]").textContent, detail);
+  assert.equal(m.box.querySelector("textarea"), null, "nothing to edit");
+  await act(async () => m.box.querySelector(".ui-config-acts button").click());
+  await settle();
+  assert.equal(sent.length, 2);
+  assert.equal(m.box.querySelector("textarea").value, file.text);
+  m.done();
+});
+
+test("Save sends PUT {text, version}, asks the Question with the name to type and no Remember, then sends again with confirm=<its id> and shows the saved file", async () => {
+  const sent = door([question.status, question.body], [saved.status, saved.body]);
+  const got = [];
+  const m = await mount(h(ConfigEditor, { file, onSaved: (f) => got.push(f) }));
+  await type(m.box.querySelector("textarea"), doorDoc.put.text);
+  const form = m.box.querySelector("form");
+  await press(form, form.querySelector("button[type=submit]"));
+  await settle();
+  assert.deepEqual(sent[0], { method: "PUT", url: "/api/config", body: JSON.stringify(doorDoc.put) });
+  const dlg = m.box.querySelector("dialog");
+  assert.equal(dlg.querySelector(".ui-dialog-title").textContent, question.want.question.detail);
+  assert.equal(dlg.querySelector("code").textContent, "config.yaml");
+  assert.equal(dlg.querySelector(".ui-check"), null, "the answer is never remembered, so nothing offers it");
+  const yes = dlg.querySelector("button[value='confirm']");
+  assert.equal(yes.textContent, "Save the config file");
+  assert.ok(yes.disabled);
+  await type(dlg.querySelector("input"), "config.yaml");
+  await press(dlg.querySelector("form"), yes);
+  await settle();
+  assert.deepEqual(sent[1], { method: "PUT", url: "/api/config?confirm=qConfig7Hk2mPz9Lw", body: sent[0].body });
+  assert.deepEqual(got, [saved.body.data]);
+  assert.equal(m.box.querySelector("textarea").value, saved.body.data.text, "the text is the file as it is now");
+  m.done();
+});
+
+for (const c of answers) {
+  test(`Save reads ${c.name} as kit.js does`, async () => {
+    door([c.status, c.body, c.statusText]);
+    const got = [];
+    const m = await mount(h(ConfigEditor, { file, onSaved: (f) => got.push(f) }));
+    const form = m.box.querySelector("form");
+    await press(form, form.querySelector("button[type=submit]"));
+    await settle();
+    assert.equal(!!m.box.querySelector("dialog"), !!c.want.question);
+    const errors = [...m.box.querySelectorAll(".ui-config-errors li")].map((li) => ({ line: li.querySelector("button") ? Number(li.querySelector("button").textContent.replace("Line ", "")) : 0, detail: li.lastChild.textContent }));
+    assert.deepEqual(errors, c.want.errors || []);
+    const marked = [...m.box.querySelectorAll(".ui-config-lines li[data-tone=bad]")].map((li) => [li.textContent, li.getAttribute("title")]);
+    assert.deepEqual(marked, (c.want.errors || []).filter((e) => e.line).sort((a, b) => a.line - b.line).map((e) => [String(e.line), e.detail]));
+    const changed = m.box.querySelector(".ui-config-changed");
+    assert.equal(changed ? changed.querySelector("span").textContent : null, c.want.changed || null);
+    if (changed) assert.deepEqual([...changed.querySelectorAll("button")].map((b) => [b.type, b.textContent]), [["submit", "Save again"], ["button", "Reload"]]);
+    const said = m.box.querySelector(".ui-box[data-tone=bad]");
+    assert.equal(said ? said.textContent : null, c.want.problem || null);
+    assert.equal(m.box.querySelector("textarea").getAttribute("aria-invalid"), c.want.errors ? "true" : null);
+    assert.equal(got.length, c.want.done ? 1 : 0);
+    assert.equal(form.getAttribute("aria-busy"), null, "the form is free again");
+    m.done();
+  });
+}
+
+test("a problem's Line button selects that line in the text", async () => {
+  const lined = answers.find((c) => c.want.errors);
+  door([lined.status, lined.body]);
+  const m = await mount(h(ConfigEditor, { file }));
+  const form = m.box.querySelector("form");
+  await press(form, form.querySelector("button[type=submit]"));
+  await settle();
+  const area = m.box.querySelector("textarea");
+  await act(async () => m.box.querySelector(".ui-config-at").click());
+  assert.equal(document.activeElement, area);
+  assert.deepEqual([area.selectionStart, area.selectionEnd], [file.text.indexOf("port"), file.text.indexOf("port") + "port: 7790".length]);
+  m.done();
+});
+
+test("the line numbers follow the text as it is typed", async () => {
+  door();
+  const m = await mount(h(ConfigEditor, { file }));
+  await type(m.box.querySelector("textarea"), file.text + "extra: 1\nmore: 2\n");
+  assert.deepEqual([...m.box.querySelectorAll(".ui-config-lines li")].map((li) => li.textContent), ["1", "2", "3", "4", "5", "6", "7", "8"]);
+  m.done();
+});
+
+test("Reload of an unedited file reads it at once; of an edited one it asks first, and Cancel keeps the edits", async () => {
+  const fresh = { ...file, text: "port: 7792\n" };
+  const sent = door([200, { kind: "ConfigFile", data: fresh, errors: [] }], [200, { kind: "ConfigFile", data: file, errors: [] }]);
+  const m = await mount(h(ConfigEditor, { file }));
+  const reload = () => act(async () => [...m.box.querySelectorAll(".ui-config-acts button")].find((b) => b.textContent === "Reload").click());
+  await reload();
+  await settle();
+  assert.equal(sent.length, 1, "nothing to drop, nothing to ask");
+  assert.equal(m.box.querySelector("textarea").value, fresh.text);
+  await type(m.box.querySelector("textarea"), "port: 1\n");
+  await reload();
+  const dlg = m.box.querySelector("dialog");
+  assert.equal(dlg.querySelector(".ui-dialog-title").textContent, "Drop your edits and load the config file again?");
+  assert.equal(dlg.querySelector("button[value='confirm']").getAttribute("data-variant"), "danger");
+  await press(dlg.querySelector("form"), dlg.querySelector("button[value='cancel']"));
+  await settle();
+  assert.equal(sent.length, 1);
+  assert.equal(m.box.querySelector("textarea").value, "port: 1\n");
+  await reload();
+  await press(m.box.querySelector("dialog form"), m.box.querySelector("dialog button[value='confirm']"));
+  await settle();
+  assert.equal(sent.length, 2);
+  assert.equal(m.box.querySelector("textarea").value, file.text, "the edits are dropped");
+  m.done();
+});
+
+test("Save again in the changed box sends the save again, and the form never lets the browser put back old values", async () => {
+  const changed = answers.find((c) => c.want.changed);
+  const sent = door([changed.status, changed.body], [question.status, question.body]);
+  const m = await mount(h(ConfigEditor, { file }));
+  const form = m.box.querySelector("form");
+  assert.equal(form.getAttribute("autocomplete"), "off");
+  await press(form, form.querySelector(".ui-config-acts button[type=submit]"));
+  await settle();
+  await press(form, m.box.querySelector(".ui-config-changed button[type=submit]"));
+  await settle();
+  assert.equal(document.activeElement, m.box.querySelector("textarea"), "the focus goes to the text, not with the button");
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].body, sent[0].body);
+  assert.equal(m.box.querySelector(".ui-config-changed"), null, "the box goes with the next try");
+  assert.ok(m.box.querySelector("dialog"), "the second try asks the Question");
+  m.done();
+});
+
+test("a 409 changed without a detail says its message, else what the server answered, as kit.js does", async () => {
+  for (const [problem, want] of [[{ type: "refused", reason: "changed", message: "the config moved on" }, "the config moved on"], [{ type: "refused", reason: "changed" }, "The server answered 409 Conflict"]]) {
+    door([409, { kind: "Error", data: null, errors: [problem] }, "Conflict"]);
+    const m = await mount(h(ConfigEditor, { file }));
+    const form = m.box.querySelector("form");
+    await press(form, form.querySelector("button[type=submit]"));
+    await settle();
+    assert.equal(m.box.querySelector(".ui-config-changed span").textContent, want);
+    m.done();
+  }
+});

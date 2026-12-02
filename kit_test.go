@@ -624,6 +624,7 @@ func TestTheBarBadgeOpensTheLicensePanel(t *testing.T) {
 }
 
 // Each feature row gets a switch drawn from license show's row: it posts to mankit's feature route, enable when off and disable when on, where serve's gate asks.
+// Each names the command it runs, feature enable or disable (data-ui-cli), which kit.js disables when GET /api/commands says it is CLI only.
 // A row a license locks (by: license, as the State column says) has a locked switch that keeps focus and says why; a free feature off by switch or default switches as any other.
 func TestFeatureSwitchesPostToTheFeatureRouteAndALicenseLocksWithItsReason(t *testing.T) {
 	rows := []kit.LicenseFeature{
@@ -641,9 +642,9 @@ func TestFeatureSwitchesPostToTheFeatureRouteAndALicenseLocksWithItsReason(t *te
 		`<th scope="col">Switch</th>`,
 		`<button class="ui-license-switch" type="button" role="switch" aria-checked="false" aria-disabled="true" title="Locked: needs a license or trial"><svg viewBox="0 0 16 16"`,
 		`<path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg><span class="ui-sr">Live events</span></button>`,
-		`<button class="ui-license-switch" type="button" role="switch" aria-checked="true" data-ui-post="/api/features/layout/disable" data-ui-post-name="layout" data-ui-post-label="Switch off"><span class="ui-sr">Layout</span></button>`,
-		`<button class="ui-license-switch" type="button" role="switch" aria-checked="false" data-ui-post="/api/features/tracing/enable" data-ui-post-name="tracing" data-ui-post-label="Switch on"><span class="ui-sr">Tracing</span></button>`,
-		`<button class="ui-license-switch" type="button" role="switch" aria-checked="false" data-ui-post="/api/features/preview/enable" data-ui-post-name="preview" data-ui-post-label="Switch on"><span class="ui-sr">preview</span></button>`,
+		`<button class="ui-license-switch" type="button" role="switch" aria-checked="true" data-ui-post="/api/features/layout/disable" data-ui-post-name="layout" data-ui-post-label="Switch off" data-ui-cli="feature disable"><span class="ui-sr">Layout</span></button>`,
+		`<button class="ui-license-switch" type="button" role="switch" aria-checked="false" data-ui-post="/api/features/tracing/enable" data-ui-post-name="tracing" data-ui-post-label="Switch on" data-ui-cli="feature enable"><span class="ui-sr">Tracing</span></button>`,
+		`<button class="ui-license-switch" type="button" role="switch" aria-checked="false" data-ui-post="/api/features/preview/enable" data-ui-post-name="preview" data-ui-post-label="Switch on" data-ui-cli="feature enable"><span class="ui-sr">preview</span></button>`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("license lacks %q:\n%s", want, html)
@@ -660,5 +661,46 @@ func TestFeatureSwitchesPostToTheFeatureRouteAndALicenseLocksWithItsReason(t *te
 	}
 	if strings.Contains(b.String(), "ui-license-switch") || strings.Contains(b.String(), ">Switch</th>") {
 		t.Errorf("license without switches draws one:\n%s", b.String())
+	}
+}
+
+// The config file cases as JSON, so the React test draws the same samples and must match their goldens.
+func TestGoldenConfigCasesForReact(t *testing.T) {
+	all := map[string]kit.ConfigEditor{}
+	for _, c := range preview.Cases() {
+		if c.Part == "config-editor" {
+			all[c.State] = c.Items[0].Data.(kit.ConfigEditor)
+		}
+	}
+	got, err := json.MarshalIndent(all, "", " ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = append(got, '\n')
+	path := filepath.Join("testdata", "golden", "config-cases.json")
+	if *update {
+		if err := os.WriteFile(path, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v (run go test -run Golden -update to write it)", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Error("testdata/golden/config-cases.json differs from the config file cases; run go test -run Golden -update")
+	}
+}
+
+// The gutter numbers every line of the text, an empty file too, and puts each problem on its line; one at no line, or past the end, marks none.
+func TestConfigLinesCarryTheProblemsAtThem(t *testing.T) {
+	c := kit.ConfigEditor{File: &kit.ConfigFile{Text: "a: 1\nb: 2"}, Errors: []kit.LineError{{Line: 2, Detail: "b: no"}, {Line: 2, Detail: "b: never"}, {Detail: "check"}, {Line: 9, Detail: "far"}}}
+	want := []kit.ConfigLine{{N: 1}, {N: 2, Errors: "b: no; b: never"}}
+	if got := c.Lines(); !slices.Equal(got, want) {
+		t.Errorf("Lines() = %v, want %v", got, want)
+	}
+	if got := (kit.ConfigEditor{File: &kit.ConfigFile{}}).Lines(); !slices.Equal(got, []kit.ConfigLine{{N: 1}}) {
+		t.Errorf("an empty file's Lines() = %v, want one line", got)
 	}
 }

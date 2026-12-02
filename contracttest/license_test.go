@@ -1,4 +1,4 @@
-// Package contracttest holds the kit's license types, in Go and in React, to the contracts schemas.
+// Package contracttest holds the kit's answer types, the license and config file ones, in Go and in React, to the contracts schemas.
 // It is a module of its own so that the kit's module never requires contracts and an app's module graph stays as it is (V-12).
 package contracttest
 
@@ -28,10 +28,11 @@ const (
 	showSchema    = "mankit/v3/license-show.schema.json"
 	listSchema    = "mankit/v3/license-list.schema.json"
 	licenseSchema = "mankit/v3/license.schema.json"
+	configSchema  = "mankit/v3/config-file.schema.json"
 )
 
-// licenseTypes are the kit's license types, their React twins in react/index.d.ts, and the schema object each is held to.
-var licenseTypes = []struct {
+// answerTypes are the kit's answer types, their React twins in react/index.d.ts, and the schema object each is held to.
+var answerTypes = []struct {
 	goType  any
 	ts      string
 	schema  string
@@ -47,6 +48,7 @@ var licenseTypes = []struct {
 	{kit.LicenseFile{}, "LicenseFile", listSchema, "/$defs/license"},
 	{kit.RefusedFile{}, "RefusedFile", listSchema, "/$defs/refused"},
 	{kit.Window{}, "LicenseWindow", listSchema, "/$defs/window"},
+	{kit.ConfigFile{}, "ConfigFile", configSchema, "/allOf/1/properties/data"},
 }
 
 // loc is where a schema node sits: its file in contracts.FS and its JSON pointer.
@@ -60,10 +62,10 @@ func TestLicenseTypesMeetTheSchemas(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := map[loc]string{}
-	for _, lt := range licenseTypes {
+	for _, lt := range answerTypes {
 		names[canonical(t, loc{lt.schema, lt.pointer})] = lt.ts
 	}
-	for _, lt := range licenseTypes {
+	for _, lt := range answerTypes {
 		props, required := schemaObject(t, loc{lt.schema, lt.pointer})
 		want := sortedKeys(props)
 
@@ -108,7 +110,7 @@ func TestLicenseTypesMeetTheSchemas(t *testing.T) {
 	}
 }
 
-// Every contracts sample of the three answers decodes into the kit's types with no field left over, and writes back an answer the schema takes, with nothing lost.
+// Every contracts sample of the four answers decodes into the kit's types with no field left over, and writes back an answer the schema takes, with nothing lost.
 func TestLicenseTypesReadTheContractsSamples(t *testing.T) {
 	for _, a := range []struct {
 		name, schema string
@@ -117,6 +119,7 @@ func TestLicenseTypesReadTheContractsSamples(t *testing.T) {
 		{"license-show", showSchema, func() any { return new(kit.LicenseShow) }},
 		{"license-list", listSchema, func() any { return new(kit.LicenseList) }},
 		{"license", licenseSchema, func() any { return new(kit.LicenseFile) }},
+		{"config-file", configSchema, func() any { return new(kit.ConfigFile) }},
 	} {
 		for name, doc := range samples(t, a.name) {
 			t.Run(a.name+"/"+name, func(t *testing.T) {
@@ -299,7 +302,7 @@ func validate(t *testing.T, state, schema string, data any, set map[string]any) 
 		t.Fatal(err)
 	}
 	if err := contracts.Validate(schema, doc); err != nil {
-		t.Errorf("license case %s: %s: %v", state, name, err)
+		t.Errorf("case %s: %s: %v", state, name, err)
 	}
 }
 
@@ -311,9 +314,9 @@ type member struct {
 
 var memberRE = regexp.MustCompile(`^(\w+)(\?)?\s*:\s*([^:{}]+)$`)
 
-// tsInterface is the fields of the interface name in dts. An inline object type, or a field it cannot read, is an error, so no field escapes the check.
+// tsInterface is the fields written in the interface name in dts, not those of an interface it extends. An inline object type, or a field it cannot read, is an error, so no field escapes the check.
 func tsInterface(dts, name string) ([]member, error) {
-	start := regexp.MustCompile(`export interface ` + name + `\s*\{`).FindStringIndex(dts)
+	start := regexp.MustCompile(`export interface ` + name + `(\s+extends [^{]*)?\s*\{`).FindStringIndex(dts)
 	if start == nil {
 		return nil, fmt.Errorf("no interface %s", name)
 	}
@@ -391,7 +394,7 @@ func tsType(t *testing.T, l loc, names map[loc]string) string {
 			return "Record<string, " + tsType(t, loc{l.file, l.pointer + "/additionalProperties"}, names) + ">"
 		}
 	}
-	t.Errorf("%s%s: no TypeScript type for it; name its object in licenseTypes", l.file, l.pointer)
+	t.Errorf("%s%s: no TypeScript type for it; name its object in answerTypes", l.file, l.pointer)
 	return "?"
 }
 
@@ -498,3 +501,119 @@ func sortedKeys[V any](m map[string]V) []string {
 }
 
 func sorted(s []string) []string { s = slices.Clone(s); slices.Sort(s); return s }
+
+// Every config file case that shows a file draws an answer GET /api/config may give.
+func TestConfigCasesAreAnswersTheSchemaTakes(t *testing.T) {
+	for _, c := range preview.Cases() {
+		if d, ok := c.Items[0].Data.(kit.ConfigEditor); ok && d.File != nil {
+			validate(t, c.State, configSchema, d.File, nil)
+		}
+	}
+}
+
+// What the Config file section sends and every answer its tests give it are what the contracts allow: put against config-file-put,
+// a Question against question/v1, a ConfigFile against config-file, and a refusal against envelope/v2, whose errors are problem/v1.
+func TestConfigAnswersMeetTheSchemas(t *testing.T) {
+	raw, err := os.ReadFile("../testdata/config-answers.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var door struct {
+		Put   json.RawMessage `json:"put"`
+		Cases []struct {
+			Name string          `json:"name"`
+			Body json.RawMessage `json:"body"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &door); err != nil {
+		t.Fatal(err)
+	}
+	if err := contracts.Validate("mankit/v3/config-file-put.schema.json", door.Put); err != nil {
+		t.Errorf("put: %v", err)
+	}
+	for _, c := range door.Cases {
+		if c.Body == nil {
+			continue
+		}
+		var body struct {
+			Kind   string            `json:"kind"`
+			Errors []json.RawMessage `json:"errors"`
+		}
+		if err := json.Unmarshal(c.Body, &body); err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		switch body.Kind {
+		case "Question":
+			if err := contracts.Validate("question/v1/question.schema.json", c.Body); err != nil {
+				t.Errorf("%s: %v", c.Name, err)
+			}
+		case "ConfigFile":
+			if err := contracts.Validate(configSchema, c.Body); err != nil {
+				t.Errorf("%s: %v", c.Name, err)
+			}
+		default:
+			if len(body.Errors) == 0 {
+				t.Errorf("%s: a %s answer with no problem", c.Name, body.Kind)
+			}
+			if err := contracts.Validate("envelope/v2/envelope.schema.json", c.Body); err != nil {
+				t.Errorf("%s: %v", c.Name, err)
+			}
+		}
+	}
+}
+
+// Every GET /api/commands answer the kit's tests give it meets mankit/v3 commands, a failure meets envelope/v2, and each refusal a click gets is problem/v1 refused cli_only on envelope/v2.
+func TestCommandsAnswersMeetTheSchemas(t *testing.T) {
+	raw, err := os.ReadFile("../testdata/commands-answers.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type answer struct {
+		Status int             `json:"status"`
+		Body   json.RawMessage `json:"body"`
+	}
+	var doc struct {
+		Cases []struct {
+			Name string `json:"name"`
+			answer
+		} `json:"cases"`
+		Refused map[string]answer `json:"refused"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range doc.Cases {
+		switch {
+		case c.Body == nil:
+		case c.Status == 200:
+			if err := contracts.Validate("mankit/v3/commands.schema.json", c.Body); err != nil {
+				t.Errorf("%s: %v", c.Name, err)
+			}
+		default:
+			if err := contracts.Validate("envelope/v2/envelope.schema.json", c.Body); err != nil {
+				t.Errorf("%s: %v", c.Name, err)
+			}
+		}
+	}
+	if len(doc.Refused) == 0 {
+		t.Fatal("no refusal to check")
+	}
+	for cmd, r := range doc.Refused {
+		var body struct {
+			Errors []struct {
+				Type   string `json:"type"`
+				Reason string `json:"reason"`
+				Detail string `json:"detail"`
+			} `json:"errors"`
+		}
+		if err := json.Unmarshal(r.Body, &body); err != nil {
+			t.Fatalf("%s: %v", cmd, err)
+		}
+		if err := contracts.Validate("envelope/v2/envelope.schema.json", r.Body); err != nil {
+			t.Errorf("%s: %v", cmd, err)
+		}
+		if r.Status != 403 || len(body.Errors) != 1 || body.Errors[0].Type != "refused" || body.Errors[0].Reason != "cli_only" || !strings.Contains(body.Errors[0].Detail, cmd) {
+			t.Errorf("%s: want 403 refused cli_only naming the command, got %d %+v", cmd, r.Status, body.Errors)
+		}
+	}
+}

@@ -394,28 +394,66 @@ function featureWhy(f) {
   return byWords[f.by] || f.by;
 }
 
-// postGated posts to a route behind serve's confirm gate (mankit's feature switches and license add) and reads the answer: a 428 Question ({ question }),
-// a problem's detail ({ problem }, such as refused feature_locked) or the answer that went through ({ data }); confirm is the Question's id, sent with the yes, and body, when given, goes as JSON.
-async function postGated(url, confirm, body) {
+// problemOf is the words of a failed answer: its first problem's detail, else the status the server answered.
+const problemOf = (res, answer) => {
+  const p = answer && answer.errors && answer.errors[0];
+  return (p && (p.detail || p.message)) || "The server answered " + res.status + (res.statusText ? " " + res.statusText : "");
+};
+
+// postGated posts (or sends with method, such as the config file's PUT) to a route behind serve's confirm gate (mankit's feature switches, license add and config door) and reads the answer: a 428 Question ({ question }),
+// a problem's detail with its status and the answer's errors ({ problem, status, errors }, such as refused feature_locked) or the answer that went through ({ data }); confirm is the Question's id, sent with the yes, and body, when given, goes as JSON.
+async function postGated(url, confirm, body, method = "POST") {
   let res;
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   try {
-    res = await fetch(confirm ? url + (url.includes("?") ? "&" : "?") + "confirm=" + encodeURIComponent(confirm) : url, { method: "POST", credentials: "same-origin", headers, body });
+    res = await fetch(confirm ? url + (url.includes("?") ? "&" : "?") + "confirm=" + encodeURIComponent(confirm) : url, { method, credentials: "same-origin", headers, body });
   } catch (err) {
     return { problem: "The page could not reach the server (" + err.message + ")" };
   }
   const answer = await res.json().catch(() => null);
   if (res.status === 428 && answer && answer.kind === "Question" && answer.data && answer.data.id) return { question: answer.data };
-  if (!res.ok) {
-    const p = answer && answer.errors && answer.errors[0];
-    return { problem: (p && (p.detail || p.message)) || "The server answered " + res.status + (res.statusText ? " " + res.statusText : "") };
-  }
+  if (!res.ok) return { problem: problemOf(res, answer), status: res.status, errors: (answer && answer.errors) || [] };
   return { data: answer && answer.data };
 }
 
+// readCommands reads GET /api/commands's data (mankit/v3 commands), as kit.js does: the app's command and its commands, each saying whether this machine made it CLI only (ADR-S04),
+// or none when it fails, as on an older server with no such route, so nothing is disabled.
+const noCommands = { command: "", commands: [] };
+async function readCommands() {
+  try {
+    const res = await fetch("/api/commands", { credentials: "same-origin", headers: { Accept: "application/json" } });
+    const answer = res.ok ? await res.json() : null;
+    const data = answer && answer.kind === "CommandList" && answer.data;
+    return data && Array.isArray(data.commands) ? { command: data.command || "", commands: data.commands } : noCommands;
+  } catch {
+    return noCommands;
+  }
+}
+
+// useCliOnly is what a part disables as CLI only: from commands (GET /api/commands's data) as given by the section it sits in, or by the app, else read when need says the part has such an action.
+// A command is CLI only when its entry says cliOnly; one not listed is not. data is the answer, to hand to the part's own parts; commands are the CLI-only names;
+// refuse(cmd) adds a command a click was refused for (403 cli_only), as the list was read before the machine made it CLI only.
+function useCliOnly(commands, need) {
+  const [read, setRead] = useState(noCommands);
+  const [later, setLater] = useState([]);
+  useEffect(() => {
+    if (!commands && need) readCommands().then(setRead);
+  }, [need]);
+  const data = commands || read;
+  const names = data.commands.filter((c) => c && c.cliOnly).map((c) => c.name);
+  return { data, command: data.command, commands: [...names, ...later], refuse: (cmd) => setLater((l) => (l.includes(cmd) ? l : [...l, cmd])) };
+}
+
+// cliOnlyRefused says whether got, a problem from useGate, is a refusal as CLI only.
+const cliOnlyRefused = (got) => got.status === 403 && got.errors[0] && got.errors[0].reason === "cli_only";
+
+// CliOnly is the line after an action this machine made CLI only, as kit.js draws it: run the command, with the app's command before it, in a terminal. id describes the actions it covers.
+const CliOnly = ({ id, command, cmd }) => h("p", { className: "ui-cli-only", id }, "CLI only on this machine: run " + (command ? "" : "the app's "), h("code", null, command ? command + " " + cmd : cmd), " in a terminal");
+
 // useGate is a part's posts through serve's gate (postGated), as kit.js's post does: send(req) posts req.url with req.body and ignores presses while a post is out (busy is req.key);
-// a Question asks in the kit's Dialog (req.label on the yes, req.name to type for type_name) and posts again with confirm=<its id>; a problem's detail is kept to show; req.done gets what went through.
+// a Question asks in the kit's Dialog (req.label on the yes, req.name to type for type_name) and posts again with confirm=<its id>; a problem is req.refused's to draw when it says so, else its detail is kept to show; req.done gets what went through.
+// A refusal as CLI only (403 cli_only) calls req.cliOnly first, so the part marks the action CLI only from then on.
 function useGate(id) {
   const out = useRef(false);
   const [busy, setBusy] = useState(null);
@@ -427,14 +465,17 @@ function useGate(id) {
     out.current = true;
     setBusy(req.key);
     setProblem("");
-    const got = await postGated(req.url, confirm, req.body);
+    const got = await postGated(req.url, confirm, req.body, req.method);
     out.current = false;
     setBusy(null);
     if (got.question) {
       setTyped("");
       return setAsking({ req, q: got.question });
     }
-    if (got.problem) return setProblem(got.problem);
+    if (got.problem) {
+      if (req.cliOnly && cliOnlyRefused(got)) req.cliOnly();
+      return req.refused && req.refused(got) ? undefined : setProblem(got.problem);
+    }
     req.done(got.data);
   };
   const name = asking && asking.q.style === "type_name" ? asking.req.name : "";
@@ -449,8 +490,12 @@ function useGate(id) {
 const said = (problem) => (problem ? h("div", { className: "ui-box", "data-tone": "bad", role: "alert" }, problem) : null);
 
 // FeatureSwitch is a feature row's on/off switch, drawn from license show's row; a row a license locks (by: license, as the State column says) has a locked switch that says why and can still take focus.
-function FeatureSwitch({ feature: f, busy, onPress }) {
+// cliOnly is the id of the CLI-only line that describes it, when its command is CLI only.
+function FeatureSwitch({ feature: f, busy, cliOnly, onPress }) {
   const name = f.title || f.id;
+  if (cliOnly) {
+    return h("button", { className: "ui-license-switch", type: "button", role: "switch", "aria-checked": String(f.on), "aria-disabled": "true", title: "CLI only on this machine", "aria-describedby": cliOnly, onClick: () => {} }, h("span", { className: "ui-sr" }, name));
+  }
   if (f.by === "license") {
     return h("button", { className: "ui-license-switch", type: "button", role: "switch", "aria-checked": String(f.on), "aria-disabled": "true", title: "Locked: " + featureWhy(f), onClick: () => {} }, h(Icon, { name: "lock" }), h("span", { className: "ui-sr" }, name));
   }
@@ -460,9 +505,16 @@ function FeatureSwitch({ feature: f, busy, onPress }) {
 // LicenseFeatures is the features table of license show: its features and counts as given, and with switches an on/off switch per row.
 // A switch posts to mankit's POST /api/features/<id>/enable or /disable; serve's Question (428) asks in the kit's Dialog and the post goes again with confirm=<its id>;
 // a problem's detail shows in the table; a switch that went through calls switches.onSwitched with the feature list, else reloads the page. While a post is out, its switch is aria-busy and presses are ignored.
-export function LicenseFeatures({ features = [], counts = {}, switches }) {
-  const gate = useGate(useId() + "switch");
-  const press = (f) => gate.send({ key: f.id, url: "/api/features/" + f.id + "/" + (f.on ? "disable" : "enable"), label: "Switch " + (f.on ? "off" : "on"), name: f.id,
+// A switch whose command (feature enable or disable) GET /api/commands says is CLI only is disabled, and a line under the table says to run it in a terminal with the app's command; commands, when given, is that answer's data.
+export function LicenseFeatures({ features = [], counts = {}, switches, commands }) {
+  const uid = useId();
+  const gate = useGate(uid + "switch");
+  const cli = useCliOnly(commands, !!switches);
+  const cmdOf = (f) => "feature " + (f.on ? "disable" : "enable");
+  const switchable = (f) => switches && f.by !== "license";
+  const refused = [...new Set(features.filter(switchable).map(cmdOf))].filter((c) => cli.commands.includes(c));
+  const lineId = (c) => uid + c.replace(" ", "-");
+  const press = (f) => gate.send({ key: f.id, cliOnly: () => cli.refuse(cmdOf(f)), url: "/api/features/" + f.id + "/" + (f.on ? "disable" : "enable"), label: "Switch " + (f.on ? "off" : "on"), name: f.id,
     done: (list) => (switches && switches.onSwitched ? switches.onSwitched(list) : window.location.reload()) });
   return h("div", { className: "ui-list ui-license-features", role: "region", "aria-label": "Features", tabIndex: 0 },
     h("div", { className: "ui-license-head" }, h("h3", null, "Features"),
@@ -477,8 +529,9 @@ export function LicenseFeatures({ features = [], counts = {}, switches }) {
           h("td", null, f.on ? dot(f.missing && f.missing.length ? "warn" : "good", "On") : f.by === "license" ? dot("warn", "Locked", true) : dot("none", "Off")),
           h("td", null, featureWhy(f)),
           h("td", null, ent ? fromWords[f.from] || "none" : "free, no license needed", ent && f.until ? h(Fragment, null, " · until ", h("code", null, f.until)) : null),
-          switches ? h("td", null, h(FeatureSwitch, { feature: f, busy: gate.busy === f.id, onPress: () => press(f) })) : null);
+          switches ? h("td", null, h(FeatureSwitch, { feature: f, busy: gate.busy === f.id, cliOnly: switchable(f) && refused.includes(cmdOf(f)) ? lineId(cmdOf(f)) : "", onPress: () => press(f) })) : null);
       }))),
+    refused.map((c) => h(CliOnly, { key: c, id: lineId(c), command: cli.command, cmd: c })),
     h("p", { className: "ui-license-note" }, "Locked means the feature is enterprise and no valid license or trial names it. What it already made stays readable. Free features never need a license."),
     said(gate.problem),
     gate.dialog);
@@ -486,9 +539,11 @@ export function LicenseFeatures({ features = [], counts = {}, switches }) {
 
 // LicenseAdd is the add-license part, as "ui/license-add" draws it: a button that opens a form to pick a license file or paste it, kept for this app or for every app it names.
 // It posts the file as the body to mankit's POST /api/licenses (?org=true for every app it names) the way a switch posts: serve's Question asks in the kit's Dialog, a refusal's detail shows in the form,
-// and a license that was taken calls onAdded with license show's answer, else reloads the page.
-export function LicenseAdd({ id = "license-add", label = "Add a license", variant, open, onAdded }) {
+// and a license that was taken calls onAdded with license show's answer, else reloads the page. When GET /api/commands says license add is CLI only (commands, when given, is that answer's data), its button is disabled and a line says to run it in a terminal.
+export function LicenseAdd({ id = "license-add", label = "Add a license", variant, open, onAdded, commands }) {
   const gate = useGate(id + "-ask");
+  const cli = useCliOnly(commands, true);
+  const refused = cli.commands.includes("license add");
   const file = useRef(null);
   const pasted = useRef(null);
   const org = useRef(null);
@@ -496,7 +551,7 @@ export function LicenseAdd({ id = "license-add", label = "Add a license", varian
   const mixed = () => setBoth(!!(file.current.files && file.current.files[0] && pasted.current.value.trim()));
   const submit = async (e) => {
     e.preventDefault();
-    if (gate.busy) return;
+    if (gate.busy || refused) return;
     const picked = file.current.files && file.current.files[0];
     let text;
     try {
@@ -505,7 +560,7 @@ export function LicenseAdd({ id = "license-add", label = "Add a license", varian
       return gate.setProblem("The file could not be read (" + err.message + ")");
     }
     if (!text.trim()) return gate.setProblem("Pick a license file or paste it first.");
-    gate.send({ key: "add", url: "/api/licenses" + (org.current.checked ? "?org=true" : ""), body: text, label: "Add the license", name: "license",
+    gate.send({ key: "add", cliOnly: () => cli.refuse("license add"), url: "/api/licenses" + (org.current.checked ? "?org=true" : ""), body: text, label: "Add the license", name: "license",
       done: (show) => (onAdded ? onAdded(show) : window.location.reload()) });
   };
   return h("details", { className: "ui-license-add", open },
@@ -518,13 +573,16 @@ export function LicenseAdd({ id = "license-add", label = "Add a license", varian
       h("fieldset", { className: "ui-license-add-place" }, h("legend", null, "Keep it"),
         h("label", { className: "ui-check" }, h("input", { type: "radio", name: id + "-place", value: "app", defaultChecked: true }), h("span", null, "for this app")),
         h("label", { className: "ui-check" }, h("input", { type: "radio", name: id + "-place", value: "org", ref: org }), h("span", null, "for every app it names"))),
-      h("div", { className: "ui-license-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": gate.busy ? "true" : undefined }, "Add the license")),
+      h("div", { className: "ui-license-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": gate.busy ? "true" : undefined, disabled: refused || undefined, "aria-describedby": refused ? id + "-cli" : undefined }, "Add the license")),
+      refused ? h(CliOnly, { id: id + "-cli", command: cli.command, cmd: "license add" }) : null,
       said(gate.problem)),
     gate.dialog);
 }
 
 // License is the License and features section of a Settings page: the app's license show (show) and license list (list) as given, the build's version, the add-license part's props (add) and the app's buttons.
-export function License({ show = {}, list = {}, version, switches, add, actions = [] }) {
+// It reads GET /api/commands once for its parts, unless commands gives that answer's data.
+export function License({ show = {}, list = {}, version, switches, add, actions = [], commands }) {
+  const cli = useCliOnly(commands, !!(add || switches));
   const { state, endedOn, sentence, warn, build = {}, license, features = [], counts } = show;
   const { licenses = [], refused = [] } = list;
   const w = licenseWords[state] || { title: state, line: "" };
@@ -552,9 +610,109 @@ export function License({ show = {}, list = {}, version, switches, add, actions 
           : [fact("For", "—"), fact("Place", "—"), fact("Until", "—"), fact("Signed by key", "—")],
         show.trial ? fact("Trial", show.trial.ended ? h(Fragment, null, "ended on ", h("code", null, show.trial.until)) : h(Fragment, null, `${show.trial.daysLeft} days left · until `, h("code", null, show.trial.until))) : null,
         fact("This build", build.release ? h(Fragment, null, "release", code(version), " (prod)") : h(Fragment, null, "PREVIEW", code(version)))),
-      add || actions.length ? h("div", { className: "ui-license-acts" }, add ? h(LicenseAdd, { id: "license-add-section", ...add }) : null,
+      add || actions.length ? h("div", { className: "ui-license-acts" }, add ? h(LicenseAdd, { id: "license-add-section", ...add, commands: cli.data }) : null,
         actions.map((a) => h(Button, { key: a.label, ...a }))) : null),
-    features.length ? h(LicenseFeatures, { features, counts, switches }) : null);
+    features.length ? h(LicenseFeatures, { features, counts, switches, commands: cli.data }) : null);
+}
+
+// lineErrors are a refused save's problems as the Config file section lists them: each one's detail at the line of its first place, 0 when it names none.
+const lineErrors = (errors) => errors.map((p) => ({ line: (p.at && p.at[0] && p.at[0].line) || 0, detail: p.detail || p.message || "" }));
+
+// readConfig reads the config file from mankit's GET /api/config: { file }, its data, or { problem }, the detail of what failed, which points to config apply.
+async function readConfig() {
+  let res;
+  try {
+    res = await fetch("/api/config", { credentials: "same-origin", headers: { Accept: "application/json" } });
+  } catch (err) {
+    return { problem: "The page could not reach the server (" + err.message + ")" };
+  }
+  const answer = await res.json().catch(() => null);
+  if (res.ok && answer && answer.kind === "ConfigFile" && answer.data) return { file: answer.data };
+  return { problem: problemOf(res, answer) };
+}
+
+// ConfigEditor is the Config file section of a Settings page, as "ui/config-editor" draws it: the app's config.yaml from mankit's config door in a text area with line numbers.
+// It reads GET /api/config itself unless file (its data) or problem (the detail of its failure) is given. Save sends PUT /api/config with {text, version} through serve's gate, the way a switch posts:
+// the Question asks in the kit's Dialog, never remembered; a refusal (400) lists each problem at its at[].line and marks the line number; 409 changed (the file moved on, or a yes that came too late)
+// shows its detail with Save again and Reload; any other problem shows its detail. A saved file is drawn from the answer and handed to onSaved. Reload reads the file again, asking first when the text was edited.
+// errors and changed (its detail) draw a refused save, as the Go partial's cases do. file, problem, errors and changed are read once, when the section mounts.
+// When GET /api/commands says config apply is CLI only (commands, when given, is that answer's data), Save is disabled and a line says to run it in a terminal with the app's command; the text stays readable.
+export function ConfigEditor({ id = "config-file", file: given, problem: failed, errors: refused = [], changed: stale = "", onSaved, commands }) {
+  const [file, setFile] = useState(given || null);
+  const [problem, setProblem] = useState(failed || "");
+  const [text, setText] = useState(given ? given.text : "");
+  const [errors, setErrors] = useState(refused);
+  const [changed, setChanged] = useState(stale);
+  const [dropping, setDropping] = useState(false);
+  const gate = useGate(id + "-ask");
+  const cli = useCliOnly(commands, true);
+  const applyOnly = cli.commands.includes("config apply");
+  const area = useRef(null);
+  const gutter = useRef(null);
+  const show = (got) => {
+    setFile(got.file || null);
+    setProblem(got.problem || "");
+    setText(got.file ? got.file.text : "");
+    setErrors([]);
+    setChanged("");
+  };
+  const read = async () => show(await readConfig());
+  useEffect(() => {
+    if (!given && !failed) read();
+  }, []);
+  const reload = () => (file && text !== file.text ? setDropping(true) : read());
+  const head = h("div", { className: "ui-config-head" }, h("h3", null, "Config file"), file ? h("code", { className: "ui-config-path" }, file.path) : null);
+  const reloadButton = h("button", { className: "ui-btn", type: "button", onClick: reload }, "Reload");
+  if (!file) {
+    return h("section", { className: "ui-config", "aria-label": "Config file" }, head,
+      problem ? h(Fragment, null, h("div", { className: "ui-box", "data-tone": "bad", role: "alert" }, problem), h("div", { className: "ui-config-acts" }, reloadButton)) : h(Skeleton, { shape: "rows", lines: 6 }));
+  }
+  const save = (e) => {
+    e.preventDefault();
+    if (gate.busy || applyOnly) return;
+    // Save again leaves with its box, so the focus goes to the text rather than to nowhere.
+    if (changed) area.current.focus();
+    setErrors([]);
+    setChanged("");
+    gate.send({ key: "save", cliOnly: () => cli.refuse("config apply"), url: "/api/config", method: "PUT", body: JSON.stringify({ text, version: file.version }), label: "Save the config file", name: "config.yaml",
+      refused: (got) => {
+        if (got.status === 409 && got.errors[0] && got.errors[0].reason === "changed") return setChanged(got.problem) || true;
+        if (got.status !== 400 || !got.errors.length) return false;
+        return setErrors(lineErrors(got.errors)) || true;
+      },
+      done: (saved) => {
+        show({ file: saved });
+        if (onSaved) onSaved(saved);
+      } });
+  };
+  const jump = (n) => {
+    const rows = text.split("\n");
+    const start = rows.slice(0, n - 1).reduce((at, r) => at + r.length + 1, 0);
+    area.current.focus();
+    area.current.setSelectionRange(start, start + (rows[n - 1] || "").length);
+  };
+  const at = {};
+  errors.forEach((e) => { if (e.line) at[e.line] = at[e.line] ? at[e.line] + "; " + e.detail : e.detail; });
+  const busy = gate.busy ? "true" : undefined;
+  return h("section", { className: "ui-config", "aria-label": "Config file" }, head,
+    h("p", { className: "ui-config-note" }, "Secret values show as ", h("code", null, file.hidden), ". Leave one as it is and its value is kept; type over it to change it."),
+    h("form", { className: "ui-config-form", method: "dialog", autoComplete: "off", "aria-label": "Edit the config file", "aria-busy": busy, onSubmit: save },
+      h("noscript", null, h("p", { className: "ui-config-note" }, "Saving the config file needs JavaScript.")),
+      h("input", { type: "hidden", name: "version", value: file.version }),
+      h("div", { className: "ui-config-edit" },
+        h("ol", { className: "ui-config-lines", "aria-hidden": "true", ref: gutter }, text.split("\n").map((_, i) => h("li", { key: i, "data-tone": at[i + 1] ? "bad" : undefined, title: at[i + 1] }, String(i + 1)))),
+        h("textarea", { className: "ui-config-text", id: id + "-text", name: "text", rows: 16, wrap: "off", spellCheck: false, autoComplete: "off", autoCapitalize: "off", "aria-label": "config.yaml",
+          "aria-invalid": errors.length ? "true" : undefined, "aria-describedby": errors.length ? id + "-errors" : undefined, value: text, ref: area,
+          onChange: (e) => setText(e.target.value), onScroll: (e) => { gutter.current.scrollTop = e.target.scrollTop; } })),
+      errors.length ? h("ul", { className: "ui-config-errors", id: id + "-errors", role: "alert", "aria-label": "Not saved" }, errors.map((e, i) => h("li", { key: i },
+        e.line ? h(Fragment, null, h("button", { className: "ui-config-at", type: "button", onClick: () => jump(e.line) }, "Line " + e.line), " ") : null, e.detail))) : null,
+      changed ? h("div", { className: "ui-box ui-config-changed", "data-tone": "warn", role: "alert" }, h("span", null, changed),
+        h("div", { className: "ui-config-again" }, h("button", { className: "ui-btn", type: "submit" }, "Save again"), h("button", { className: "ui-btn", type: "button", onClick: reload }, "Reload"))) : null,
+      h("div", { className: "ui-config-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": busy, disabled: applyOnly || undefined, "aria-describedby": applyOnly ? id + "-cli" : undefined }, "Save"), reloadButton),
+      applyOnly ? h(CliOnly, { id: id + "-cli", command: cli.command, cmd: "config apply" }) : null,
+      said(gate.problem)),
+    gate.dialog,
+    dropping ? h(Dialog, { id: id + "-drop", title: "Drop your edits and load the config file again?", open: true, confirm: { label: "Reload", variant: "danger" }, onClose: () => setDropping(false), onConfirm: read }) : null);
 }
 
 // LicenseBadge is license show's word, Free, Trial or Licensed, in the warn colour when the answer warns (ADR-L3).
@@ -563,23 +721,25 @@ export function LicenseBadge({ state, warn }) {
 }
 
 // LicensePanel is the License panel of the top bar, from the License section's parts: the badge, license show's sentence as given, the add-license part, the app's buttons and the features.
-export function LicensePanel({ show = {}, add, actions = [] }) {
+// commands is as the License section's.
+export function LicensePanel({ show = {}, add, actions = [], commands }) {
+  const cli = useCliOnly(commands, !!add);
   const { state, warn, sentence, features = [], counts } = show;
   return h("div", { className: "ui-license-panel", "data-state": state },
     h("div", { className: "ui-license-top" }, h("b", { className: "ui-pop-title" }, "License"), h(LicenseBadge, { state, warn })),
     sentence ? h("p", { className: "ui-license-sentence" }, sentence) : null,
-    add || actions.length ? h("div", { className: "ui-license-acts" }, add ? h(LicenseAdd, { id: "license-add-panel", ...add }) : null, actions.map((a) => h(Button, { key: a.label, ...a }))) : null,
+    add || actions.length ? h("div", { className: "ui-license-acts" }, add ? h(LicenseAdd, { id: "license-add-panel", ...add, commands: cli.data }) : null, actions.map((a) => h(Button, { key: a.label, ...a }))) : null,
     features.length ? h(LicenseFeatures, { features, counts }) : null);
 }
 
 // LicenseLight is the license badge of the top bar: license show's word as a link to href (the app's Settings page) that opens the License panel.
-export function LicenseLight({ id = "license", href = "#", show = {}, add, actions, open: initial = false }) {
+export function LicenseLight({ id = "license", href = "#", show = {}, add, actions, open: initial = false, commands }) {
   const { open, box, btn, onKeyDown, toggle, space } = usePop(initial);
   return h("div", { className: "ui-light ui-license-light", ref: box, onKeyDown },
     h("a", { className: "ui-light-btn", href, ref: btn, role: "button", "aria-controls": id + "-pop", "aria-expanded": String(open), "aria-haspopup": "dialog", title: "License", onClick: toggle, onKeyDown: space },
       h("span", { className: "ui-sr" }, "License: "), h(LicenseBadge, { state: show.state, warn: show.warn }), show.sentence ? h("span", { className: "ui-sr" }, ". " + show.sentence) : null),
     h("div", { className: "ui-pop ui-license-pop", id: id + "-pop", role: "dialog", "aria-label": "License", tabIndex: -1, hidden: !open, ref: (el) => { if (el && open && !el.contains(document.activeElement)) el.focus(); } },
-      h(LicensePanel, { show, add, actions })));
+      h(LicensePanel, { show, add, actions, commands })));
 }
 
 export function Drawer({ id, title, open, onClose, children }) {
