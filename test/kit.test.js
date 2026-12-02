@@ -854,8 +854,10 @@ test("Save again in the changed box sends the save again, and takes the box away
   const p = page("http://localhost/settings", [section], { post: () => answers.shift() });
   p.fire("submit", form);
   await tick();
+  El.focused = null;
   p.fire("submit", form, { submitter: form.querySelector("[data-ui-config-changed] button[type=submit]") });
   assert.equal(form.querySelector("[data-ui-config-changed]"), null);
+  assert.equal(El.focused, form.querySelector("textarea"), "the focus goes to the text, not with the button");
   await tick();
   assert.equal(p.sent.length, 2);
   assert.ok(section.parent.querySelector("dialog.ui-dialog").open, "the second try asks the Question");
@@ -883,4 +885,14 @@ test("Read again on a lazy section asks before it drops edits in its config text
   answer(dlg, "confirm");
   assert.equal(p.fetches.at(-1), "/part/settings/config?fresh=1");
   assert.equal(p.fetches.length, before + 1);
+});
+
+test("a 409 changed without a detail says its message, else what the server answered, as React does", async () => {
+  for (const [problem, want] of [[{ type: "refused", reason: "changed", message: "the config moved on" }, "the config moved on"], [{ type: "refused", reason: "changed" }, "The server answered 409 Conflict"]]) {
+    const { section, form } = configSection();
+    const p = page("http://localhost/settings", [section], { post: () => [409, { kind: "Error", data: null, errors: [problem] }, "Conflict"] });
+    p.fire("submit", form);
+    await tick();
+    assert.equal(refusal(form).changed, want);
+  }
 });

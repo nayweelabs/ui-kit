@@ -190,9 +190,22 @@ test("Save again in the changed box sends the save again, and the form never let
   await settle();
   await press(form, m.box.querySelector(".ui-config-changed button[type=submit]"));
   await settle();
+  assert.equal(document.activeElement, m.box.querySelector("textarea"), "the focus goes to the text, not with the button");
   assert.equal(sent.length, 2);
   assert.equal(sent[1].body, sent[0].body);
   assert.equal(m.box.querySelector(".ui-config-changed"), null, "the box goes with the next try");
   assert.ok(m.box.querySelector("dialog"), "the second try asks the Question");
   m.done();
+});
+
+test("a 409 changed without a detail says its message, else what the server answered, as kit.js does", async () => {
+  for (const [problem, want] of [[{ type: "refused", reason: "changed", message: "the config moved on" }, "the config moved on"], [{ type: "refused", reason: "changed" }, "The server answered 409 Conflict"]]) {
+    door([409, { kind: "Error", data: null, errors: [problem] }, "Conflict"]);
+    const m = await mount(h(ConfigEditor, { file }));
+    const form = m.box.querySelector("form");
+    await press(form, form.querySelector("button[type=submit]"));
+    await settle();
+    assert.equal(m.box.querySelector(".ui-config-changed span").textContent, want);
+    m.done();
+  }
 });

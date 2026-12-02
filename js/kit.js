@@ -498,6 +498,12 @@
     });
   }
 
+  // problemOf is the words of a failed answer, as React's are: its first problem's detail, else the status the server answered.
+  function problemOf(res, body) {
+    var p = body && body.errors && body.errors[0];
+    return p && (p.detail || p.message) || "The server answered " + res.status + (res.statusText ? " " + res.statusText : "");
+  }
+
   function post(btn, req, confirm) {
     var url = req.url;
     if (confirm) url += (url.indexOf("?") < 0 ? "?" : "&") + "confirm=" + encodeURIComponent(confirm);
@@ -517,9 +523,8 @@
             function () { post(btn, req, q.id); });
         }
         if (!res.ok) {
-          if (req.refused && req.refused(res.status, body)) return;
-          var p = body && body.errors && body.errors[0];
-          return tell(btn, p && (p.detail || p.message) || "The server answered " + res.status + (res.statusText ? " " + res.statusText : ""));
+          if (req.refused && req.refused(res, body)) return;
+          return tell(btn, problemOf(res, body));
         }
         reloadHere(btn);
       });
@@ -559,14 +564,16 @@
   // Reload asks before it drops edits.
   function saveConfig(form) {
     if (form.getAttribute("aria-busy") === "true") return;
+    // Save again leaves with its box, so the focus goes to the text rather than to nowhere.
+    if (form.querySelector("[data-ui-config-changed]")) form.querySelector("textarea").focus();
     refuseConfig(form, [], "");
     post(form, {
       url: form.getAttribute("data-ui-put"), method: "PUT",
       body: JSON.stringify({ text: form.querySelector("textarea").value, version: form.querySelector("input[name=version]").value }),
-      refused: function (status, body) {
+      refused: function (res, body) {
         var errors = (body && body.errors) || [];
-        if (status === 409 && errors[0] && errors[0].reason === "changed") return refuseConfig(form, [], errors[0].detail || "Nothing was saved: the config file changed since it was read.");
-        if (status !== 400 || !errors.length) return false;
+        if (res.status === 409 && errors[0] && errors[0].reason === "changed") return refuseConfig(form, [], problemOf(res, body));
+        if (res.status !== 400 || !errors.length) return false;
         return refuseConfig(form, errors.map(function (p) {
           var at = p.at && p.at[0];
           return { line: (at && at.line) || 0, detail: p.detail || p.message || "" };

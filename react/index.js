@@ -612,6 +612,8 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
   const save = (e) => {
     e.preventDefault();
     if (gate.busy) return;
+    // Save again leaves with its box, so the focus goes to the text rather than to nowhere.
+    if (changed) area.current.focus();
     setErrors([]);
     setChanged("");
     gate.send({ key: "save", url: "/api/config", method: "PUT", body: JSON.stringify({ text, version: file.version }), label: "Save the config file", name: "config.yaml",
