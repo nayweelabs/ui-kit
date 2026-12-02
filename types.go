@@ -511,4 +511,6 @@ type Page struct {
 	Footer Footer
 	Build  *Build // nil draws no preview banner; a build that is not Released draws it above the top bar
 	Full   string // the address of this page drawn whole on the server: a browser without JavaScript goes there, for pages with lazy sections
+	// Command is the app's command in a terminal, such as nw-example: kit.js names it in the line of an action this machine made CLI only ("run nw-example config apply in a terminal").
+	Command string
 }

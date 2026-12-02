@@ -1,4 +1,4 @@
-/* ui-kit/js/kit.js: theme switch, cards/list toggle, fold, tabs, lazy sections, carried links, status lights, asking before a form is sent, feature switches, the add-license form and the config file's Save that speak serve's confirm gate, and the small helpers of the field, id and dialog parts.
+/* ui-kit/js/kit.js: theme switch, cards/list toggle, fold, tabs, lazy sections, carried links, status lights, asking before a form is sent, feature switches, the add-license form and the config file's Save that speak serve's confirm gate, actions a machine made CLI only, and the small helpers of the field, id and dialog parts.
    No app logic and no data. Every part works without it; this only saves a reload. Load it in <head> without defer. */
 (function () {
   "use strict";
@@ -220,7 +220,7 @@
     var switching = t.closest("button[data-ui-post]");
     if (switching && window.fetch) {
       e.preventDefault();
-      if (switching.getAttribute("aria-busy") !== "true") post(switching, { url: switching.getAttribute("data-ui-post") });
+      if (switching.getAttribute("aria-busy") !== "true" && switching.getAttribute("aria-disabled") !== "true") post(switching, { url: switching.getAttribute("data-ui-post") });
       return;
     }
     var fold = t.closest("[data-ui-fold]");
@@ -379,6 +379,7 @@
         initFolds(box);
         initSectionFolds(box);
         initLights(box);
+        initCliOnly(box);
         carry(box);
       });
     }, function (err) {
@@ -536,7 +537,7 @@
 
   // addLicense posts the add-license form's file, the picked file or else the pasted text, as the body to its data-ui-post, with ?org=true when "for every app it names" is chosen.
   function addLicense(form) {
-    if (form.getAttribute("aria-busy") === "true") return;
+    if (form.getAttribute("aria-busy") === "true" || cliOnlyIn(form)) return;
     var file = form.querySelector("input[type=file]"), pasted = form.querySelector("textarea"), org = form.querySelector("input[value=org]");
     var picked = file && file.files && file.files[0];
     var req = { url: form.getAttribute("data-ui-post") + (org && org.checked ? "?org=true" : "") };
@@ -552,6 +553,58 @@
     }, function (err) { stop("The file could not be read (" + err.message + ")"); });
   }
 
+  // CLI only (ADR-S04): an action marked data-ui-cli="<command>" (the config file's Save, a feature switch, the add-license form's button) runs that thing-first command over HTTP.
+  // When GET /api/cli-only names it (mankit/v3 cli-only), the machine refuses it over HTTP, so the action shows as disabled with a line under its buttons or table that says to run it in a terminal,
+  // with the app's command from the page's data-ui-command. The list is read once, and only on a page with such an action; when it fails, as on an older server with no such route, nothing is disabled.
+  var cliOnlyList;
+  function readCliOnly() {
+    if (!cliOnlyList) {
+      cliOnlyList = fetch("/api/cli-only", { credentials: "same-origin", headers: { "Accept": "application/json" } }).then(function (res) {
+        return res.ok ? res.json() : null;
+      }).then(function (body) {
+        return body && body.kind === "CliOnlyList" && body.data && Array.isArray(body.data.commands) ? body.data.commands : [];
+      }, function () { return []; });
+    }
+    return cliOnlyList;
+  }
+
+  function initCliOnly(within) {
+    var scope = within || document;
+    if (!window.fetch || !scope.querySelector("[data-ui-cli]")) return;
+    readCliOnly().then(function (list) {
+      scope.querySelectorAll("[data-ui-cli]").forEach(function (b) {
+        var cmd = b.getAttribute("data-ui-cli");
+        if (list.indexOf(cmd) >= 0) markCliOnly(b, cmd);
+      });
+    });
+  }
+
+  // markCliOnly disables b, a switch with aria-disabled so it keeps its focus and says why, and puts the CLI-only line after its buttons or table once per command.
+  function markCliOnly(b, cmd) {
+    if (b.getAttribute("role") === "switch") {
+      b.setAttribute("aria-disabled", "true");
+      b.setAttribute("title", "CLI only on this machine");
+    } else {
+      b.setAttribute("disabled", "");
+    }
+    var at = b.closest(".ui-config-acts, .ui-license-acts, table") || b;
+    var holder = at.parentNode;
+    if (holder.querySelector('[data-ui-cli-said="' + cmd + '"]')) return;
+    var app = document.body.getAttribute("data-ui-command");
+    var line = el("p", { class: "ui-cli-only", "data-ui-cli-said": cmd });
+    line.appendChild(document.createTextNode("CLI only on this machine: run " + (app ? "" : "the app's ")));
+    line.appendChild(el("code", {}, app ? app + " " + cmd : cmd));
+    line.appendChild(document.createTextNode(" in a terminal"));
+    var next = at.nextSibling;
+    while (next && next.hasAttribute && next.hasAttribute("data-ui-cli-said")) next = next.nextSibling;
+    holder.insertBefore(line, next);
+  }
+
+  // cliOnlyIn says whether scope holds an action marked CLI only, so its post is not sent.
+  function cliOnlyIn(scope) {
+    return !!scope.querySelector("[data-ui-cli][disabled]");
+  }
+
   // reloadHere draws el's lazy section, or the page, again from the server.
   function reloadHere(el) {
     var box = el.closest(".ui-lazy[data-ui-src]");
@@ -563,7 +616,7 @@
   // a refusal at lines (400) lists each problem with its line and marks the line number; one refused as changed (409: the file moved on, or a yes that came too late) shows its detail with Save again and Reload;
   // Reload asks before it drops edits.
   function saveConfig(form) {
-    if (form.getAttribute("aria-busy") === "true") return;
+    if (form.getAttribute("aria-busy") === "true" || cliOnlyIn(form)) return;
     // Save again leaves with its box, so the focus goes to the text rather than to nowhere.
     if (form.querySelector("[data-ui-config-changed]")) form.querySelector("textarea").focus();
     refuseConfig(form, [], "");
@@ -766,6 +819,7 @@
     initSectionFolds();
     initLights();
     initLazy();
+    initCliOnly();
     document.addEventListener("click", onClick);
     document.addEventListener("keydown", tabKey);
     document.addEventListener("keydown", onKey);

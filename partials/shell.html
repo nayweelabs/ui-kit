@@ -17,7 +17,7 @@
 <noscript><meta http-equiv="refresh" content="0; url={{.}}"></noscript>{{end}}
 {{.Head}}
 </head>
-<body class="ui-page"{{if .Wide}} data-wide{{end}}>
+<body class="ui-page"{{if .Wide}} data-wide{{end}}{{with .Command}} data-ui-command="{{.}}"{{end}}>
 {{- with .Build}}{{if not .Released}}
 {{template "ui/preview-banner" .}}{{end}}{{end}}
 {{template "ui/bar" .Bar}}

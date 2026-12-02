@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/ElderlyGate/ui-kit v0.0.0
-	go.naywee.com/contracts/v2 v2.5.1-0.20261202073349-04a0db53ab03
+	go.naywee.com/contracts/v2 v2.5.1-0.20261202102002-b46a0fd0122e
 )
 
 require (

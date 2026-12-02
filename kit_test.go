@@ -98,6 +98,17 @@ func TestShellDrawsAWholePage(t *testing.T) {
 	}
 }
 
+// The app's command goes on the body, where kit.js reads it for the line of an action made CLI only, and in no other place.
+func TestShellGivesKitJSTheAppsCommand(t *testing.T) {
+	var b bytes.Buffer
+	if err := kit.Render(&b, "ui/shell", kit.Page{Bar: kit.Bar{App: "Example"}, Command: "nw-example"}); err != nil {
+		t.Fatal(err)
+	}
+	if page := b.String(); !strings.Contains(page, `<body class="ui-page" data-ui-command="nw-example">`) || strings.Count(page, "nw-example") != 1 {
+		t.Errorf("page does not give the command once, on the body:\n%s", page)
+	}
+}
+
 func TestShellDrawsThePreviewBannerOnlyForABuildThatIsNotARelease(t *testing.T) {
 	page := func(b *kit.Build) string {
 		var w bytes.Buffer
@@ -624,6 +635,7 @@ func TestTheBarBadgeOpensTheLicensePanel(t *testing.T) {
 }
 
 // Each feature row gets a switch drawn from license show's row: it posts to mankit's feature route, enable when off and disable when on, where serve's gate asks.
+// Each names the command it runs, feature enable or disable (data-ui-cli), which kit.js disables when GET /api/cli-only names it.
 // A row a license locks (by: license, as the State column says) has a locked switch that keeps focus and says why; a free feature off by switch or default switches as any other.
 func TestFeatureSwitchesPostToTheFeatureRouteAndALicenseLocksWithItsReason(t *testing.T) {
 	rows := []kit.LicenseFeature{
@@ -641,9 +653,9 @@ func TestFeatureSwitchesPostToTheFeatureRouteAndALicenseLocksWithItsReason(t *te
 		`<th scope="col">Switch</th>`,
 		`<button class="ui-license-switch" type="button" role="switch" aria-checked="false" aria-disabled="true" title="Locked: needs a license or trial"><svg viewBox="0 0 16 16"`,
 		`<path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg><span class="ui-sr">Live events</span></button>`,
-		`<button class="ui-license-switch" type="button" role="switch" aria-checked="true" data-ui-post="/api/features/layout/disable" data-ui-post-name="layout" data-ui-post-label="Switch off"><span class="ui-sr">Layout</span></button>`,
-		`<button class="ui-license-switch" type="button" role="switch" aria-checked="false" data-ui-post="/api/features/tracing/enable" data-ui-post-name="tracing" data-ui-post-label="Switch on"><span class="ui-sr">Tracing</span></button>`,
-		`<button class="ui-license-switch" type="button" role="switch" aria-checked="false" data-ui-post="/api/features/preview/enable" data-ui-post-name="preview" data-ui-post-label="Switch on"><span class="ui-sr">preview</span></button>`,
+		`<button class="ui-license-switch" type="button" role="switch" aria-checked="true" data-ui-post="/api/features/layout/disable" data-ui-post-name="layout" data-ui-post-label="Switch off" data-ui-cli="feature disable"><span class="ui-sr">Layout</span></button>`,
+		`<button class="ui-license-switch" type="button" role="switch" aria-checked="false" data-ui-post="/api/features/tracing/enable" data-ui-post-name="tracing" data-ui-post-label="Switch on" data-ui-cli="feature enable"><span class="ui-sr">Tracing</span></button>`,
+		`<button class="ui-license-switch" type="button" role="switch" aria-checked="false" data-ui-post="/api/features/preview/enable" data-ui-post-name="preview" data-ui-post-label="Switch on" data-ui-cli="feature enable"><span class="ui-sr">preview</span></button>`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("license lacks %q:\n%s", want, html)

@@ -21,7 +21,7 @@
 {{- with $.Changed}}
 <div class="ui-box ui-config-changed" data-tone="warn" role="alert" data-ui-config-changed><span>{{.}}</span><div class="ui-config-again"><button class="ui-btn" type="submit">Save again</button><button class="ui-btn" type="button" data-ui-config-reload>Reload</button></div></div>
 {{- end}}
-<div class="ui-config-acts"><button class="ui-btn" type="submit" data-variant="primary">Save</button><button class="ui-btn" type="button" data-ui-config-reload>Reload</button></div>
+<div class="ui-config-acts"><button class="ui-btn" type="submit" data-variant="primary" data-ui-cli="config apply">Save</button><button class="ui-btn" type="button" data-ui-config-reload>Reload</button></div>
 </form>
 {{- else}}
 <div class="ui-box" data-tone="bad" role="alert">{{orDefault "The config file could not be read." $.Problem}}</div>
