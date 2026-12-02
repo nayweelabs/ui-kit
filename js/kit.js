@@ -606,12 +606,15 @@
     b.setAttribute("aria-describedby", line.getAttribute("id"));
   }
 
-  // cliOnlyRefused marks the action of from (a switch, or the form holding it) CLI only when the server refused it as such: the list was read before the machine made it CLI only.
+  // cliOnlyRefused marks the command of from (a switch, or the form holding it) CLI only when the server refused it as such, the list having been read before the machine made it CLI only:
+  // every action on the page that runs it, as React marks every action of the part.
   function cliOnlyRefused(from, res, body) {
     var p = body && body.errors && body.errors[0];
     if (res.status !== 403 || !p || p.reason !== "cli_only") return;
     var b = from.hasAttribute("data-ui-cli") ? from : from.querySelector("[data-ui-cli]");
-    if (b) markCliOnly(b, b.getAttribute("data-ui-cli"));
+    if (!b) return;
+    var cmd = b.getAttribute("data-ui-cli");
+    document.querySelectorAll('[data-ui-cli="' + cmd + '"]').forEach(function (a) { markCliOnly(a, cmd); });
   }
 
   // cliOnlyIn says whether scope holds an action marked CLI only, so its post is not sent.

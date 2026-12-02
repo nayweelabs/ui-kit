@@ -16,7 +16,8 @@ function compound(text) {
 }
 
 function matcher(selector) {
-  const alternatives = selector.split(",").map((s) => s.trim().split(/\s+/).map(compound));
+  // Compounds are split at spaces outside brackets, so an attribute's value may hold a space, as [data-ui-cli="feature enable"].
+  const alternatives = selector.split(",").map((s) => s.trim().match(/(?:[^\s\[]+|\[[^\]]*\])+/g).map(compound));
   return (el) => alternatives.some((parts) => {
     if (!parts[parts.length - 1](el)) return false;
     let i = parts.length - 2;
@@ -1014,3 +1015,21 @@ for (const [cmd, r] of Object.entries(cliDoc.refused)) {
     assert.equal(b.getAttribute("aria-describedby"), scope.querySelector(".ui-cli-only").getAttribute("id"));
   });
 }
+
+test("a click refused as CLI only marks every action on the page that runs the same command", async () => {
+  const r = cliDoc.refused["feature enable"];
+  const first = switchTable("tracing", false), second = switchTable("preview", false);
+  first.btn.setAttribute("data-ui-cli", "feature enable");
+  second.btn.setAttribute("data-ui-cli", "feature enable");
+  first.table.querySelector("table").appendChild(second.btn);
+  const p = page("http://localhost/settings", [first.table], { post: () => [r.status, r.body, r.statusText] });
+  p.fire("click", first.btn);
+  await tick();
+  assert.deepEqual([first.btn, second.btn].map((b) => b.getAttribute("aria-disabled")), ["true", "true"]);
+  const line = first.table.querySelectorAll(".ui-cli-only");
+  assert.equal(line.length, 1, "one line for the command");
+  assert.deepEqual([first.btn, second.btn].map((b) => b.getAttribute("aria-describedby")), [line[0].getAttribute("id"), line[0].getAttribute("id")]);
+  p.fire("click", second.btn);
+  await tick();
+  assert.equal(p.sent.length, 1, "the second switch posts nothing");
+});
