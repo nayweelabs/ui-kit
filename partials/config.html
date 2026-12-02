@@ -1,0 +1,31 @@
+{{/* Config file: the app's config.yaml from mankit's config door, editable in a Settings tab. */}}
+
+{{define "ui/config-editor" -}}
+{{- $id := orDefault "config-file" .ID -}}
+<section class="ui-config" aria-label="Config file">
+<div class="ui-config-head"><h3>Config file</h3>{{with .File}}<code class="ui-config-path">{{.Path}}</code>{{end}}</div>
+{{- with .File}}
+<p class="ui-config-note">Secret values show as <code>{{.Hidden}}</code>. Leave one as it is and its value is kept; type over it to change it.</p>
+<form class="ui-config-form" method="dialog" autocomplete="off" aria-label="Edit the config file" data-ui-config-form data-ui-put="/api/config" data-ui-post-name="config.yaml" data-ui-post-label="Save the config file">
+<noscript><p class="ui-config-note">Saving the config file needs JavaScript.</p></noscript>
+<input type="hidden" name="version" value="{{.Version}}">
+<div class="ui-config-edit"><ol class="ui-config-lines" aria-hidden="true">{{range $.Lines}}<li{{with .Errors}} data-tone="bad" title="{{.}}"{{end}}>{{.N}}</li>{{end}}</ol><textarea class="ui-config-text" id="{{$id}}-text" name="text" rows="16" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="config.yaml"{{if $.Errors}} aria-invalid="true" aria-describedby="{{$id}}-errors"{{end}}>
+{{.Text}}</textarea></div>
+{{- with $.Errors}}
+<ul class="ui-config-errors" id="{{$id}}-errors" role="alert" aria-label="Not saved">
+{{- range .}}
+<li>{{if .Line}}<button class="ui-config-at" type="button" data-ui-line="{{.Line}}">Line {{.Line}}</button> {{end}}{{.Detail}}</li>
+{{- end}}
+</ul>
+{{- end}}
+{{- with $.Changed}}
+<div class="ui-box ui-config-changed" data-tone="warn" role="alert" data-ui-config-changed><span>{{.}}</span><div class="ui-config-again"><button class="ui-btn" type="submit">Save again</button><button class="ui-btn" type="button" data-ui-config-reload>Reload</button></div></div>
+{{- end}}
+<div class="ui-config-acts"><button class="ui-btn" type="submit" data-variant="primary">Save</button><button class="ui-btn" type="button" data-ui-config-reload>Reload</button></div>
+</form>
+{{- else}}
+<div class="ui-box" data-tone="bad" role="alert">{{orDefault "The config file could not be read." $.Problem}}</div>
+<div class="ui-config-acts"><button class="ui-btn" type="button" data-ui-config-reload>Reload</button></div>
+{{- end}}
+</section>
+{{- end}}

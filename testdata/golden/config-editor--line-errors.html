@@ -1,0 +1,21 @@
+<section class="ui-config" aria-label="Config file">
+<div class="ui-config-head"><h3>Config file</h3><code class="ui-config-path">/home/ada/.config/example/config.yaml</code></div>
+<p class="ui-config-note">Secret values show as <code>&lt;hidden&gt;</code>. Leave one as it is and its value is kept; type over it to change it.</p>
+<form class="ui-config-form" method="dialog" autocomplete="off" aria-label="Edit the config file" data-ui-config-form data-ui-put="/api/config" data-ui-post-name="config.yaml" data-ui-post-label="Save the config file">
+<noscript><p class="ui-config-note">Saving the config file needs JavaScript.</p></noscript>
+<input type="hidden" name="version" value="sha256:3f1c0a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a19">
+<div class="ui-config-edit"><ol class="ui-config-lines" aria-hidden="true"><li>1</li><li>2</li><li data-tone="bad" title="confirm.move: &#34;maybe&#34; is not one of name, yes-no, never">3</li><li>4</li><li data-tone="bad" title="port: 99999 is out of range">5</li><li>6</li></ol><textarea class="ui-config-text" id="config-errors-text" name="text" rows="16" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="config.yaml" aria-invalid="true" aria-describedby="config-errors-errors">
+# example&#39;s settings
+confirm:
+  move: yes-no
+token: &lt;hidden&gt;
+port: 7790
+</textarea></div>
+<ul class="ui-config-errors" id="config-errors-errors" role="alert" aria-label="Not saved">
+<li><button class="ui-config-at" type="button" data-ui-line="3">Line 3</button> confirm.move: &#34;maybe&#34; is not one of name, yes-no, never</li>
+<li><button class="ui-config-at" type="button" data-ui-line="5">Line 5</button> port: 99999 is out of range</li>
+<li>the app&#39;s check failed</li>
+</ul>
+<div class="ui-config-acts"><button class="ui-btn" type="submit" data-variant="primary">Save</button><button class="ui-btn" type="button" data-ui-config-reload>Reload</button></div>
+</form>
+</section>

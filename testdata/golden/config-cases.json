@@ -1,0 +1,56 @@
+{
+ "changed": {
+  "id": "config-changed",
+  "file": {
+   "path": "/home/ada/.config/example/config.yaml",
+   "text": "# example's settings\nconfirm:\n  move: yes-no\ntoken: \u003chidden\u003e\nport: 7790\n",
+   "version": "sha256:3f1c0a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a19",
+   "hidden": "\u003chidden\u003e"
+  },
+  "changed": "nothing was written: the config changed since it was read; read it again and make the change on what it holds now"
+ },
+ "line-errors": {
+  "id": "config-errors",
+  "file": {
+   "path": "/home/ada/.config/example/config.yaml",
+   "text": "# example's settings\nconfirm:\n  move: yes-no\ntoken: \u003chidden\u003e\nport: 7790\n",
+   "version": "sha256:3f1c0a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a19",
+   "hidden": "\u003chidden\u003e"
+  },
+  "errors": [
+   {
+    "line": 3,
+    "detail": "confirm.move: \"maybe\" is not one of name, yes-no, never"
+   },
+   {
+    "line": 5,
+    "detail": "port: 99999 is out of range"
+   },
+   {
+    "detail": "the app's check failed"
+   }
+  ]
+ },
+ "loaded": {
+  "id": "config-loaded",
+  "file": {
+   "path": "/home/ada/.config/example/config.yaml",
+   "text": "# example's settings\nconfirm:\n  move: yes-no\ntoken: \u003chidden\u003e\nport: 7790\n",
+   "version": "sha256:3f1c0a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a19",
+   "hidden": "\u003chidden\u003e"
+  }
+ },
+ "no-file": {
+  "id": "config-none",
+  "file": {
+   "path": "/home/ada/.config/example/config.yaml",
+   "text": "",
+   "version": "",
+   "hidden": "\u003chidden\u003e"
+  }
+ },
+ "unreadable": {
+  "id": "config-unreadable",
+  "problem": "config.yaml line 4: the key port is written twice; mend the file by hand, or write a whole new one with example config apply"
+ }
+}
