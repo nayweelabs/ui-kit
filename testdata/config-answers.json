@@ -1,0 +1,51 @@
+{
+ "about": "mankit's config door's answers to PUT /api/config, and what the Config file section makes of each: a Question to ask, problems at their lines, the file changed since it was read, a problem's words to show, or saved. test/kit.test.js (kit.js) and react/config.test.js (React) both read every case. A case without body answers no JSON.",
+ "cases": [
+  {
+   "name": "the Question that always asks the name",
+   "status": 428,
+   "body": {"apiVersion": "elderlygate/contracts/question/v1", "kind": "Question", "data": {"id": "q-config-1", "action": "settings", "system": true, "style": "type_name", "detail": "Replace this app's config /home/ada/.config/example/config.yaml with the text sent, whole?"}, "errors": []},
+   "want": {"question": {"detail": "Replace this app's config /home/ada/.config/example/config.yaml with the text sent, whole?", "typeName": true}}
+  },
+  {
+   "name": "a refusal at two lines and one with no line",
+   "status": 400,
+   "body": {"kind": "Error", "data": null, "errors": [
+    {"apiVersion": "elderlygate/contracts/problem/v1", "kind": "Problem", "type": "refused", "reason": "out_of_range", "detail": "port: 99999 is out of range", "at": [{"line": 5, "path": "port"}]},
+    {"apiVersion": "elderlygate/contracts/problem/v1", "kind": "Problem", "type": "refused", "reason": "unknown_key", "detail": "colour: no such key", "at": [{"line": 2, "path": "colour"}, {"line": 9}]},
+    {"apiVersion": "elderlygate/contracts/problem/v1", "kind": "Problem", "type": "refused", "detail": "the app's check failed"}
+   ]},
+   "want": {"errors": [{"line": 5, "detail": "port: 99999 is out of range"}, {"line": 2, "detail": "colour: no such key"}, {"line": 0, "detail": "the app's check failed"}]}
+  },
+  {
+   "name": "a file changed since it was read",
+   "status": 409,
+   "body": {"kind": "Error", "data": null, "errors": [{"apiVersion": "elderlygate/contracts/problem/v1", "kind": "Problem", "type": "refused", "reason": "changed", "detail": "nothing was written: the config changed since it was read"}]},
+   "want": {"changed": true}
+  },
+  {
+   "name": "a 409 for another reason",
+   "status": 409,
+   "body": {"kind": "Error", "data": null, "errors": [{"apiVersion": "elderlygate/contracts/problem/v1", "kind": "Problem", "type": "refused", "reason": "duplicate", "detail": "another write holds the config"}]},
+   "want": {"problem": "another write holds the config"}
+  },
+  {
+   "name": "a failure of the app",
+   "status": 500,
+   "body": {"kind": "Error", "data": null, "errors": [{"apiVersion": "elderlygate/contracts/problem/v1", "kind": "Problem", "type": "failed", "detail": "the config was written, but reading it back failed"}]},
+   "want": {"problem": "the config was written, but reading it back failed"}
+  },
+  {
+   "name": "an answer that is not JSON",
+   "status": 502,
+   "statusText": "Bad Gateway",
+   "want": {"problem": "The server answered 502 Bad Gateway"}
+  },
+  {
+   "name": "saved",
+   "status": 200,
+   "body": {"apiVersion": "elderlygate/mankit/v3", "kind": "ConfigFile", "data": {"path": "/home/ada/.config/example/config.yaml", "text": "port: 7791\n", "version": "sha256:0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c", "hidden": "<hidden>"}, "errors": []},
+   "want": {"done": true}
+  }
+ ]
+}

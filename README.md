@@ -111,6 +111,10 @@ To let people add a license there and in the License panel, the page sets `Add` 
 
 Every product's top bar shows the license badge, free for everyone (ADR-L3): set `kit.Bar.License` to a `kit.LicenseLight` with `Show`, the same `GET /api/license` data, `Href`, the app's Settings page, and in `Add` the add-license part. The badge (`ui/license-badge`, also the Settings card's) says Free, Trial or Licensed from `state`, and only the answer's `warn` gives it the warn colour. kit.js opens the License panel under it (`ui/license-panel`): the badge, the `sentence` as given, the add-license part, the actions and the features table. The kit builds no text and holds no day rule. In React, `<Bar license={{ href, show, add }}>`, or `<LicenseLight>`, `<LicensePanel>` and `<LicenseBadge>` on their own.
 
+### Config file
+
+Every product's Settings has a "Config file" tab (ADR-S4), drawn with `ui/config-editor` from a `kit.ConfigEditor`: in `File` the data of the app's `GET /api/config` as it is (mankit's config door, `settings/cli` Routes; its JSON decodes straight into `kit.ConfigFile`), or, when that failed, its problem's `detail` in `Problem`, which says how to mend the file with `config apply`. What each field means is said once, in the contracts schema (mankit/v3 config-file). The section shows the file's path, a note that secret values show as the `hidden` placeholder and are kept when left as they are, and the text in a plain text area with line numbers. Save sends `PUT /api/config` with `{text, version}` through serve's gate, as a switch posts: kit.js asks the Question in the kit's dialog (`config.yaml` to type, as a config change is a change to the system itself), with no Remember my answer, then sends it again with `confirm=<the Question's id>`. A refusal (400) lists each problem with its `at[0].line` as a button that selects the line, and marks the line number; a file that changed since it was read (409, reason `changed`) says so; any other problem shows its `detail`. A save that went through, and Reload, reload the lazy section, or the page; Reload asks first when the text was edited. `ID` names the text area (`config-file` when empty); `Errors` and `Changed` draw a refused save for the gallery, and an app leaves them out. Without kit.js nothing is saved. In React, `<ConfigEditor>` reads `GET /api/config` itself (or takes `file` or `problem`), draws the saved file from the PUT's answer and hands it to `onSaved`. `testdata/config-answers.json` lists the door's answers and what the section makes of each; kit.js and React are tested against every case, and a test draws the Go cases (`testdata/golden/config-cases.json`) in React against their goldens.
+
 A page that does not use `ui/shell` links `/ui-kit/css/kit.css` and `/ui-kit/js/kit.js` (in `<head>`, without `defer`) and puts `class="ui-page"` on its body.
 
 ## In a Vite app
@@ -135,7 +139,7 @@ Put `class="ui-page"` on `<body>`. The wrappers are plain ES modules with types;
 | `css/kit.css` | the shell and every part; imports `tokens.css` and the fonts |
 | `fonts/` | Hanken Grotesk and IBM Plex Mono (SIL OFL 1.1, licences beside them) |
 | `partials/` | the Go partials, `ui/…` |
-| `js/kit.js` | theme switch, cards/list toggle, fold, tabs, lazy sections, carried links, asking before a form is sent, posts through serve's gate (feature switches, add a license); no app logic |
+| `js/kit.js` | theme switch, cards/list toggle, fold, tabs, lazy sections, carried links, asking before a form is sent, posts through serve's gate (feature switches, add a license, save the config file); no app logic |
 | `react/` | the React wrappers and their types |
 | `test/` | the tests of `kit.js`, in a small stand-in DOM |
 | `kit.go`, `types.go`, `confirm.go` | package `kit`; `confirm.go` holds how a change asks |
@@ -145,7 +149,7 @@ Put `class="ui-page"` on `<body>`. The wrappers are plain ES modules with types;
 ### Partials
 
 Shell: `ui/shell`, `ui/assets`, `ui/preview-banner`, `ui/bar`, `ui/bar-action`, `ui/light`, `ui/rail`, `ui/page-header`, `ui/footer`.
-Parts: `ui/product-card`, `ui/product-row`, `ui/products`, `ui/pr-item`, `ui/pr-list`, `ui/milestones`, `ui/status`, `ui/pill`, `ui/count`, `ui/section`, `ui/error`, `ui/notice`, `ui/empty`, `ui/table`, `ui/ticket`, `ui/button`, `ui/field`, `ui/toolbar`, `ui/view-toggle`, `ui/tabs`, `ui/crumb`, `ui/dialog`, `ui/confirm-settings`, `ui/locations`, `ui/license`, `ui/license-features`, `ui/license-add`, `ui/drawer`, `ui/star`, `ui/skeleton`.
+Parts: `ui/product-card`, `ui/product-row`, `ui/products`, `ui/pr-item`, `ui/pr-list`, `ui/milestones`, `ui/status`, `ui/pill`, `ui/count`, `ui/section`, `ui/error`, `ui/notice`, `ui/empty`, `ui/table`, `ui/ticket`, `ui/button`, `ui/field`, `ui/toolbar`, `ui/view-toggle`, `ui/tabs`, `ui/crumb`, `ui/dialog`, `ui/confirm-settings`, `ui/locations`, `ui/license`, `ui/license-features`, `ui/license-add`, `ui/config-editor`, `ui/drawer`, `ui/star`, `ui/skeleton`.
 Pieces they share: `ui/icon`, `ui/num`, `ui/fact`, `ui/cell`, `ui/read-at`.
 
 A count with an `Icon` (`eye`, `check`, `alert`, `edit`, or any `ui/icon`) is a badge: icon and number in its tone, and its `Label` as a tooltip on hover and on keyboard focus, read out through the same hidden label. With `Href` it is a link, such as to a group further down the page (an anchor inside the page; it opens no new tab).

@@ -394,14 +394,14 @@ function featureWhy(f) {
   return byWords[f.by] || f.by;
 }
 
-// postGated posts to a route behind serve's confirm gate (mankit's feature switches and license add) and reads the answer: a 428 Question ({ question }),
-// a problem's detail ({ problem }, such as refused feature_locked) or the answer that went through ({ data }); confirm is the Question's id, sent with the yes, and body, when given, goes as JSON.
-async function postGated(url, confirm, body) {
+// postGated posts (or sends with method, such as the config file's PUT) to a route behind serve's confirm gate (mankit's feature switches, license add and config door) and reads the answer: a 428 Question ({ question }),
+// a problem's detail with its status and the answer's errors ({ problem, status, errors }, such as refused feature_locked) or the answer that went through ({ data }); confirm is the Question's id, sent with the yes, and body, when given, goes as JSON.
+async function postGated(url, confirm, body, method = "POST") {
   let res;
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   try {
-    res = await fetch(confirm ? url + (url.includes("?") ? "&" : "?") + "confirm=" + encodeURIComponent(confirm) : url, { method: "POST", credentials: "same-origin", headers, body });
+    res = await fetch(confirm ? url + (url.includes("?") ? "&" : "?") + "confirm=" + encodeURIComponent(confirm) : url, { method, credentials: "same-origin", headers, body });
   } catch (err) {
     return { problem: "The page could not reach the server (" + err.message + ")" };
   }
@@ -409,13 +409,13 @@ async function postGated(url, confirm, body) {
   if (res.status === 428 && answer && answer.kind === "Question" && answer.data && answer.data.id) return { question: answer.data };
   if (!res.ok) {
     const p = answer && answer.errors && answer.errors[0];
-    return { problem: (p && (p.detail || p.message)) || "The server answered " + res.status + (res.statusText ? " " + res.statusText : "") };
+    return { problem: (p && (p.detail || p.message)) || "The server answered " + res.status + (res.statusText ? " " + res.statusText : ""), status: res.status, errors: (answer && answer.errors) || [] };
   }
   return { data: answer && answer.data };
 }
 
 // useGate is a part's posts through serve's gate (postGated), as kit.js's post does: send(req) posts req.url with req.body and ignores presses while a post is out (busy is req.key);
-// a Question asks in the kit's Dialog (req.label on the yes, req.name to type for type_name) and posts again with confirm=<its id>; a problem's detail is kept to show; req.done gets what went through.
+// a Question asks in the kit's Dialog (req.label on the yes, req.name to type for type_name) and posts again with confirm=<its id>; a problem is req.refused's to draw when it says so, else its detail is kept to show; req.done gets what went through.
 function useGate(id) {
   const out = useRef(false);
   const [busy, setBusy] = useState(null);
@@ -427,14 +427,14 @@ function useGate(id) {
     out.current = true;
     setBusy(req.key);
     setProblem("");
-    const got = await postGated(req.url, confirm, req.body);
+    const got = await postGated(req.url, confirm, req.body, req.method);
     out.current = false;
     setBusy(null);
     if (got.question) {
       setTyped("");
       return setAsking({ req, q: got.question });
     }
-    if (got.problem) return setProblem(got.problem);
+    if (got.problem) return req.refused && req.refused(got) ? undefined : setProblem(got.problem);
     req.done(got.data);
   };
   const name = asking && asking.q.style === "type_name" ? asking.req.name : "";
@@ -555,6 +555,100 @@ export function License({ show = {}, list = {}, version, switches, add, actions 
       add || actions.length ? h("div", { className: "ui-license-acts" }, add ? h(LicenseAdd, { id: "license-add-section", ...add }) : null,
         actions.map((a) => h(Button, { key: a.label, ...a }))) : null),
     features.length ? h(LicenseFeatures, { features, counts, switches }) : null);
+}
+
+// lineErrors are a refused save's problems as the Config file section lists them: each one's detail at the line of its first place, 0 when it names none.
+const lineErrors = (errors) => errors.map((p) => ({ line: (p.at && p.at[0] && p.at[0].line) || 0, detail: p.detail || p.message || "" }));
+const changedWords = "Nothing was saved: the config file changed since it was loaded. Reload to see what it holds now; that drops your edits.";
+
+// readConfig reads the config file from mankit's GET /api/config: { file }, its data, or { problem }, the detail of what failed, which points to config apply.
+async function readConfig() {
+  let res;
+  try {
+    res = await fetch("/api/config", { credentials: "same-origin", headers: { Accept: "application/json" } });
+  } catch (err) {
+    return { problem: "The page could not reach the server (" + err.message + ")" };
+  }
+  const answer = await res.json().catch(() => null);
+  if (res.ok && answer && answer.kind === "ConfigFile" && answer.data) return { file: answer.data };
+  const p = answer && answer.errors && answer.errors[0];
+  return { problem: (p && (p.detail || p.message)) || "The server answered " + res.status + (res.statusText ? " " + res.statusText : "") };
+}
+
+// ConfigEditor is the Config file section of a Settings page, as "ui/config-editor" draws it: the app's config.yaml from mankit's config door in a text area with line numbers.
+// It reads GET /api/config itself unless file (its data) or problem (the detail of its failure) is given. Save sends PUT /api/config with {text, version} through serve's gate, the way a switch posts:
+// the Question asks in the kit's Dialog, never remembered; a refusal (400) lists each problem at its at[].line and marks the line number, 409 changed says the file moved on, any other problem shows its detail.
+// A saved file is drawn from the answer and handed to onSaved. Reload reads the file again, asking first when the text was edited. errors and changed draw a refused save, as the Go partial's cases do.
+export function ConfigEditor({ id = "config-file", file: given, problem: failed, errors: refused = [], changed: stale = false, onSaved }) {
+  const [file, setFile] = useState(given || null);
+  const [problem, setProblem] = useState(failed || "");
+  const [text, setText] = useState(given ? given.text : "");
+  const [errors, setErrors] = useState(refused);
+  const [changed, setChanged] = useState(stale);
+  const [dropping, setDropping] = useState(false);
+  const gate = useGate(id + "-ask");
+  const area = useRef(null);
+  const gutter = useRef(null);
+  const show = (got) => {
+    setFile(got.file || null);
+    setProblem(got.problem || "");
+    setText(got.file ? got.file.text : "");
+    setErrors([]);
+    setChanged(false);
+  };
+  const read = async () => show(await readConfig());
+  useEffect(() => {
+    if (!given && !failed) read();
+  }, []);
+  const reload = () => (file && text !== file.text ? setDropping(true) : read());
+  const head = h("div", { className: "ui-config-head" }, h("h3", null, "Config file"), file ? h("code", { className: "ui-config-path" }, file.path) : null);
+  const reloadButton = h("button", { className: "ui-btn", type: "button", onClick: reload }, "Reload");
+  if (!file) {
+    return h("section", { className: "ui-config", "aria-label": "Config file" }, head,
+      problem ? h(Fragment, null, h("div", { className: "ui-box", "data-tone": "bad", role: "alert" }, problem), h("div", { className: "ui-config-acts" }, reloadButton)) : h(Skeleton, { shape: "rows", lines: 6 }));
+  }
+  const save = (e) => {
+    e.preventDefault();
+    if (gate.busy) return;
+    setErrors([]);
+    setChanged(false);
+    gate.send({ key: "save", url: "/api/config", method: "PUT", body: JSON.stringify({ text, version: file.version }), label: "Save the config file", name: "config.yaml",
+      refused: (got) => {
+        if (got.status === 409 && got.errors[0] && got.errors[0].reason === "changed") return setChanged(true) || true;
+        if (got.status !== 400 || !got.errors.length) return false;
+        return setErrors(lineErrors(got.errors)) || true;
+      },
+      done: (saved) => {
+        show({ file: saved });
+        if (onSaved) onSaved(saved);
+      } });
+  };
+  const jump = (n) => {
+    const rows = text.split("\n");
+    const start = rows.slice(0, n - 1).reduce((at, r) => at + r.length + 1, 0);
+    area.current.focus();
+    area.current.setSelectionRange(start, start + (rows[n - 1] || "").length);
+  };
+  const at = {};
+  errors.forEach((e) => { if (e.line) at[e.line] = at[e.line] ? at[e.line] + "; " + e.detail : e.detail; });
+  const busy = gate.busy ? "true" : undefined;
+  return h("section", { className: "ui-config", "aria-label": "Config file" }, head,
+    h("p", { className: "ui-config-note" }, "Secret values show as ", h("code", null, file.hidden), ". Leave one as it is and its value is kept; type over it to change it."),
+    h("form", { className: "ui-config-form", method: "dialog", "aria-label": "Edit the config file", "aria-busy": busy, onSubmit: save },
+      h("noscript", null, h("p", { className: "ui-config-note" }, "Saving the config file needs JavaScript.")),
+      h("input", { type: "hidden", name: "version", value: file.version }),
+      h("div", { className: "ui-config-edit" },
+        h("ol", { className: "ui-config-lines", "aria-hidden": "true", ref: gutter }, text.split("\n").map((_, i) => h("li", { key: i, "data-tone": at[i + 1] ? "bad" : undefined, title: at[i + 1] }, String(i + 1)))),
+        h("textarea", { className: "ui-config-text", id: id + "-text", name: "text", rows: 16, wrap: "off", spellCheck: false, autoComplete: "off", autoCapitalize: "off", "aria-label": "config.yaml",
+          "aria-invalid": errors.length ? "true" : undefined, "aria-describedby": errors.length ? id + "-errors" : undefined, value: text, ref: area,
+          onChange: (e) => setText(e.target.value), onScroll: (e) => { gutter.current.scrollTop = e.target.scrollTop; } })),
+      errors.length ? h("ul", { className: "ui-config-errors", id: id + "-errors", role: "alert", "aria-label": "Not saved" }, errors.map((e, i) => h("li", { key: i },
+        e.line ? h(Fragment, null, h("button", { className: "ui-config-at", type: "button", onClick: () => jump(e.line) }, "Line " + e.line), " ") : null, e.detail))) : null,
+      changed ? h("div", { className: "ui-box", "data-tone": "warn", role: "alert" }, changedWords) : null,
+      h("div", { className: "ui-config-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": busy }, "Save"), reloadButton),
+      said(gate.problem)),
+    gate.dialog,
+    dropping ? h(Dialog, { id: id + "-drop", title: "Drop your edits and load the config file again?", open: true, confirm: { label: "Reload", variant: "danger" }, onClose: () => setDropping(false), onConfirm: read }) : null);
 }
 
 // LicenseBadge is license show's word, Free, Trial or Licensed, in the warn colour when the answer warns (ADR-L3).

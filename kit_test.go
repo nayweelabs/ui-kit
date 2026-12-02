@@ -662,3 +662,44 @@ func TestFeatureSwitchesPostToTheFeatureRouteAndALicenseLocksWithItsReason(t *te
 		t.Errorf("license without switches draws one:\n%s", b.String())
 	}
 }
+
+// The config file cases as JSON, so the React test draws the same samples and must match their goldens.
+func TestGoldenConfigCasesForReact(t *testing.T) {
+	all := map[string]kit.ConfigEditor{}
+	for _, c := range preview.Cases() {
+		if c.Part == "config-editor" {
+			all[c.State] = c.Items[0].Data.(kit.ConfigEditor)
+		}
+	}
+	got, err := json.MarshalIndent(all, "", " ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = append(got, '\n')
+	path := filepath.Join("testdata", "golden", "config-cases.json")
+	if *update {
+		if err := os.WriteFile(path, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v (run go test -run Golden -update to write it)", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Error("testdata/golden/config-cases.json differs from the config file cases; run go test -run Golden -update")
+	}
+}
+
+// The gutter numbers every line of the text, an empty file too, and puts each problem on its line; one at no line, or past the end, marks none.
+func TestConfigLinesCarryTheProblemsAtThem(t *testing.T) {
+	c := kit.ConfigEditor{File: &kit.ConfigFile{Text: "a: 1\nb: 2"}, Errors: []kit.LineError{{Line: 2, Detail: "b: no"}, {Line: 2, Detail: "b: never"}, {Detail: "check"}, {Line: 9, Detail: "far"}}}
+	want := []kit.ConfigLine{{N: 1}, {N: 2, Errors: "b: no; b: never"}}
+	if got := c.Lines(); !slices.Equal(got, want) {
+		t.Errorf("Lines() = %v, want %v", got, want)
+	}
+	if got := (kit.ConfigEditor{File: &kit.ConfigFile{}}).Lines(); !slices.Equal(got, []kit.ConfigLine{{N: 1}}) {
+		t.Errorf("an empty file's Lines() = %v, want one line", got)
+	}
+}

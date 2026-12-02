@@ -1,4 +1,4 @@
-/* ui-kit/js/kit.js: theme switch, cards/list toggle, fold, tabs, lazy sections, carried links, status lights, asking before a form is sent, feature switches and the add-license form that speak serve's confirm gate, and the small helpers of the field, id and dialog parts.
+/* ui-kit/js/kit.js: theme switch, cards/list toggle, fold, tabs, lazy sections, carried links, status lights, asking before a form is sent, feature switches, the add-license form and the config file's Save that speak serve's confirm gate, and the small helpers of the field, id and dialog parts.
    No app logic and no data. Every part works without it; this only saves a reload. Load it in <head> without defer. */
 (function () {
   "use strict";
@@ -216,7 +216,8 @@
     if (!t.closest("dialog")) closePops(t, false);
     if (lightClick(t, e)) return;
     if (t.closest("[data-ui-theme-toggle]")) return toggleTheme();
-    var switching = t.closest("[data-ui-post]");
+    // Only a switch posts on its click; a form marked with data-ui-post posts on submit, so a click inside it is a plain click.
+    var switching = t.closest("button[data-ui-post]");
     if (switching && window.fetch) {
       e.preventDefault();
       if (switching.getAttribute("aria-busy") !== "true") post(switching, { url: switching.getAttribute("data-ui-post") });
@@ -257,6 +258,8 @@
       e.preventDefault();
       return setView(viewBtn.closest("[data-ui-views]").getAttribute("data-ui-views"), viewBtn.getAttribute("data-view"), true);
     }
+
+    if (configClick(t)) return;
 
     var tab = t.closest('button[role="tab"][aria-controls]');
     if (tab) return selectTab(tab);
@@ -480,9 +483,10 @@
     if (said) yes(false);
   }
 
-  // A post through serve's gate, from a feature switch (data-ui-post: mankit's /api/features/<id>/enable or disable) or the add-license form (req.body, the license file, to /api/licenses):
-  // req.url is where it posts and req.body, when given, goes as JSON; a 428 Question asks its detail in the kit's dialog (data-ui-post-label on the yes, data-ui-post-name to type for type_name),
-  // then the same post goes again with confirm=<the Question's id>; a problem (refused, such as feature_locked or a bad signature, or any other failure) shows its detail beside btn;
+  // A post through serve's gate, from a feature switch (data-ui-post: mankit's /api/features/<id>/enable or disable), the add-license form (req.body, the license file, to /api/licenses)
+  // or the config file's Save (a PUT, req.method, of {text, version} to /api/config): req.url is where it posts and req.body, when given, goes as JSON;
+  // a 428 Question asks its detail in the kit's dialog (data-ui-post-label on the yes, data-ui-post-name to type for type_name), then the same post goes again with confirm=<the Question's id>;
+  // a problem (refused, such as feature_locked or a bad signature, or any other failure) is req.refused's to draw when it says so, else its detail shows beside btn;
   // a post that went through reloads the section, or the page. btn is aria-busy while the post is out, and so is the add-license form's submit button, so a screen reader hears it.
   function postBusy(el, on) {
     var submit = el.querySelector && el.querySelector("button[type=submit]");
@@ -496,7 +500,7 @@
   function post(btn, req, confirm) {
     var url = req.url;
     if (confirm) url += (url.indexOf("?") < 0 ? "?" : "&") + "confirm=" + encodeURIComponent(confirm);
-    var opts = { method: "POST", credentials: "same-origin", headers: { "Accept": "application/json" } };
+    var opts = { method: req.method || "POST", credentials: "same-origin", headers: { "Accept": "application/json" } };
     if (req.body !== undefined) {
       opts.body = req.body;
       opts.headers["Content-Type"] = "application/json";
@@ -512,12 +516,11 @@
             function () { post(btn, req, q.id); });
         }
         if (!res.ok) {
+          if (req.refused && req.refused(res.status, body)) return;
           var p = body && body.errors && body.errors[0];
           return tell(btn, p && (p.detail || p.message) || "The server answered " + res.status + (res.statusText ? " " + res.statusText : ""));
         }
-        var box = btn.closest(".ui-lazy[data-ui-src]");
-        if (box) return load(box);
-        location.reload();
+        reloadHere(btn);
       });
     }, function (err) {
       postBusy(btn, false);
@@ -543,9 +546,105 @@
     }, function (err) { stop("The file could not be read (" + err.message + ")"); });
   }
 
-  // tell shows text, a problem's detail, in the error box of btn's features table or add-license form (role="alert", so it is heard), or takes the box away when text is empty.
+  // reloadHere draws el's lazy section, or the page, again from the server.
+  function reloadHere(el) {
+    var box = el.closest(".ui-lazy[data-ui-src]");
+    if (box) return load(box);
+    location.reload();
+  }
+
+  // The config file (ui/config-editor): Save sends the text and the version it was read at to data-ui-put through serve's gate (post), whose Question always asks and is never remembered;
+  // a refusal at lines (400) lists each problem with its line and marks the line number, one refused as changed (409) says the file moved on; Reload asks before it drops edits.
+  function saveConfig(form) {
+    if (form.getAttribute("aria-busy") === "true") return;
+    refuseConfig(form, [], false);
+    post(form, {
+      url: form.getAttribute("data-ui-put"), method: "PUT",
+      body: JSON.stringify({ text: form.querySelector("textarea").value, version: form.querySelector("input[name=version]").value }),
+      refused: function (status, body) {
+        var errors = (body && body.errors) || [];
+        if (status === 409 && errors[0] && errors[0].reason === "changed") return refuseConfig(form, [], true);
+        if (status !== 400 || !errors.length) return false;
+        return refuseConfig(form, errors.map(function (p) {
+          var at = p.at && p.at[0];
+          return { line: (at && at.line) || 0, detail: p.detail || p.message || "" };
+        }), false);
+      }
+    });
+  }
+
+  // refuseConfig draws a refused save as ui/config-editor does: the problems (each {line, detail}) in a list before the buttons and on the line numbers, and changed as its box; none takes them away.
+  function refuseConfig(form, errors, changed) {
+    var acts = form.querySelector(".ui-config-acts"), text = form.querySelector("textarea");
+    form.querySelectorAll(".ui-config-errors, [data-ui-config-changed]").forEach(function (e) { e.remove(); });
+    form.uiErrors = errors;
+    lines(form, true);
+    if (errors.length) {
+      var id = text.getAttribute("id").replace(/-text$/, "") + "-errors";
+      var list = el("ul", { class: "ui-config-errors", id: id, role: "alert", "aria-label": "Not saved" });
+      errors.forEach(function (e) {
+        var li = list.appendChild(el("li", {}));
+        if (e.line) {
+          li.appendChild(el("button", { class: "ui-config-at", type: "button", "data-ui-line": String(e.line) }, "Line " + e.line));
+          li.appendChild(document.createTextNode(" "));
+        }
+        li.appendChild(document.createTextNode(e.detail));
+      });
+      form.insertBefore(list, acts);
+      text.setAttribute("aria-invalid", "true");
+      text.setAttribute("aria-describedby", id);
+    } else {
+      text.removeAttribute("aria-invalid");
+      text.removeAttribute("aria-describedby");
+    }
+    if (changed) form.insertBefore(el("div", { class: "ui-box", "data-tone": "warn", role: "alert", "data-ui-config-changed": "" }, "Nothing was saved: the config file changed since it was loaded. Reload to see what it holds now; that drops your edits."), acts);
+    return true;
+  }
+
+  // lines draws the gutter's line numbers for the text as it is now, with the problems of a refused save on theirs; it redraws only when the count changed, or when told.
+  function lines(form, force) {
+    var ol = form.querySelector(".ui-config-lines"), text = form.querySelector("textarea");
+    if (!ol || !text) return;
+    var n = text.value.split("\n").length;
+    if (!force && ol.uiCount === n) return;
+    ol.uiCount = n;
+    var at = {};
+    (form.uiErrors || []).forEach(function (e) { if (e.line) at[e.line] = at[e.line] ? at[e.line] + "; " + e.detail : e.detail; });
+    var items = [];
+    for (var i = 1; i <= n; i++) items.push(at[i] ? el("li", { "data-tone": "bad", title: at[i] }, String(i)) : el("li", {}, String(i)));
+    ol.replaceChildren.apply(ol, items);
+    ol.scrollTop = text.scrollTop;
+  }
+
+  // configClick runs Reload, after asking when the text was edited, and a problem's Line button, which selects that line in the text.
+  function configClick(t) {
+    var reload = t.closest("[data-ui-config-reload]");
+    if (reload) {
+      var text = reload.closest(".ui-config").querySelector("textarea");
+      if (text && text.value !== text.defaultValue) askWith({ question: "Drop your edits and load the config file again?", label: "Reload", danger: true }, function () { reloadHere(reload); });
+      else reloadHere(reload);
+      return true;
+    }
+    var line = t.closest("[data-ui-line]");
+    if (!line) return false;
+    var area = line.closest("[data-ui-config-form]").querySelector("textarea");
+    var rows = area.value.split("\n"), n = Number(line.getAttribute("data-ui-line")), start = 0;
+    for (var i = 0; i < n - 1 && i < rows.length; i++) start += rows[i].length + 1;
+    area.focus();
+    if (area.setSelectionRange) area.setSelectionRange(start, start + (rows[n - 1] || "").length);
+    return true;
+  }
+
+  // configScroll keeps the gutter beside the text it numbers.
+  function configScroll(e) {
+    var text = e.target.closest && e.target.closest(".ui-config-text");
+    var ol = text && text.parentNode.querySelector(".ui-config-lines");
+    if (ol) ol.scrollTop = text.scrollTop;
+  }
+
+  // tell shows text, a problem's detail, in the error box of btn's features table, add-license form or config file form (role="alert", so it is heard), or takes the box away when text is empty.
   function tell(btn, text) {
-    var table = btn.closest(".ui-license-features, [data-ui-license-add]");
+    var table = btn.closest(".ui-license-features, [data-ui-license-add], [data-ui-config-form]");
     if (!table) return;
     var box = table.querySelector("[data-ui-post-said]");
     if (!text) {
@@ -591,6 +690,10 @@
       e.preventDefault();
       return addLicense(form);
     }
+    if (form.hasAttribute && form.hasAttribute("data-ui-config-form") && window.fetch) {
+      e.preventDefault();
+      return saveConfig(form);
+    }
     var box = form.closest && form.closest(".ui-lazy[data-ui-src]");
     if (!box || !window.fetch || !window.URLSearchParams || (form.method || "get").toLowerCase() !== "get") return;
     e.preventDefault();
@@ -623,6 +726,13 @@
     hint.hidden = !(file && file.files && file.files[0] && pasted && pasted.value.trim());
   }
 
+  // onInput keeps the add-license hint and the config file's line numbers up to date.
+  function onInput(e) {
+    addHint(e);
+    var form = e.target.closest && e.target.closest("[data-ui-config-form]");
+    if (form) lines(form);
+  }
+
   function onChange(e) {
     addHint(e);
     var sel = e.target.closest("select[data-ui-submit]");
@@ -640,7 +750,8 @@
     document.addEventListener("keydown", onKey);
     document.addEventListener("focusin", onFocus);
     document.addEventListener("change", onChange);
-    document.addEventListener("input", addHint);
+    document.addEventListener("input", onInput);
+    document.addEventListener("scroll", configScroll, true);
     document.addEventListener("submit", asks, true);
     document.addEventListener("submit", onSubmit);
   }

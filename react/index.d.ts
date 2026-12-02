@@ -89,6 +89,12 @@ export interface LicenseLightProps extends LicensePanelProps { id?: string; href
 export type FeatureSwitches = boolean | { onSwitched?: (list: unknown) => void };
 export interface LicenseFeaturesProps extends Partial<Pick<LicenseShow, "features" | "counts">> { switches?: FeatureSwitches }
 export interface LicenseProps { show: LicenseShow; list?: LicenseList; version?: string; switches?: FeatureSwitches; add?: LicenseAddProps; actions?: ButtonProps[] }
+/** GET /api/config's data (mankit/v3 config-file); each field's meaning is in the contracts schema. */
+export interface ConfigFile { path: string; text: string; version: string; hidden: string }
+/** One problem of a refused save: its detail and its line, 0 when it names none. */
+export interface LineError { line?: number; detail: string }
+/** Without file or problem the section reads GET /api/config itself; errors and changed draw a refused save, as the Go partial's cases do. */
+export interface ConfigEditorProps { id?: string; file?: ConfigFile; problem?: string; errors?: LineError[]; changed?: boolean; onSaved?: (file: ConfigFile) => void }
 export interface LocationsProps { home?: string; items?: Location[] }
 export interface DrawerProps { id: string; title: string; open?: boolean; onClose?: () => void; children?: ReactNode }
 export interface LightDetail { label: string; value: string }
@@ -135,6 +141,7 @@ export function resolveConfirm(app: string | undefined, def?: ConfirmStyle): { s
 export function ConfirmSettings(props: ConfirmSettingsProps): ReactElement;
 export function Locations(props: LocationsProps): ReactElement;
 export function License(props: LicenseProps): ReactElement;
+export function ConfigEditor(props: ConfigEditorProps): ReactElement;
 export function LicenseBadge(props: Pick<LicenseShow, "state" | "warn">): ReactElement;
 export function LicensePanel(props: LicensePanelProps): ReactElement;
 export function LicenseLight(props: LicenseLightProps): ReactElement;
