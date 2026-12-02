@@ -81,8 +81,10 @@ export interface LicenseFeature { id: string; title: string; covers: string; nee
 export interface LicenseCounts { free: number; enterprise: number; on: number; locked: number }
 export interface LicenseShow { state: "free" | "trial" | "licensed"; endedOn?: string; sentence?: string; warn?: boolean; build: LicenseBuild; license?: LicenseFile; trial?: LicenseTrial; counts: LicenseCounts; features: LicenseFeature[] }
 export interface LicenseList { licenses: LicenseFile[]; refused: RefusedFile[] }
-/** What makes an action CLI only on this machine (ADR-S04): command is the app's command in a terminal, such as nw-example, which the action's line names; cliOnly is GET /api/cli-only's commands (mankit/v3 cli-only), read by the part itself when left out. */
-export interface CliOnlyProps { command?: string; cliOnly?: string[] }
+/** GET /api/cli-only's data (mankit/v3 cli-only): the app's command and the commands this machine made CLI only (ADR-S04); each field's meaning is in the contracts schema. */
+export interface CliOnlyList { command: string; commands: string[] }
+/** cliOnly is GET /api/cli-only's data, read by the part itself when left out; an action it names shows as CLI only. */
+export interface CliOnlyProps { cliOnly?: CliOnlyList }
 /** The add-license part: id names its fields (give each on one page its own), label and variant are its button's; onAdded gets license show's answer once the license is taken (without it the page reloads). */
 export interface LicenseAddProps extends CliOnlyProps { id?: string; label?: string; variant?: ButtonProps["variant"]; open?: boolean; onAdded?: (show: unknown) => void }
 export interface LicensePanelProps extends CliOnlyProps { show: LicenseShow; add?: LicenseAddProps; actions?: ButtonProps[] }

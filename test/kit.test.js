@@ -87,9 +87,9 @@ class El {
 El.parse = {};
 
 // page loads kit.js on a document whose body holds children, at the address href.
-// fetched answers the page's GETs by address (fetched.cliOnly answers GET /api/cli-only with a status and a JSON body), and fetched.command is the app's command on the body.
+// fetched answers the page's GETs by address (fetched.cliOnly answers GET /api/cli-only with a status and a JSON body).
 function page(href, children, fetched = {}) {
-  const body = new El("body", fetched.command ? { "data-ui-command": fetched.command } : {}, children);
+  const body = new El("body", {}, children);
   const handlers = {};
   const location = {};
   const go = (to) => {
@@ -929,17 +929,19 @@ const offered = (b) => !b.hasAttribute("disabled") && b.getAttribute("aria-disab
 
 for (const c of cliDoc.cases) {
   test(`GET /api/cli-only: ${c.name} disables what React disables`, async () => {
-    const x = cliPage({ cliOnly: [c.status, c.body, c.statusText], command: "nw-example" });
+    const x = cliPage({ cliOnly: [c.status, c.body, c.statusText] });
     await tick();
     assert.ok(x.p.fetches.includes("/api/cli-only"));
     const off = { "config apply": x.save, "feature enable": x.on, "feature disable": x.off, "license add": x.addButton };
     assert.deepEqual(Object.keys(off).filter((cmd) => !offered(off[cmd])), c.want.commands);
-    assert.deepEqual([...lines(x.config.form), ...lines(x.features), ...lines(x.add)], c.want.commands.map((cmd) => `CLI only on this machine: run nw-example ${cmd} in a terminal`));
+    assert.deepEqual([...lines(x.config.form), ...lines(x.features), ...lines(x.add)], c.want.commands.map((cmd) => `CLI only on this machine: run ${c.want.command} ${cmd} in a terminal`));
+    // Each disabled action is described by its line.
+    for (const cmd of c.want.commands) assert.equal(off[cmd].getAttribute("aria-describedby"), [x.config.form, x.features, x.add].flatMap((sc) => sc.querySelectorAll(".ui-cli-only")).find((l) => l.getAttribute("data-ui-cli-said") === cmd).getAttribute("id"));
   });
 }
 
 test("a CLI-only Save is disabled, its line sits after the buttons, the text stays readable, and a submit sends nothing", async () => {
-  const x = cliPage({ cliOnly: [cliOnlyAll.status, cliOnlyAll.body], command: "nw-example", post: () => assert.fail("nothing is sent") });
+  const x = cliPage({ cliOnly: [cliOnlyAll.status, cliOnlyAll.body], post: () => assert.fail("nothing is sent") });
   await tick();
   const form = x.config.form;
   assert.equal(x.save.getAttribute("disabled"), "");
@@ -956,7 +958,7 @@ test("a CLI-only Save is disabled, its line sits after the buttons, the text sta
 });
 
 test("a CLI-only switch keeps its focus, says why and posts nothing; the add-license form's button is disabled and its form sends nothing", async () => {
-  const x = cliPage({ cliOnly: [cliOnlyAll.status, cliOnlyAll.body], command: "nw-example", post: () => assert.fail("nothing is sent") });
+  const x = cliPage({ cliOnly: [cliOnlyAll.status, cliOnlyAll.body], post: () => assert.fail("nothing is sent") });
   await tick();
   assert.equal(x.on.getAttribute("aria-disabled"), "true");
   assert.equal(x.on.getAttribute("title"), "CLI only on this machine");
@@ -968,12 +970,6 @@ test("a CLI-only switch keeps its focus, says why and posts nothing; the add-lic
   assert.deepEqual(x.p.sent, []);
   assert.equal(lines(x.features).length, 1, "one line for the command, under the table");
   assert.ok(x.features.children.indexOf(x.features.querySelector(".ui-cli-only")) < x.features.children.indexOf(x.features.querySelector(".ui-license-note")));
-});
-
-test("a line names the app's command when the page gives none as the app's", async () => {
-  const x = cliPage({ cliOnly: [cliOnlyAll.status, cliOnlyAll.body] });
-  await tick();
-  assert.equal(lines(x.config.form)[0], "CLI only on this machine: run the app's config apply in a terminal");
 });
 
 test("a page with no action that can be made CLI only does not read GET /api/cli-only", async () => {
@@ -1011,5 +1007,10 @@ for (const [cmd, r] of Object.entries(cliDoc.refused)) {
     assert.equal(scope.querySelector("[data-ui-post-said]").textContent, r.body.errors[0].detail);
     assert.equal(x.p.location.reloaded, undefined);
     if (cmd === "config apply") assert.equal(x.config.area.value, "port: 1\n");
+    // From then on the action is CLI only; with no list read, the line names the app's command as the app's.
+    const b = { "config apply": x.save, "feature enable": x.on, "license add": x.addButton }[cmd];
+    assert.equal(offered(b), false);
+    assert.deepEqual(lines(scope), [`CLI only on this machine: run the app's ${cmd} in a terminal`]);
+    assert.equal(b.getAttribute("aria-describedby"), scope.querySelector(".ui-cli-only").getAttribute("id"));
   });
 }

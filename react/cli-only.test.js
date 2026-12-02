@@ -10,7 +10,7 @@ Object.assign(globalThis, { window: dom.window, document: dom.window.document, F
 globalThis.HTMLElement = dom.window.HTMLElement;
 const { createElement: h, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
-const { ConfigEditor, License, LicenseLight } = await import("./index.js");
+const { ConfigEditor, License, LicenseFeatures, LicenseLight } = await import("./index.js");
 
 async function mount(el) {
   const box = document.body.appendChild(document.createElement("div"));
@@ -50,8 +50,8 @@ const offered = (b) => !b.disabled && b.getAttribute("aria-disabled") !== "true"
 
 // settings mounts the Config file section and the License section, as an app's Settings page holds them.
 async function settings(props = {}) {
-  const config = await mount(h(ConfigEditor, { file, command: "nw-example", ...props }));
-  const license = await mount(h(License, { show, switches: true, add: {}, command: "nw-example", ...props }));
+  const config = await mount(h(ConfigEditor, { file, ...props }));
+  const license = await mount(h(License, { show, switches: true, add: {}, ...props }));
   await settle();
   const sw = (name) => [...license.box.querySelectorAll(".ui-license-switch")].find((b) => b.textContent === name);
   return {
@@ -68,7 +68,9 @@ for (const c of doc.cases) {
     const x = await settings();
     const off = { "config apply": x.save, "feature enable": x.on, "feature disable": x.off, "license add": x.add.querySelector("button[type=submit]") };
     assert.deepEqual(Object.keys(off).filter((cmd) => !offered(off[cmd])), c.want.commands);
-    assert.deepEqual([...lines(x.config.box), ...lines(x.features), ...lines(x.add)], c.want.commands.map((cmd) => `CLI only on this machine: run nw-example ${cmd} in a terminal`));
+    assert.deepEqual([...lines(x.config.box), ...lines(x.features), ...lines(x.add)], c.want.commands.map((cmd) => `CLI only on this machine: run ${c.want.command} ${cmd} in a terminal`));
+    // Each disabled action is described by its line.
+    for (const cmd of c.want.commands) assert.equal(document.getElementById(off[cmd].getAttribute("aria-describedby")).querySelector("code").textContent, `${c.want.command} ${cmd}`);
     x.done();
   });
 }
@@ -109,13 +111,16 @@ test("a CLI-only switch keeps its focus, says why and posts nothing; the add-lic
   x.done();
 });
 
-test("a line names the app's command, or says the app's when none is given", async () => {
+test("a row a license locks keeps its lock and reason while feature enable is CLI only", async () => {
   cliOnly.answer = [all.status, all.body];
   posts();
-  const m = await mount(h(ConfigEditor, { file }));
-  await settle();
-  assert.deepEqual(lines(m.box), ["CLI only on this machine: run the app's config apply in a terminal"]);
-  m.done();
+  const x = await settings();
+  const locked = [...x.features.querySelectorAll(".ui-license-switch")].find((b) => b.textContent === "Live events");
+  assert.ok(locked.querySelector("svg"), "the lock icon stays");
+  assert.equal(locked.title, "Locked: needs a license or trial");
+  assert.equal(locked.getAttribute("aria-describedby"), null);
+  assert.equal(x.on.title, "CLI only on this machine");
+  x.done();
 });
 
 test("the License section reads GET /api/cli-only once for its parts, and not at all when cliOnly is given", async () => {
@@ -127,7 +132,7 @@ test("the License section reads GET /api/cli-only once for its parts, and not at
   assert.equal(cliOnly.reads - before, 1);
   m.done();
   before = cliOnly.reads;
-  const given = await mount(h(License, { show, switches: true, add: {}, cliOnly: ["license add"] }));
+  const given = await mount(h(License, { show, switches: true, add: {}, cliOnly: { command: "nw-example", commands: ["license add"] } }));
   await settle();
   assert.equal(cliOnly.reads, before);
   assert.ok(given.box.querySelector(".ui-license-add-form button[type=submit]").disabled);
@@ -138,11 +143,28 @@ test("the License section reads GET /api/cli-only once for its parts, and not at
 test("the License panel of the top bar disables its add-license button too", async () => {
   cliOnly.answer = [all.status, all.body];
   posts();
-  const m = await mount(h(LicenseLight, { show, add: {}, command: "nw-example", open: true }));
+  const m = await mount(h(LicenseLight, { show, add: {}, open: true }));
   await settle();
   assert.ok(m.box.querySelector(".ui-license-add-form button[type=submit]").disabled);
   assert.deepEqual(lines(m.box), ["CLI only on this machine: run nw-example license add in a terminal"]);
   m.done();
+});
+
+test("a features table reads GET /api/cli-only once it gets switches", async () => {
+  cliOnly.answer = [all.status, all.body];
+  posts();
+  const before = cliOnly.reads;
+  const box = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(box);
+  await act(async () => root.render(h(LicenseFeatures, { features, counts: show.counts })));
+  await settle();
+  assert.equal(cliOnly.reads, before, "no switch, nothing to disable");
+  await act(async () => root.render(h(LicenseFeatures, { features, counts: show.counts, switches: true })));
+  await settle();
+  assert.equal(cliOnly.reads, before + 1);
+  assert.equal([...box.querySelectorAll(".ui-license-switch")].find((b) => b.textContent === "Tracing").getAttribute("aria-disabled"), "true");
+  root.unmount();
+  box.remove();
 });
 
 // A list read before a restart can miss a command made CLI only since: the click is refused, 403 cli_only, and the section shows the detail as any problem, keeping what was typed.
@@ -168,6 +190,12 @@ for (const [cmd, r] of Object.entries(doc.refused)) {
     assert.equal(sent.length, 1);
     assert.equal(scope.querySelector(".ui-box[data-tone=bad][role=alert]").textContent, r.body.errors[0].detail);
     if (cmd === "config apply") assert.equal(scope.querySelector("textarea").value, "port: 1\n");
+    // From then on the action is CLI only; with no list read, the line names the app's command as the app's.
+    const b = { "config apply": x.save, "feature enable": x.on, "license add": x.add.querySelector("button[type=submit]") }[cmd];
+    const now = cmd === "feature enable" ? [...x.features.querySelectorAll(".ui-license-switch")].find((s) => s.textContent === "Tracing") : b;
+    assert.equal(offered(now), false);
+    assert.deepEqual(lines(scope), [`CLI only on this machine: run the app's ${cmd} in a terminal`]);
+    assert.equal(now.getAttribute("aria-describedby"), scope.querySelector(".ui-cli-only").id);
     x.done();
   });
 }

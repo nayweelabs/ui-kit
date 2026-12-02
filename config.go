@@ -6,7 +6,7 @@ import "strings"
 // Save sends PUT /api/config with {text, version} through serve's confirm gate, the way a feature switch posts: kit.js asks the gate's Question (428) in the kit's dialog, which always asks and never offers to remember,
 // then sends it again with confirm=<its id>. A refusal (400) shows each problem at its at[].line, beside the line number; 409 with reason changed shows its detail (the file moved on since it was read, or a yes that came too late) and offers Save again and Reload; any other problem shows its detail.
 // A save that went through, and Reload, which asks first when the text was edited, reload the lazy section, or the page. A plain form cannot send a JSON body, so without kit.js nothing is saved.
-// When GET /api/cli-only names config apply, kit.js disables Save and says to run it in a terminal (Page.Command); the text stays readable.
+// When GET /api/cli-only names config apply, kit.js disables Save and says to run it in a terminal with the app's command from the same answer; the text stays readable.
 type ConfigEditor struct {
 	ID      string      `json:"id,omitempty"`      // names the text area ("config-file" when empty)
 	File    *ConfigFile `json:"file,omitempty"`    // GET /api/config's data; nil when it failed

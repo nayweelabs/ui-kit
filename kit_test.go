@@ -98,17 +98,6 @@ func TestShellDrawsAWholePage(t *testing.T) {
 	}
 }
 
-// The app's command goes on the body, where kit.js reads it for the line of an action made CLI only, and in no other place.
-func TestShellGivesKitJSTheAppsCommand(t *testing.T) {
-	var b bytes.Buffer
-	if err := kit.Render(&b, "ui/shell", kit.Page{Bar: kit.Bar{App: "Example"}, Command: "nw-example"}); err != nil {
-		t.Fatal(err)
-	}
-	if page := b.String(); !strings.Contains(page, `<body class="ui-page" data-ui-command="nw-example">`) || strings.Count(page, "nw-example") != 1 {
-		t.Errorf("page does not give the command once, on the body:\n%s", page)
-	}
-}
-
 func TestShellDrawsThePreviewBannerOnlyForABuildThatIsNotARelease(t *testing.T) {
 	page := func(b *kit.Build) string {
 		var w bytes.Buffer

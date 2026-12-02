@@ -524,6 +524,7 @@
             function () { post(btn, req, q.id); });
         }
         if (!res.ok) {
+          cliOnlyRefused(btn, res, body);
           if (req.refused && req.refused(res, body)) return;
           return tell(btn, problemOf(res, body));
         }
@@ -555,17 +556,20 @@
 
   // CLI only (ADR-S04): an action marked data-ui-cli="<command>" (the config file's Save, a feature switch, the add-license form's button) runs that thing-first command over HTTP.
   // When GET /api/cli-only names it (mankit/v3 cli-only), the machine refuses it over HTTP, so the action shows as disabled with a line under its buttons or table that says to run it in a terminal,
-  // with the app's command from the page's data-ui-command. The list is read once, and only on a page with such an action; when it fails, as on an older server with no such route, nothing is disabled.
-  var cliOnlyList;
+  // with the app's command from the same answer. The list is read once, and only on a page with such an action; when it fails, as on an older server with no such route, nothing is disabled.
+  var cliOnlyRead, cliApp = "", cliLines = 0;
   function readCliOnly() {
-    if (!cliOnlyList) {
-      cliOnlyList = fetch("/api/cli-only", { credentials: "same-origin", headers: { "Accept": "application/json" } }).then(function (res) {
+    if (!cliOnlyRead) {
+      cliOnlyRead = fetch("/api/cli-only", { credentials: "same-origin", headers: { "Accept": "application/json" } }).then(function (res) {
         return res.ok ? res.json() : null;
       }).then(function (body) {
-        return body && body.kind === "CliOnlyList" && body.data && Array.isArray(body.data.commands) ? body.data.commands : [];
+        var d = body && body.kind === "CliOnlyList" && body.data;
+        if (!d || !Array.isArray(d.commands)) return [];
+        cliApp = d.command || "";
+        return d.commands;
       }, function () { return []; });
     }
-    return cliOnlyList;
+    return cliOnlyRead;
   }
 
   function initCliOnly(within) {
@@ -579,7 +583,7 @@
     });
   }
 
-  // markCliOnly disables b, a switch with aria-disabled so it keeps its focus and says why, and puts the CLI-only line after its buttons or table once per command.
+  // markCliOnly disables b, a switch with aria-disabled so it keeps its focus and says why, and puts the CLI-only line after its buttons or table once per command; b is described by it.
   function markCliOnly(b, cmd) {
     if (b.getAttribute("role") === "switch") {
       b.setAttribute("aria-disabled", "true");
@@ -589,15 +593,25 @@
     }
     var at = b.closest(".ui-config-acts, .ui-license-acts, table") || b;
     var holder = at.parentNode;
-    if (holder.querySelector('[data-ui-cli-said="' + cmd + '"]')) return;
-    var app = document.body.getAttribute("data-ui-command");
-    var line = el("p", { class: "ui-cli-only", "data-ui-cli-said": cmd });
-    line.appendChild(document.createTextNode("CLI only on this machine: run " + (app ? "" : "the app's ")));
-    line.appendChild(el("code", {}, app ? app + " " + cmd : cmd));
-    line.appendChild(document.createTextNode(" in a terminal"));
-    var next = at.nextSibling;
-    while (next && next.hasAttribute && next.hasAttribute("data-ui-cli-said")) next = next.nextSibling;
-    holder.insertBefore(line, next);
+    var line = holder.querySelector('[data-ui-cli-said="' + cmd + '"]');
+    if (!line) {
+      line = el("p", { class: "ui-cli-only", id: "ui-cli-only-" + (++cliLines), "data-ui-cli-said": cmd });
+      line.appendChild(document.createTextNode("CLI only on this machine: run " + (cliApp ? "" : "the app's ")));
+      line.appendChild(el("code", {}, cliApp ? cliApp + " " + cmd : cmd));
+      line.appendChild(document.createTextNode(" in a terminal"));
+      var next = at.nextSibling;
+      while (next && next.hasAttribute && next.hasAttribute("data-ui-cli-said")) next = next.nextSibling;
+      holder.insertBefore(line, next);
+    }
+    b.setAttribute("aria-describedby", line.getAttribute("id"));
+  }
+
+  // cliOnlyRefused marks the action of from (a switch, or the form holding it) CLI only when the server refused it as such: the list was read before the machine made it CLI only.
+  function cliOnlyRefused(from, res, body) {
+    var p = body && body.errors && body.errors[0];
+    if (res.status !== 403 || !p || p.reason !== "cli_only") return;
+    var b = from.hasAttribute("data-ui-cli") ? from : from.querySelector("[data-ui-cli]");
+    if (b) markCliOnly(b, b.getAttribute("data-ui-cli"));
   }
 
   // cliOnlyIn says whether scope holds an action marked CLI only, so its post is not sent.
