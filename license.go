@@ -22,7 +22,7 @@ type License struct {
 // and keeps it for this app or, with "for every app it names", in the org folder. kit.js posts the file's content as the body (JSON) to mankit's license route, POST /api/licenses, with ?org=true for the org folder,
 // through serve's confirm gate as a feature switch does: it asks the gate's Question (428) in the kit's dialog, then posts again with confirm=<its id>, shows a refusal's detail (such as a bad signature, answered 400 before any question) in the form,
 // and reloads the section once the license is taken. A plain form cannot send a JSON body, so without kit.js (or React) the form sends nothing.
-// When GET /api/cli-only names license add, kit.js disables the form's button and says under it to run the command in a terminal.
+// When GET /api/commands says license add is CLI only, kit.js disables the form's button and says under it to run the command in a terminal.
 type LicenseAdd struct {
 	ID      string `json:"id,omitempty"`      // names the form's fields ("license-add-section" in the License section, "license-add-panel" in the License panel, "license-add" on its own, when empty); give each part on one page its own
 	Label   string `json:"label,omitempty"`   // the button's words ("Add a license" when empty)
@@ -34,7 +34,7 @@ type LicenseAdd struct {
 // A switch posts to mankit's feature route, POST /api/features/<id>/enable or /disable, through serve's confirm gate: kit.js asks the gate's Question (428) in the kit's dialog,
 // then posts again with confirm=<its id>, shows a problem's detail (such as refused feature_locked) in the table, and reloads the section once the switch went through.
 // A row a license locks (by: license, as the State column says) has a locked switch that says why; the schema gives by: license only to an enterprise feature (ADR-L2).
-// When GET /api/cli-only names feature enable or feature disable, kit.js disables those switches and says under the table to run the command in a terminal.
+// When GET /api/commands says feature enable or feature disable is CLI only, kit.js disables those switches and says under the table to run the command in a terminal.
 type LicenseFeatures struct {
 	Features []LicenseFeature `json:"features"`
 	Counts   LicenseCounts    `json:"counts"`

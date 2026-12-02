@@ -81,10 +81,12 @@ export interface LicenseFeature { id: string; title: string; covers: string; nee
 export interface LicenseCounts { free: number; enterprise: number; on: number; locked: number }
 export interface LicenseShow { state: "free" | "trial" | "licensed"; endedOn?: string; sentence?: string; warn?: boolean; build: LicenseBuild; license?: LicenseFile; trial?: LicenseTrial; counts: LicenseCounts; features: LicenseFeature[] }
 export interface LicenseList { licenses: LicenseFile[]; refused: RefusedFile[] }
-/** GET /api/cli-only's data (mankit/v3 cli-only): the app's command and the commands this machine made CLI only (ADR-S04); each field's meaning is in the contracts schema. */
-export interface CliOnlyList { command: string; commands: string[] }
-/** cliOnly is GET /api/cli-only's data, read by the part itself when left out; an action it names shows as CLI only. */
-export interface CliOnlyProps { cliOnly?: CliOnlyList }
+/** One of GET /api/commands's commands (mankit/v3 commands): its thing-first name and whether this machine made it CLI only (ADR-S04). */
+export interface CommandEntry { name: string; cliOnly: boolean }
+/** GET /api/commands's data: the app's command and its commands; each field's meaning is in the contracts schema. */
+export interface CommandList { command: string; commands: CommandEntry[] }
+/** commands is GET /api/commands's data, read by the part itself when left out; an action whose command it says is CLI only shows as such. */
+export interface CliOnlyProps { commands?: CommandList }
 /** The add-license part: id names its fields (give each on one page its own), label and variant are its button's; onAdded gets license show's answer once the license is taken (without it the page reloads). */
 export interface LicenseAddProps extends CliOnlyProps { id?: string; label?: string; variant?: ButtonProps["variant"]; open?: boolean; onAdded?: (show: unknown) => void }
 export interface LicensePanelProps extends CliOnlyProps { show: LicenseShow; add?: LicenseAddProps; actions?: ButtonProps[] }

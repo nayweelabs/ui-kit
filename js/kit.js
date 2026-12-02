@@ -555,18 +555,19 @@
   }
 
   // CLI only (ADR-S04): an action marked data-ui-cli="<command>" (the config file's Save, a feature switch, the add-license form's button) runs that thing-first command over HTTP.
-  // When GET /api/cli-only names it (mankit/v3 cli-only), the machine refuses it over HTTP, so the action shows as disabled with a line under its buttons or table that says to run it in a terminal,
-  // with the app's command from the same answer. The list is read once, and only on a page with such an action; when it fails, as on an older server with no such route, nothing is disabled.
+  // When GET /api/commands (mankit/v3 commands) says it is CLI only, the machine refuses it over HTTP, so the action shows as disabled with a line under its buttons or table that says to run it in a terminal,
+  // with the app's command from the same answer; a command the answer does not list is not CLI only. The list is read once, and only on a page with such an action; when it fails,
+  // as on an older server with no such route, nothing is disabled.
   var cliOnlyRead, cliApp = "", cliLines = 0;
   function readCliOnly() {
     if (!cliOnlyRead) {
-      cliOnlyRead = fetch("/api/cli-only", { credentials: "same-origin", headers: { "Accept": "application/json" } }).then(function (res) {
+      cliOnlyRead = fetch("/api/commands", { credentials: "same-origin", headers: { "Accept": "application/json" } }).then(function (res) {
         return res.ok ? res.json() : null;
       }).then(function (body) {
-        var d = body && body.kind === "CliOnlyList" && body.data;
+        var d = body && body.kind === "CommandList" && body.data;
         if (!d || !Array.isArray(d.commands)) return [];
         cliApp = d.command || "";
-        return d.commands;
+        return d.commands.filter(function (c) { return c && c.cliOnly; }).map(function (c) { return c.name; });
       }, function () { return []; });
     }
     return cliOnlyRead;

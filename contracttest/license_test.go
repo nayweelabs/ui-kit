@@ -562,9 +562,9 @@ func TestConfigAnswersMeetTheSchemas(t *testing.T) {
 	}
 }
 
-// Every GET /api/cli-only answer the kit's tests give it meets mankit/v3 cli-only, a failure meets envelope/v2, and each refusal a click gets is problem/v1 refused cli_only on envelope/v2.
-func TestCliOnlyAnswersMeetTheSchemas(t *testing.T) {
-	raw, err := os.ReadFile("../testdata/cli-only-answers.json")
+// Every GET /api/commands answer the kit's tests give it meets mankit/v3 commands, a failure meets envelope/v2, and each refusal a click gets is problem/v1 refused cli_only on envelope/v2.
+func TestCommandsAnswersMeetTheSchemas(t *testing.T) {
+	raw, err := os.ReadFile("../testdata/commands-answers.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -586,7 +586,7 @@ func TestCliOnlyAnswersMeetTheSchemas(t *testing.T) {
 		switch {
 		case c.Body == nil:
 		case c.Status == 200:
-			if err := contracts.Validate("mankit/v3/cli-only.schema.json", c.Body); err != nil {
+			if err := contracts.Validate("mankit/v3/commands.schema.json", c.Body); err != nil {
 				t.Errorf("%s: %v", c.Name, err)
 			}
 		default:

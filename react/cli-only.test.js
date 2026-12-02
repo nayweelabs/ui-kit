@@ -1,9 +1,9 @@
-// Tests the CLI-only actions (ADR-S04) in React, in a browser-like DOM (jsdom): what each part reads from GET /api/cli-only, what it disables and says, and a click refused as CLI only.
+// Tests the CLI-only actions (ADR-S04) in React, in a browser-like DOM (jsdom): what each part reads from GET /api/commands, what it disables and says, and a click refused as CLI only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
-import { cliOnly } from "./cli-only-server.js";
+import { commands } from "./commands-server.js";
 
 const dom = new JSDOM("<!doctype html><body></body>", { url: "http://localhost/" });
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, FormData: dom.window.FormData, IS_REACT_ACT_ENVIRONMENT: true });
@@ -24,7 +24,7 @@ const type = (el, value) => act(async () => {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, value);
   el.dispatchEvent(new window.Event("input", { bubbles: true }));
 });
-// posts records each request a part sends besides GET /api/cli-only, and answers it with answer: [status, body, statusText].
+// posts records each request a part sends besides GET /api/commands, and answers it with answer: [status, body, statusText].
 function posts(answer) {
   const sent = [];
   globalThis.fetch = async (url, opts = {}) => {
@@ -36,7 +36,7 @@ function posts(answer) {
   return sent;
 }
 
-const doc = JSON.parse(readFileSync(new URL("../testdata/cli-only-answers.json", import.meta.url), "utf8"));
+const doc = JSON.parse(readFileSync(new URL("../testdata/commands-answers.json", import.meta.url), "utf8"));
 const all = doc.cases[0];
 const file = { path: "/home/ada/.config/example/config.yaml", text: "port: 7790\n", version: "sha256:3f1c0a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a19", hidden: "<hidden>" };
 const features = [
@@ -62,21 +62,21 @@ async function settings(props = {}) {
 }
 
 for (const c of doc.cases) {
-  test(`GET /api/cli-only: ${c.name} disables what kit.js disables`, async () => {
-    cliOnly.answer = [c.status, c.body, c.statusText];
+  test(`GET /api/commands: ${c.name} disables what kit.js disables`, async () => {
+    commands.answer = [c.status, c.body, c.statusText];
     posts();
     const x = await settings();
     const off = { "config apply": x.save, "feature enable": x.on, "feature disable": x.off, "license add": x.add.querySelector("button[type=submit]") };
-    assert.deepEqual(Object.keys(off).filter((cmd) => !offered(off[cmd])), c.want.commands);
-    assert.deepEqual([...lines(x.config.box), ...lines(x.features), ...lines(x.add)], c.want.commands.map((cmd) => `CLI only on this machine: run ${c.want.command} ${cmd} in a terminal`));
+    assert.deepEqual(Object.keys(off).filter((cmd) => !offered(off[cmd])), c.want.cliOnly);
+    assert.deepEqual([...lines(x.config.box), ...lines(x.features), ...lines(x.add)], c.want.cliOnly.map((cmd) => `CLI only on this machine: run ${c.want.command} ${cmd} in a terminal`));
     // Each disabled action is described by its line.
-    for (const cmd of c.want.commands) assert.equal(document.getElementById(off[cmd].getAttribute("aria-describedby")).querySelector("code").textContent, `${c.want.command} ${cmd}`);
+    for (const cmd of c.want.cliOnly) assert.equal(document.getElementById(off[cmd].getAttribute("aria-describedby")).querySelector("code").textContent, `${c.want.command} ${cmd}`);
     x.done();
   });
 }
 
 test("a CLI-only Save is disabled, its line sits after the buttons, the text stays readable, and a submit sends nothing", async () => {
-  cliOnly.answer = [all.status, all.body];
+  commands.answer = [all.status, all.body];
   const sent = posts();
   const x = await settings();
   const form = x.config.box.querySelector("form");
@@ -94,7 +94,7 @@ test("a CLI-only Save is disabled, its line sits after the buttons, the text sta
 });
 
 test("a CLI-only switch keeps its focus, says why and posts nothing; the add-license form's button is disabled and its form sends nothing", async () => {
-  cliOnly.answer = [all.status, all.body];
+  commands.answer = [all.status, all.body];
   const sent = posts();
   const x = await settings();
   assert.equal(x.on.getAttribute("aria-disabled"), "true");
@@ -112,7 +112,7 @@ test("a CLI-only switch keeps its focus, says why and posts nothing; the add-lic
 });
 
 test("a row a license locks keeps its lock and reason while feature enable is CLI only", async () => {
-  cliOnly.answer = [all.status, all.body];
+  commands.answer = [all.status, all.body];
   posts();
   const x = await settings();
   const locked = [...x.features.querySelectorAll(".ui-license-switch")].find((b) => b.textContent === "Live events");
@@ -123,25 +123,25 @@ test("a row a license locks keeps its lock and reason while feature enable is CL
   x.done();
 });
 
-test("the License section reads GET /api/cli-only once for its parts, and not at all when cliOnly is given", async () => {
-  cliOnly.answer = [all.status, all.body];
+test("the License section reads GET /api/commands once for its parts, and not at all when commands is given", async () => {
+  commands.answer = [all.status, all.body];
   posts();
-  let before = cliOnly.reads;
+  let before = commands.reads;
   const m = await mount(h(License, { show, switches: true, add: {} }));
   await settle();
-  assert.equal(cliOnly.reads - before, 1);
+  assert.equal(commands.reads - before, 1);
   m.done();
-  before = cliOnly.reads;
-  const given = await mount(h(License, { show, switches: true, add: {}, cliOnly: { command: "nw-example", commands: ["license add"] } }));
+  before = commands.reads;
+  const given = await mount(h(License, { show, switches: true, add: {}, commands: { command: "nw-example", commands: [{ name: "license add", cliOnly: true }, { name: "feature enable", cliOnly: false }] } }));
   await settle();
-  assert.equal(cliOnly.reads, before);
+  assert.equal(commands.reads, before);
   assert.ok(given.box.querySelector(".ui-license-add-form button[type=submit]").disabled);
   assert.ok([...given.box.querySelectorAll(".ui-license-switch")].every((b) => b.getAttribute("aria-disabled") !== "true" || b.textContent === "Live events"));
   given.done();
 });
 
 test("the License panel of the top bar disables its add-license button too", async () => {
-  cliOnly.answer = [all.status, all.body];
+  commands.answer = [all.status, all.body];
   posts();
   const m = await mount(h(LicenseLight, { show, add: {}, open: true }));
   await settle();
@@ -150,18 +150,18 @@ test("the License panel of the top bar disables its add-license button too", asy
   m.done();
 });
 
-test("a features table reads GET /api/cli-only once it gets switches", async () => {
-  cliOnly.answer = [all.status, all.body];
+test("a features table reads GET /api/commands once it gets switches", async () => {
+  commands.answer = [all.status, all.body];
   posts();
-  const before = cliOnly.reads;
+  const before = commands.reads;
   const box = document.body.appendChild(document.createElement("div"));
   const root = createRoot(box);
   await act(async () => root.render(h(LicenseFeatures, { features, counts: show.counts })));
   await settle();
-  assert.equal(cliOnly.reads, before, "no switch, nothing to disable");
+  assert.equal(commands.reads, before, "no switch, nothing to disable");
   await act(async () => root.render(h(LicenseFeatures, { features, counts: show.counts, switches: true })));
   await settle();
-  assert.equal(cliOnly.reads, before + 1);
+  assert.equal(commands.reads, before + 1);
   assert.equal([...box.querySelectorAll(".ui-license-switch")].find((b) => b.textContent === "Tracing").getAttribute("aria-disabled"), "true");
   root.unmount();
   box.remove();
@@ -170,7 +170,7 @@ test("a features table reads GET /api/cli-only once it gets switches", async () 
 // A list read before a restart can miss a command made CLI only since: the click is refused, 403 cli_only, and the section shows the detail as any problem, keeping what was typed.
 for (const [cmd, r] of Object.entries(doc.refused)) {
   test(`a click refused as ${cmd} CLI only shows the detail in its section and keeps the edits`, async () => {
-    cliOnly.answer = [404, undefined, "Not Found"];
+    commands.answer = [404, undefined, "Not Found"];
     const sent = posts([r.status, r.body, r.statusText]);
     const x = await settings();
     let scope;

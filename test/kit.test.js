@@ -88,7 +88,7 @@ class El {
 El.parse = {};
 
 // page loads kit.js on a document whose body holds children, at the address href.
-// fetched answers the page's GETs by address (fetched.cliOnly answers GET /api/cli-only with a status and a JSON body).
+// fetched answers the page's GETs by address (fetched.commands answers GET /api/commands with a status and a JSON body).
 function page(href, children, fetched = {}) {
   const body = new El("body", {}, children);
   const handlers = {};
@@ -116,8 +116,8 @@ function page(href, children, fetched = {}) {
         const [status, body, statusText = ""] = fetched.post(url);
         return Promise.resolve({ ok: status < 300, status, statusText, json: () => (body === undefined ? Promise.reject(new Error("no JSON")) : Promise.resolve(body)) });
       }
-      if (url === "/api/cli-only" && fetched.cliOnly) {
-        const [status, body, statusText = ""] = fetched.cliOnly;
+      if (url === "/api/commands" && fetched.commands) {
+        const [status, body, statusText = ""] = fetched.commands;
         return Promise.resolve({ ok: status < 300, status, statusText, json: () => (body === undefined ? Promise.reject(new Error("no JSON")) : Promise.resolve(body)) });
       }
       const text = fetched[url];
@@ -904,8 +904,8 @@ test("a 409 changed without a detail says its message, else what the server answ
   }
 });
 
-// CLI only (ADR-S04): each action names the command it runs (data-ui-cli), and kit.js disables those GET /api/cli-only names, shared with react/cli-only.test.js.
-const cliDoc = JSON.parse(readFileSync(new URL("../testdata/cli-only-answers.json", import.meta.url), "utf8"));
+// CLI only (ADR-S04): each action names the command it runs (data-ui-cli), and kit.js disables those GET /api/commands says are CLI only, shared with react/cli-only.test.js.
+const cliDoc = JSON.parse(readFileSync(new URL("../testdata/commands-answers.json", import.meta.url), "utf8"));
 const cliOnlyAll = cliDoc.cases[0];
 // said is the words of el and all it holds, as a reader hears them.
 const said = (el) => el.children.length ? el.children.map(said).join("") : el.textContent;
@@ -929,20 +929,20 @@ const lines = (scope) => scope.querySelectorAll(".ui-cli-only").map(said);
 const offered = (b) => !b.hasAttribute("disabled") && b.getAttribute("aria-disabled") !== "true";
 
 for (const c of cliDoc.cases) {
-  test(`GET /api/cli-only: ${c.name} disables what React disables`, async () => {
-    const x = cliPage({ cliOnly: [c.status, c.body, c.statusText] });
+  test(`GET /api/commands: ${c.name} disables what React disables`, async () => {
+    const x = cliPage({ commands: [c.status, c.body, c.statusText] });
     await tick();
-    assert.ok(x.p.fetches.includes("/api/cli-only"));
+    assert.ok(x.p.fetches.includes("/api/commands"));
     const off = { "config apply": x.save, "feature enable": x.on, "feature disable": x.off, "license add": x.addButton };
-    assert.deepEqual(Object.keys(off).filter((cmd) => !offered(off[cmd])), c.want.commands);
-    assert.deepEqual([...lines(x.config.form), ...lines(x.features), ...lines(x.add)], c.want.commands.map((cmd) => `CLI only on this machine: run ${c.want.command} ${cmd} in a terminal`));
+    assert.deepEqual(Object.keys(off).filter((cmd) => !offered(off[cmd])), c.want.cliOnly);
+    assert.deepEqual([...lines(x.config.form), ...lines(x.features), ...lines(x.add)], c.want.cliOnly.map((cmd) => `CLI only on this machine: run ${c.want.command} ${cmd} in a terminal`));
     // Each disabled action is described by its line.
-    for (const cmd of c.want.commands) assert.equal(off[cmd].getAttribute("aria-describedby"), [x.config.form, x.features, x.add].flatMap((sc) => sc.querySelectorAll(".ui-cli-only")).find((l) => l.getAttribute("data-ui-cli-said") === cmd).getAttribute("id"));
+    for (const cmd of c.want.cliOnly) assert.equal(off[cmd].getAttribute("aria-describedby"), [x.config.form, x.features, x.add].flatMap((sc) => sc.querySelectorAll(".ui-cli-only")).find((l) => l.getAttribute("data-ui-cli-said") === cmd).getAttribute("id"));
   });
 }
 
 test("a CLI-only Save is disabled, its line sits after the buttons, the text stays readable, and a submit sends nothing", async () => {
-  const x = cliPage({ cliOnly: [cliOnlyAll.status, cliOnlyAll.body], post: () => assert.fail("nothing is sent") });
+  const x = cliPage({ commands: [cliOnlyAll.status, cliOnlyAll.body], post: () => assert.fail("nothing is sent") });
   await tick();
   const form = x.config.form;
   assert.equal(x.save.getAttribute("disabled"), "");
@@ -959,7 +959,7 @@ test("a CLI-only Save is disabled, its line sits after the buttons, the text sta
 });
 
 test("a CLI-only switch keeps its focus, says why and posts nothing; the add-license form's button is disabled and its form sends nothing", async () => {
-  const x = cliPage({ cliOnly: [cliOnlyAll.status, cliOnlyAll.body], post: () => assert.fail("nothing is sent") });
+  const x = cliPage({ commands: [cliOnlyAll.status, cliOnlyAll.body], post: () => assert.fail("nothing is sent") });
   await tick();
   assert.equal(x.on.getAttribute("aria-disabled"), "true");
   assert.equal(x.on.getAttribute("title"), "CLI only on this machine");
@@ -973,11 +973,11 @@ test("a CLI-only switch keeps its focus, says why and posts nothing; the add-lic
   assert.ok(x.features.children.indexOf(x.features.querySelector(".ui-cli-only")) < x.features.children.indexOf(x.features.querySelector(".ui-license-note")));
 });
 
-test("a page with no action that can be made CLI only does not read GET /api/cli-only", async () => {
+test("a page with no action that can be made CLI only does not read GET /api/commands", async () => {
   const { section } = configSection();
-  const p = page("http://localhost/settings", [section], { cliOnly: [cliOnlyAll.status, cliOnlyAll.body] });
+  const p = page("http://localhost/settings", [section], { commands: [cliOnlyAll.status, cliOnlyAll.body] });
   await tick();
-  assert.equal(p.fetches.includes("/api/cli-only"), false);
+  assert.equal(p.fetches.includes("/api/commands"), false);
 });
 
 test("a lazy section is marked once it lands, and the list is read once for the page", async () => {
@@ -987,11 +987,11 @@ test("a lazy section is marked once it lands, and the list is read once for the 
   const add = addForm();
   add.querySelector("button[type=submit]").setAttribute("data-ui-cli", "license add");
   const box = new El("div", { class: "ui-lazy", "data-ui-src": "/part/settings/config" });
-  const p = page("http://localhost/settings", [add, box], { "/part/settings/config": "<config>", cliOnly: [cliOnlyAll.status, cliOnlyAll.body] });
+  const p = page("http://localhost/settings", [add, box], { "/part/settings/config": "<config>", commands: [cliOnlyAll.status, cliOnlyAll.body] });
   await tick();
   await tick();
   assert.equal(config.form.querySelector("button[type=submit]").getAttribute("disabled"), "");
-  assert.equal(p.fetches.filter((u) => u === "/api/cli-only").length, 1);
+  assert.equal(p.fetches.filter((u) => u === "/api/commands").length, 1);
 });
 
 // A list read before a restart can miss a command made CLI only since: the click is refused, 403 cli_only, and the section shows the detail as any problem, keeping what was typed.

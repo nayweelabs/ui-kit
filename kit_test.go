@@ -624,7 +624,7 @@ func TestTheBarBadgeOpensTheLicensePanel(t *testing.T) {
 }
 
 // Each feature row gets a switch drawn from license show's row: it posts to mankit's feature route, enable when off and disable when on, where serve's gate asks.
-// Each names the command it runs, feature enable or disable (data-ui-cli), which kit.js disables when GET /api/cli-only names it.
+// Each names the command it runs, feature enable or disable (data-ui-cli), which kit.js disables when GET /api/commands says it is CLI only.
 // A row a license locks (by: license, as the State column says) has a locked switch that keeps focus and says why; a free feature off by switch or default switches as any other.
 func TestFeatureSwitchesPostToTheFeatureRouteAndALicenseLocksWithItsReason(t *testing.T) {
 	rows := []kit.LicenseFeature{
