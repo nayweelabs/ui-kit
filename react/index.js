@@ -394,6 +394,9 @@ function featureWhy(f) {
   return byWords[f.by] || f.by;
 }
 
+// reasonOf is a problem's word, as kit.js's is: its reason (problem/v1, on envelope v2), else its code (error/v1, which an app still on envelope v1 sends).
+const reasonOf = (p) => (p ? p.reason ?? p.code : undefined);
+
 // problemOf is the words of a failed answer: its first problem's detail, else the status the server answered.
 const problemOf = (res, answer) => {
   const p = answer && answer.errors && answer.errors[0];
@@ -446,7 +449,7 @@ function useCliOnly(commands, need) {
 }
 
 // cliOnlyRefused says whether got, a problem from useGate, is a refusal as CLI only.
-const cliOnlyRefused = (got) => got.status === 403 && got.errors[0] && got.errors[0].reason === "cli_only";
+const cliOnlyRefused = (got) => got.status === 403 && reasonOf(got.errors[0]) === "cli_only";
 
 // CliOnly is the line after an action this machine made CLI only, as kit.js draws it: run the command, with the app's command before it, in a terminal. id describes the actions it covers.
 const CliOnly = ({ id, command, cmd }) => h("p", { className: "ui-cli-only", id }, "CLI only on this machine: run " + (command ? "" : "the app's "), h("code", null, command ? command + " " + cmd : cmd), " in a terminal");
@@ -676,7 +679,7 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
     setChanged("");
     gate.send({ key: "save", cliOnly: () => cli.refuse("config apply"), url: "/api/config", method: "PUT", body: JSON.stringify({ text, version: file.version }), label: "Save the config file", name: "config.yaml",
       refused: (got) => {
-        if (got.status === 409 && got.errors[0] && got.errors[0].reason === "changed") return setChanged(got.problem) || true;
+        if (got.status === 409 && reasonOf(got.errors[0]) === "changed") return setChanged(got.problem) || true;
         if (got.status !== 400 || !got.errors.length) return false;
         return setErrors(lineErrors(got.errors)) || true;
       },

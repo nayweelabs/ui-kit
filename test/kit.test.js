@@ -995,8 +995,9 @@ test("a lazy section is marked once it lands, and the list is read once for the 
 });
 
 // A list read before a restart can miss a command made CLI only since: the click is refused, 403 cli_only, and the section shows the detail as any problem, keeping what was typed.
-for (const [cmd, r] of Object.entries(cliDoc.refused)) {
-  test(`a click refused as ${cmd} CLI only shows the detail in its section and keeps the edits`, async () => {
+for (const r of cliDoc.refused) {
+  const cmd = r.command;
+  test(`a click refused as ${r.name} CLI only shows the detail in its section and keeps the edits`, async () => {
     const x = cliPage({ post: () => [r.status, r.body, r.statusText] });
     const scope = { "config apply": x.config.form, "feature enable": x.features, "license add": x.add }[cmd];
     if (cmd === "config apply") {
@@ -1005,7 +1006,7 @@ for (const [cmd, r] of Object.entries(cliDoc.refused)) {
     } else if (cmd === "feature enable") x.p.fire("click", x.on);
     else x.p.fire("submit", x.add);
     await tick();
-    assert.equal(scope.querySelector("[data-ui-post-said]").textContent, r.body.errors[0].detail);
+    assert.equal(scope.querySelector("[data-ui-post-said]").textContent, r.want.problem);
     assert.equal(x.p.location.reloaded, undefined);
     if (cmd === "config apply") assert.equal(x.config.area.value, "port: 1\n");
     // From then on the action is CLI only; with no list read, the line names the app's command as the app's.
@@ -1017,7 +1018,7 @@ for (const [cmd, r] of Object.entries(cliDoc.refused)) {
 }
 
 test("a click refused as CLI only marks every action on the page that runs the same command", async () => {
-  const r = cliDoc.refused["feature enable"];
+  const r = cliDoc.refused.find((x) => x.name === "feature enable");
   const first = switchTable("tracing", false), second = switchTable("preview", false);
   first.btn.setAttribute("data-ui-cli", "feature enable");
   second.btn.setAttribute("data-ui-cli", "feature enable");

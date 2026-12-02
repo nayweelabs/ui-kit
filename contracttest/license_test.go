@@ -512,7 +512,7 @@ func TestConfigCasesAreAnswersTheSchemaTakes(t *testing.T) {
 }
 
 // What the Config file section sends and every answer its tests give it are what the contracts allow: put against config-file-put,
-// a Question against question/v1, a ConfigFile against config-file, and a refusal against envelope/v2, whose errors are problem/v1.
+// a Question against question/v1, a ConfigFile against config-file, and a refusal against envelope/v2, whose errors are problem/v1, or envelope/v1 for a case on it.
 func TestConfigAnswersMeetTheSchemas(t *testing.T) {
 	raw, err := os.ReadFile("../testdata/config-answers.json")
 	if err != nil {
@@ -521,8 +521,9 @@ func TestConfigAnswersMeetTheSchemas(t *testing.T) {
 	var door struct {
 		Put   json.RawMessage `json:"put"`
 		Cases []struct {
-			Name string          `json:"name"`
-			Body json.RawMessage `json:"body"`
+			Name     string          `json:"name"`
+			Envelope string          `json:"envelope"`
+			Body     json.RawMessage `json:"body"`
 		} `json:"cases"`
 	}
 	if err := json.Unmarshal(raw, &door); err != nil {
@@ -555,14 +556,23 @@ func TestConfigAnswersMeetTheSchemas(t *testing.T) {
 			if len(body.Errors) == 0 {
 				t.Errorf("%s: a %s answer with no problem", c.Name, body.Kind)
 			}
-			if err := contracts.Validate("envelope/v2/envelope.schema.json", c.Body); err != nil {
+			if err := contracts.Validate(envelopeSchema(c.Envelope), c.Body); err != nil {
 				t.Errorf("%s: %v", c.Name, err)
 			}
 		}
 	}
 }
 
-// Every GET /api/commands answer the kit's tests give it meets mankit/v3 commands, a failure meets envelope/v2, and each refusal a click gets is problem/v1 refused cli_only on envelope/v2.
+// envelopeSchema is the envelope a case's answer is on: v2, or v1 for an app still on it, whose errors are error/v1 with their word as code.
+func envelopeSchema(v string) string {
+	if v == "v1" {
+		return "envelope/v1/envelope.schema.json"
+	}
+	return "envelope/v2/envelope.schema.json"
+}
+
+// Every GET /api/commands answer the kit's tests give it meets mankit/v3 commands, a failure meets envelope/v2, and each refusal a click gets is problem/v1 refused cli_only on envelope/v2,
+// or error/v1 with code cli_only on envelope/v1 for an app still on it.
 func TestCommandsAnswersMeetTheSchemas(t *testing.T) {
 	raw, err := os.ReadFile("../testdata/commands-answers.json")
 	if err != nil {
@@ -577,7 +587,15 @@ func TestCommandsAnswersMeetTheSchemas(t *testing.T) {
 			Name string `json:"name"`
 			answer
 		} `json:"cases"`
-		Refused map[string]answer `json:"refused"`
+		Refused []struct {
+			Name     string `json:"name"`
+			Command  string `json:"command"`
+			Envelope string `json:"envelope"`
+			answer
+			Want struct {
+				Problem string `json:"problem"`
+			} `json:"want"`
+		} `json:"refused"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
@@ -598,22 +616,35 @@ func TestCommandsAnswersMeetTheSchemas(t *testing.T) {
 	if len(doc.Refused) == 0 {
 		t.Fatal("no refusal to check")
 	}
-	for cmd, r := range doc.Refused {
+	for _, r := range doc.Refused {
 		var body struct {
 			Errors []struct {
-				Type   string `json:"type"`
-				Reason string `json:"reason"`
-				Detail string `json:"detail"`
+				Type    string `json:"type"`
+				Reason  string `json:"reason"`
+				Code    string `json:"code"`
+				Detail  string `json:"detail"`
+				Message string `json:"message"`
 			} `json:"errors"`
 		}
 		if err := json.Unmarshal(r.Body, &body); err != nil {
-			t.Fatalf("%s: %v", cmd, err)
+			t.Fatalf("%s: %v", r.Name, err)
 		}
-		if err := contracts.Validate("envelope/v2/envelope.schema.json", r.Body); err != nil {
-			t.Errorf("%s: %v", cmd, err)
+		if err := contracts.Validate(envelopeSchema(r.Envelope), r.Body); err != nil {
+			t.Errorf("%s: %v", r.Name, err)
 		}
-		if r.Status != 403 || len(body.Errors) != 1 || body.Errors[0].Type != "refused" || body.Errors[0].Reason != "cli_only" || !strings.Contains(body.Errors[0].Detail, cmd) {
-			t.Errorf("%s: want 403 refused cli_only naming the command, got %d %+v", cmd, r.Status, body.Errors)
+		if r.Status != 403 || len(body.Errors) != 1 {
+			t.Fatalf("%s: want 403 with one problem, got %d %+v", r.Name, r.Status, body.Errors)
+		}
+		p := body.Errors[0]
+		// An app on envelope v1 names the word as code (error/v1); on v2 it is problem/v1's refused cli_only.
+		word, said := p.Reason, p.Detail
+		if r.Envelope == "v1" {
+			word, said = p.Code, p.Message
+		} else if p.Type != "refused" {
+			t.Errorf("%s: type %q, want refused", r.Name, p.Type)
+		}
+		if word != "cli_only" || !strings.Contains(said, r.Command) || said != r.Want.Problem {
+			t.Errorf("%s: want cli_only naming %s and saying what the kit shows, got %+v", r.Name, r.Command, p)
 		}
 	}
 }

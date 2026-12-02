@@ -168,8 +168,9 @@ test("a features table reads GET /api/commands once it gets switches", async () 
 });
 
 // A list read before a restart can miss a command made CLI only since: the click is refused, 403 cli_only, and the section shows the detail as any problem, keeping what was typed.
-for (const [cmd, r] of Object.entries(doc.refused)) {
-  test(`a click refused as ${cmd} CLI only shows the detail in its section and keeps the edits`, async () => {
+for (const r of doc.refused) {
+  const cmd = r.command;
+  test(`a click refused as ${r.name} CLI only shows the detail in its section and keeps the edits`, async () => {
     commands.answer = [404, undefined, "Not Found"];
     const sent = posts([r.status, r.body, r.statusText]);
     const x = await settings();
@@ -188,7 +189,7 @@ for (const [cmd, r] of Object.entries(doc.refused)) {
     }
     await settle();
     assert.equal(sent.length, 1);
-    assert.equal(scope.querySelector(".ui-box[data-tone=bad][role=alert]").textContent, r.body.errors[0].detail);
+    assert.equal(scope.querySelector(".ui-box[data-tone=bad][role=alert]").textContent, r.want.problem);
     if (cmd === "config apply") assert.equal(scope.querySelector("textarea").value, "port: 1\n");
     // From then on the action is CLI only; with no list read, the line names the app's command as the app's.
     const b = { "config apply": x.save, "feature enable": x.on, "license add": x.add.querySelector("button[type=submit]") }[cmd];

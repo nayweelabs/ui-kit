@@ -499,6 +499,11 @@
     });
   }
 
+  // reasonOf is a problem's word, as React's is: its reason (problem/v1, on envelope v2), else its code (error/v1, which an app still on envelope v1 sends).
+  function reasonOf(p) {
+    return p ? (p.reason != null ? p.reason : p.code) : undefined;
+  }
+
   // problemOf is the words of a failed answer, as React's are: its first problem's detail, else the status the server answered.
   function problemOf(res, body) {
     var p = body && body.errors && body.errors[0];
@@ -611,7 +616,7 @@
   // every action on the page that runs it, as React marks every action of the part.
   function cliOnlyRefused(from, res, body) {
     var p = body && body.errors && body.errors[0];
-    if (res.status !== 403 || !p || p.reason !== "cli_only") return;
+    if (res.status !== 403 || reasonOf(p) !== "cli_only") return;
     var b = from.hasAttribute("data-ui-cli") ? from : from.querySelector("[data-ui-cli]");
     if (!b) return;
     var cmd = b.getAttribute("data-ui-cli");
@@ -643,7 +648,7 @@
       body: JSON.stringify({ text: form.querySelector("textarea").value, version: form.querySelector("input[name=version]").value }),
       refused: function (res, body) {
         var errors = (body && body.errors) || [];
-        if (res.status === 409 && errors[0] && errors[0].reason === "changed") return refuseConfig(form, [], problemOf(res, body));
+        if (res.status === 409 && reasonOf(errors[0]) === "changed") return refuseConfig(form, [], problemOf(res, body));
         if (res.status !== 400 || !errors.length) return false;
         return refuseConfig(form, errors.map(function (p) {
           var at = p.at && p.at[0];
