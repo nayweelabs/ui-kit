@@ -93,8 +93,8 @@ export interface LicenseProps { show: LicenseShow; list?: LicenseList; version?:
 export interface ConfigFile { path: string; text: string; version: string; hidden: string }
 /** One problem of a refused save: its detail and its line, 0 when it names none. */
 export interface LineError { line?: number; detail: string }
-/** Without file or problem the section reads GET /api/config itself; errors and changed draw a refused save, as the Go partial's cases do. */
-export interface ConfigEditorProps { id?: string; file?: ConfigFile; problem?: string; errors?: LineError[]; changed?: boolean; onSaved?: (file: ConfigFile) => void }
+/** Without file or problem the section reads GET /api/config itself; errors and changed (its detail) draw a refused save, as the Go partial's cases do. file, problem, errors and changed are read once, when the section mounts: a later change of them redraws nothing. */
+export interface ConfigEditorProps { id?: string; file?: ConfigFile; problem?: string; errors?: LineError[]; changed?: string; onSaved?: (file: ConfigFile) => void }
 export interface LocationsProps { home?: string; items?: Location[] }
 export interface DrawerProps { id: string; title: string; open?: boolean; onClose?: () => void; children?: ReactNode }
 export interface LightDetail { label: string; value: string }

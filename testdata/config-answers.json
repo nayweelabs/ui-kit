@@ -1,10 +1,11 @@
 {
- "about": "mankit's config door's answers to PUT /api/config, and what the Config file section makes of each: a Question to ask, problems at their lines, the file changed since it was read, a problem's words to show, or saved. test/kit.test.js (kit.js) and react/config.test.js (React) both read every case. A case without body answers no JSON.",
+ "about": "What the Config file section sends with PUT /api/config (put), mankit's config door's answers, and what the section makes of each: a Question to ask, problems at their lines, a refusal as changed with its detail, a problem's words to show, or saved. test/kit.test.js (kit.js) and react/config.test.js (React) both read every case; contracttest holds put and each body to their contracts schemas. A case without body answers no JSON.",
+ "put": {"text": "# example's settings\nconfirm:\n  move: yes-no\ntoken: <hidden>\nport: 7791\n", "version": "sha256:3f1c0a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a19"},
  "cases": [
   {
    "name": "the Question that always asks the name",
    "status": 428,
-   "body": {"apiVersion": "elderlygate/contracts/question/v1", "kind": "Question", "data": {"id": "q-config-1", "action": "settings", "system": true, "style": "type_name", "detail": "Replace this app's config /home/ada/.config/example/config.yaml with the text sent, whole?"}, "errors": []},
+   "body": {"apiVersion": "elderlygate/contracts/question/v1", "kind": "Question", "source": {"name": "example", "app": "example", "version": "1.0.0", "contract": "v3"}, "data": {"id": "qConfig7Hk2mPz9Lw", "action": "settings", "system": true, "style": "type_name", "detail": "Replace this app's config /home/ada/.config/example/config.yaml with the text sent, whole?"}, "errors": []},
    "want": {"question": {"detail": "Replace this app's config /home/ada/.config/example/config.yaml with the text sent, whole?", "typeName": true}}
   },
   {
@@ -21,7 +22,7 @@
    "name": "a file changed since it was read",
    "status": 409,
    "body": {"kind": "Error", "data": null, "errors": [{"apiVersion": "elderlygate/contracts/problem/v1", "kind": "Problem", "type": "refused", "reason": "changed", "detail": "nothing was written: the config changed since it was read"}]},
-   "want": {"changed": true}
+   "want": {"changed": "nothing was written: the config changed since it was read"}
   },
   {
    "name": "a 409 for another reason",
@@ -44,7 +45,7 @@
   {
    "name": "saved",
    "status": 200,
-   "body": {"apiVersion": "elderlygate/mankit/v3", "kind": "ConfigFile", "data": {"path": "/home/ada/.config/example/config.yaml", "text": "port: 7791\n", "version": "sha256:0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c", "hidden": "<hidden>"}, "errors": []},
+   "body": {"apiVersion": "elderlygate/example/app/v3", "kind": "ConfigFile", "source": {"name": "example", "app": "example", "version": "1.0.0", "contract": "v3"}, "data": {"path": "/home/ada/.config/example/config.yaml", "text": "port: 7791\n", "version": "sha256:0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c", "hidden": "<hidden>"}, "errors": []},
    "want": {"done": true}
   }
  ]

@@ -50,9 +50,10 @@ function door(...answers) {
   };
   return sent;
 }
-const file = { path: "/home/ada/.config/example/config.yaml", text: "# example's settings\nconfirm:\n  move: yes-no\ntoken: <hidden>\nport: 7790\n", version: "sha256:" + "a".repeat(64), hidden: "<hidden>" };
+const file = { path: "/home/ada/.config/example/config.yaml", text: "# example's settings\nconfirm:\n  move: yes-no\ntoken: <hidden>\nport: 7790\n", version: "sha256:3f1c0a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a19", hidden: "<hidden>" };
 const loaded = { kind: "ConfigFile", data: file, errors: [] };
-const answers = JSON.parse(read("config-answers.json")).cases;
+const doorDoc = JSON.parse(read("config-answers.json"));
+const answers = doorDoc.cases;
 const question = answers[0], saved = answers.find((c) => c.want.done);
 
 test("it reads GET /api/config and shows the path, the text with its line numbers, and the note on hidden secrets", async () => {
@@ -85,12 +86,11 @@ test("Save sends PUT {text, version}, asks the Question with the name to type an
   const sent = door([question.status, question.body], [saved.status, saved.body]);
   const got = [];
   const m = await mount(h(ConfigEditor, { file, onSaved: (f) => got.push(f) }));
-  const text = file.text.replace("7790", "7791");
-  await type(m.box.querySelector("textarea"), text);
+  await type(m.box.querySelector("textarea"), doorDoc.put.text);
   const form = m.box.querySelector("form");
   await press(form, form.querySelector("button[type=submit]"));
   await settle();
-  assert.deepEqual(sent[0], { method: "PUT", url: "/api/config", body: JSON.stringify({ text, version: file.version }) });
+  assert.deepEqual(sent[0], { method: "PUT", url: "/api/config", body: JSON.stringify(doorDoc.put) });
   const dlg = m.box.querySelector("dialog");
   assert.equal(dlg.querySelector(".ui-dialog-title").textContent, question.want.question.detail);
   assert.equal(dlg.querySelector("code").textContent, "config.yaml");
@@ -101,7 +101,7 @@ test("Save sends PUT {text, version}, asks the Question with the name to type an
   await type(dlg.querySelector("input"), "config.yaml");
   await press(dlg.querySelector("form"), yes);
   await settle();
-  assert.deepEqual(sent[1], { method: "PUT", url: "/api/config?confirm=q-config-1", body: sent[0].body });
+  assert.deepEqual(sent[1], { method: "PUT", url: "/api/config?confirm=qConfig7Hk2mPz9Lw", body: sent[0].body });
   assert.deepEqual(got, [saved.body.data]);
   assert.equal(m.box.querySelector("textarea").value, saved.body.data.text, "the text is the file as it is now");
   m.done();
@@ -120,8 +120,9 @@ for (const c of answers) {
     assert.deepEqual(errors, c.want.errors || []);
     const marked = [...m.box.querySelectorAll(".ui-config-lines li[data-tone=bad]")].map((li) => [li.textContent, li.getAttribute("title")]);
     assert.deepEqual(marked, (c.want.errors || []).filter((e) => e.line).sort((a, b) => a.line - b.line).map((e) => [String(e.line), e.detail]));
-    const changed = [...m.box.querySelectorAll(".ui-box[data-tone=warn]")];
-    assert.equal(changed.length, c.want.changed ? 1 : 0);
+    const changed = m.box.querySelector(".ui-config-changed");
+    assert.equal(changed ? changed.querySelector("span").textContent : null, c.want.changed || null);
+    if (changed) assert.deepEqual([...changed.querySelectorAll("button")].map((b) => [b.type, b.textContent]), [["submit", "Save again"], ["button", "Reload"]]);
     const said = m.box.querySelector(".ui-box[data-tone=bad]");
     assert.equal(said ? said.textContent : null, c.want.problem || null);
     assert.equal(m.box.querySelector("textarea").getAttribute("aria-invalid"), c.want.errors ? "true" : null);
@@ -176,5 +177,22 @@ test("Reload of an unedited file reads it at once; of an edited one it asks firs
   await settle();
   assert.equal(sent.length, 2);
   assert.equal(m.box.querySelector("textarea").value, file.text, "the edits are dropped");
+  m.done();
+});
+
+test("Save again in the changed box sends the save again, and the form never lets the browser put back old values", async () => {
+  const changed = answers.find((c) => c.want.changed);
+  const sent = door([changed.status, changed.body], [question.status, question.body]);
+  const m = await mount(h(ConfigEditor, { file }));
+  const form = m.box.querySelector("form");
+  assert.equal(form.getAttribute("autocomplete"), "off");
+  await press(form, form.querySelector(".ui-config-acts button[type=submit]"));
+  await settle();
+  await press(form, m.box.querySelector(".ui-config-changed button[type=submit]"));
+  await settle();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].body, sent[0].body);
+  assert.equal(m.box.querySelector(".ui-config-changed"), null, "the box goes with the next try");
+  assert.ok(m.box.querySelector("dialog"), "the second try asks the Question");
   m.done();
 });

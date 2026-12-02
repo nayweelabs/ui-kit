@@ -394,6 +394,12 @@ function featureWhy(f) {
   return byWords[f.by] || f.by;
 }
 
+// problemOf is the words of a failed answer: its first problem's detail, else the status the server answered.
+const problemOf = (res, answer) => {
+  const p = answer && answer.errors && answer.errors[0];
+  return (p && (p.detail || p.message)) || "The server answered " + res.status + (res.statusText ? " " + res.statusText : "");
+};
+
 // postGated posts (or sends with method, such as the config file's PUT) to a route behind serve's confirm gate (mankit's feature switches, license add and config door) and reads the answer: a 428 Question ({ question }),
 // a problem's detail with its status and the answer's errors ({ problem, status, errors }, such as refused feature_locked) or the answer that went through ({ data }); confirm is the Question's id, sent with the yes, and body, when given, goes as JSON.
 async function postGated(url, confirm, body, method = "POST") {
@@ -407,10 +413,7 @@ async function postGated(url, confirm, body, method = "POST") {
   }
   const answer = await res.json().catch(() => null);
   if (res.status === 428 && answer && answer.kind === "Question" && answer.data && answer.data.id) return { question: answer.data };
-  if (!res.ok) {
-    const p = answer && answer.errors && answer.errors[0];
-    return { problem: (p && (p.detail || p.message)) || "The server answered " + res.status + (res.statusText ? " " + res.statusText : ""), status: res.status, errors: (answer && answer.errors) || [] };
-  }
+  if (!res.ok) return { problem: problemOf(res, answer), status: res.status, errors: (answer && answer.errors) || [] };
   return { data: answer && answer.data };
 }
 
@@ -559,7 +562,6 @@ export function License({ show = {}, list = {}, version, switches, add, actions 
 
 // lineErrors are a refused save's problems as the Config file section lists them: each one's detail at the line of its first place, 0 when it names none.
 const lineErrors = (errors) => errors.map((p) => ({ line: (p.at && p.at[0] && p.at[0].line) || 0, detail: p.detail || p.message || "" }));
-const changedWords = "Nothing was saved: the config file changed since it was loaded. Reload to see what it holds now; that drops your edits.";
 
 // readConfig reads the config file from mankit's GET /api/config: { file }, its data, or { problem }, the detail of what failed, which points to config apply.
 async function readConfig() {
@@ -571,15 +573,15 @@ async function readConfig() {
   }
   const answer = await res.json().catch(() => null);
   if (res.ok && answer && answer.kind === "ConfigFile" && answer.data) return { file: answer.data };
-  const p = answer && answer.errors && answer.errors[0];
-  return { problem: (p && (p.detail || p.message)) || "The server answered " + res.status + (res.statusText ? " " + res.statusText : "") };
+  return { problem: problemOf(res, answer) };
 }
 
 // ConfigEditor is the Config file section of a Settings page, as "ui/config-editor" draws it: the app's config.yaml from mankit's config door in a text area with line numbers.
 // It reads GET /api/config itself unless file (its data) or problem (the detail of its failure) is given. Save sends PUT /api/config with {text, version} through serve's gate, the way a switch posts:
-// the Question asks in the kit's Dialog, never remembered; a refusal (400) lists each problem at its at[].line and marks the line number, 409 changed says the file moved on, any other problem shows its detail.
-// A saved file is drawn from the answer and handed to onSaved. Reload reads the file again, asking first when the text was edited. errors and changed draw a refused save, as the Go partial's cases do.
-export function ConfigEditor({ id = "config-file", file: given, problem: failed, errors: refused = [], changed: stale = false, onSaved }) {
+// the Question asks in the kit's Dialog, never remembered; a refusal (400) lists each problem at its at[].line and marks the line number; 409 changed (the file moved on, or a yes that came too late)
+// shows its detail with Save again and Reload; any other problem shows its detail. A saved file is drawn from the answer and handed to onSaved. Reload reads the file again, asking first when the text was edited.
+// errors and changed (its detail) draw a refused save, as the Go partial's cases do. file, problem, errors and changed are read once, when the section mounts.
+export function ConfigEditor({ id = "config-file", file: given, problem: failed, errors: refused = [], changed: stale = "", onSaved }) {
   const [file, setFile] = useState(given || null);
   const [problem, setProblem] = useState(failed || "");
   const [text, setText] = useState(given ? given.text : "");
@@ -594,7 +596,7 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
     setProblem(got.problem || "");
     setText(got.file ? got.file.text : "");
     setErrors([]);
-    setChanged(false);
+    setChanged("");
   };
   const read = async () => show(await readConfig());
   useEffect(() => {
@@ -611,10 +613,10 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
     e.preventDefault();
     if (gate.busy) return;
     setErrors([]);
-    setChanged(false);
+    setChanged("");
     gate.send({ key: "save", url: "/api/config", method: "PUT", body: JSON.stringify({ text, version: file.version }), label: "Save the config file", name: "config.yaml",
       refused: (got) => {
-        if (got.status === 409 && got.errors[0] && got.errors[0].reason === "changed") return setChanged(true) || true;
+        if (got.status === 409 && got.errors[0] && got.errors[0].reason === "changed") return setChanged(got.problem) || true;
         if (got.status !== 400 || !got.errors.length) return false;
         return setErrors(lineErrors(got.errors)) || true;
       },
@@ -634,7 +636,7 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
   const busy = gate.busy ? "true" : undefined;
   return h("section", { className: "ui-config", "aria-label": "Config file" }, head,
     h("p", { className: "ui-config-note" }, "Secret values show as ", h("code", null, file.hidden), ". Leave one as it is and its value is kept; type over it to change it."),
-    h("form", { className: "ui-config-form", method: "dialog", "aria-label": "Edit the config file", "aria-busy": busy, onSubmit: save },
+    h("form", { className: "ui-config-form", method: "dialog", autoComplete: "off", "aria-label": "Edit the config file", "aria-busy": busy, onSubmit: save },
       h("noscript", null, h("p", { className: "ui-config-note" }, "Saving the config file needs JavaScript.")),
       h("input", { type: "hidden", name: "version", value: file.version }),
       h("div", { className: "ui-config-edit" },
@@ -644,7 +646,8 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
           onChange: (e) => setText(e.target.value), onScroll: (e) => { gutter.current.scrollTop = e.target.scrollTop; } })),
       errors.length ? h("ul", { className: "ui-config-errors", id: id + "-errors", role: "alert", "aria-label": "Not saved" }, errors.map((e, i) => h("li", { key: i },
         e.line ? h(Fragment, null, h("button", { className: "ui-config-at", type: "button", onClick: () => jump(e.line) }, "Line " + e.line), " ") : null, e.detail))) : null,
-      changed ? h("div", { className: "ui-box", "data-tone": "warn", role: "alert" }, changedWords) : null,
+      changed ? h("div", { className: "ui-box ui-config-changed", "data-tone": "warn", role: "alert" }, h("span", null, changed),
+        h("div", { className: "ui-config-again" }, h("button", { className: "ui-btn", type: "submit" }, "Save again"), h("button", { className: "ui-btn", type: "button", onClick: reload }, "Reload"))) : null,
       h("div", { className: "ui-config-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": busy }, "Save"), reloadButton),
       said(gate.problem)),
     gate.dialog,

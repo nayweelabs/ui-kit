@@ -237,7 +237,8 @@
     if (again && window.fetch) {
       e.preventDefault();
       if (again.getAttribute("aria-busy") === "true") return;
-      return load(again.closest(".ui-lazy"), null, true);
+      var lazy = again.closest(".ui-lazy");
+      return dropEdits(lazy, function () { load(lazy, null, true); });
     }
 
     // A section link changes only its lazy section's view: the address becomes its href, and the section reloads.
@@ -554,29 +555,30 @@
   }
 
   // The config file (ui/config-editor): Save sends the text and the version it was read at to data-ui-put through serve's gate (post), whose Question always asks and is never remembered;
-  // a refusal at lines (400) lists each problem with its line and marks the line number, one refused as changed (409) says the file moved on; Reload asks before it drops edits.
+  // a refusal at lines (400) lists each problem with its line and marks the line number; one refused as changed (409: the file moved on, or a yes that came too late) shows its detail with Save again and Reload;
+  // Reload asks before it drops edits.
   function saveConfig(form) {
     if (form.getAttribute("aria-busy") === "true") return;
-    refuseConfig(form, [], false);
+    refuseConfig(form, [], "");
     post(form, {
       url: form.getAttribute("data-ui-put"), method: "PUT",
       body: JSON.stringify({ text: form.querySelector("textarea").value, version: form.querySelector("input[name=version]").value }),
       refused: function (status, body) {
         var errors = (body && body.errors) || [];
-        if (status === 409 && errors[0] && errors[0].reason === "changed") return refuseConfig(form, [], true);
+        if (status === 409 && errors[0] && errors[0].reason === "changed") return refuseConfig(form, [], errors[0].detail || "Nothing was saved: the config file changed since it was read.");
         if (status !== 400 || !errors.length) return false;
         return refuseConfig(form, errors.map(function (p) {
           var at = p.at && p.at[0];
           return { line: (at && at.line) || 0, detail: p.detail || p.message || "" };
-        }), false);
+        }), "");
       }
     });
   }
 
-  // refuseConfig draws a refused save as ui/config-editor does: the problems (each {line, detail}) in a list before the buttons and on the line numbers, and changed as its box; none takes them away.
+  // refuseConfig draws a refused save as ui/config-editor does: the problems (each {line, detail}) in a list before the buttons and on the line numbers, and changed, its detail, in a box with Save again and Reload; none takes them away.
   function refuseConfig(form, errors, changed) {
-    var acts = form.querySelector(".ui-config-acts"), text = form.querySelector("textarea");
     form.querySelectorAll(".ui-config-errors, [data-ui-config-changed]").forEach(function (e) { e.remove(); });
+    var acts = form.querySelector(".ui-config-acts"), text = form.querySelector("textarea");
     form.uiErrors = errors;
     lines(form, true);
     if (errors.length) {
@@ -597,7 +599,14 @@
       text.removeAttribute("aria-invalid");
       text.removeAttribute("aria-describedby");
     }
-    if (changed) form.insertBefore(el("div", { class: "ui-box", "data-tone": "warn", role: "alert", "data-ui-config-changed": "" }, "Nothing was saved: the config file changed since it was loaded. Reload to see what it holds now; that drops your edits."), acts);
+    if (changed) {
+      var box = el("div", { class: "ui-box ui-config-changed", "data-tone": "warn", role: "alert", "data-ui-config-changed": "" });
+      box.appendChild(el("span", {}, changed));
+      var again = box.appendChild(el("div", { class: "ui-config-again" }));
+      again.appendChild(el("button", { class: "ui-btn", type: "submit" }, "Save again"));
+      again.appendChild(el("button", { class: "ui-btn", type: "button", "data-ui-config-reload": "" }, "Reload"));
+      form.insertBefore(box, acts);
+    }
     return true;
   }
 
@@ -616,16 +625,21 @@
     ol.scrollTop = text.scrollTop;
   }
 
+  // dropEdits runs then at once when no config text in scope was edited, else only after the viewer said yes to dropping the edits.
+  function dropEdits(scope, then) {
+    var edited = Array.prototype.some.call(scope.querySelectorAll(".ui-config-text"), function (t) { return t.value !== t.defaultValue; });
+    if (edited) askWith({ question: "Drop your edits and load the config file again?", label: "Reload", danger: true }, then);
+    else then();
+  }
+
   // configClick runs Reload, after asking when the text was edited, and a problem's Line button, which selects that line in the text.
   function configClick(t) {
     var reload = t.closest("[data-ui-config-reload]");
     if (reload) {
-      var text = reload.closest(".ui-config").querySelector("textarea");
-      if (text && text.value !== text.defaultValue) askWith({ question: "Drop your edits and load the config file again?", label: "Reload", danger: true }, function () { reloadHere(reload); });
-      else reloadHere(reload);
+      dropEdits(reload.closest(".ui-config"), function () { reloadHere(reload); });
       return true;
     }
-    var line = t.closest("[data-ui-line]");
+    var line = t.closest("[data-ui-config-form] [data-ui-line]");
     if (!line) return false;
     var area = line.closest("[data-ui-config-form]").querySelector("textarea");
     var rows = area.value.split("\n"), n = Number(line.getAttribute("data-ui-line")), start = 0;

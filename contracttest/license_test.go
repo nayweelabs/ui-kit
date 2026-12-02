@@ -510,3 +510,56 @@ func TestConfigCasesAreAnswersTheSchemaTakes(t *testing.T) {
 		}
 	}
 }
+
+// What the Config file section sends and every answer its tests give it are what the contracts allow: put against config-file-put,
+// a Question against question/v1, a ConfigFile against config-file, and each problem of a refusal against problem/v1.
+func TestConfigAnswersMeetTheSchemas(t *testing.T) {
+	raw, err := os.ReadFile("../testdata/config-answers.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var door struct {
+		Put   json.RawMessage `json:"put"`
+		Cases []struct {
+			Name string          `json:"name"`
+			Body json.RawMessage `json:"body"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &door); err != nil {
+		t.Fatal(err)
+	}
+	if err := contracts.Validate("mankit/v3/config-file-put.schema.json", door.Put); err != nil {
+		t.Errorf("put: %v", err)
+	}
+	for _, c := range door.Cases {
+		if c.Body == nil {
+			continue
+		}
+		var body struct {
+			Kind   string            `json:"kind"`
+			Errors []json.RawMessage `json:"errors"`
+		}
+		if err := json.Unmarshal(c.Body, &body); err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		switch body.Kind {
+		case "Question":
+			if err := contracts.Validate("question/v1/question.schema.json", c.Body); err != nil {
+				t.Errorf("%s: %v", c.Name, err)
+			}
+		case "ConfigFile":
+			if err := contracts.Validate(configSchema, c.Body); err != nil {
+				t.Errorf("%s: %v", c.Name, err)
+			}
+		default:
+			if len(body.Errors) == 0 {
+				t.Errorf("%s: a %s answer with no problem", c.Name, body.Kind)
+			}
+			for i, p := range body.Errors {
+				if err := contracts.Validate("problem/v1/problem.schema.json", p); err != nil {
+					t.Errorf("%s: problem %d: %v", c.Name, i, err)
+				}
+			}
+		}
+	}
+}

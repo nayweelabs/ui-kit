@@ -692,8 +692,9 @@ test("a click inside the add-license form, such as in its text area, posts nothi
   const part = addForm({ pasted: licenseFile });
   const p = page("http://localhost/settings", [part], { post: () => [200, taken] });
   assert.equal(p.fire("click", part.querySelector("textarea")).prevented, undefined, "the click goes on as a plain click");
+  assert.equal(p.fire("click", part.querySelector("button[type=submit]")).prevented, undefined, "the submit button's click goes on to submit the form");
   await tick();
-  assert.equal(p.sent.length, 0);
+  assert.equal(p.sent.length, 0, "only the submit posts");
 });
 
 // The Config file section as ui/config-editor draws it for a loaded file: the version, the line numbers and the text area in a form marked for kit.js, Save and Reload.
@@ -715,21 +716,23 @@ function refusal(form) {
   const list = form.querySelector(".ui-config-errors");
   const errors = list ? list.children.map((li) => ({ line: li.children[0].tagName === "button" ? Number(li.children[0].getAttribute("data-ui-line")) : 0, detail: li.children[li.children.length - 1].text })) : [];
   const marked = form.querySelectorAll(".ui-config-lines li[data-tone=bad]").map((li) => [li.text, li.getAttribute("title")]);
-  return { errors, marked, changed: !!form.querySelector("[data-ui-config-changed]") };
+  const box = form.querySelector("[data-ui-config-changed]");
+  return { errors, marked, changed: box ? box.children[0].text : null };
 }
-const configAnswers = JSON.parse(readFileSync(new URL("../testdata/config-answers.json", import.meta.url), "utf8")).cases;
+const configDoor = JSON.parse(readFileSync(new URL("../testdata/config-answers.json", import.meta.url), "utf8"));
+const configAnswers = configDoor.cases;
 const configQuestion = configAnswers[0];
 const configSaved = configAnswers.find((c) => c.want.done);
 
 test("Save sends PUT {text, version}, asks the Question with the name to type and no Remember, then sends it again with confirm=<its id> and reloads", async () => {
   const { section, form, area } = configSection();
-  area.value = configText.replace("7790", "7791");
+  area.value = configDoor.put.text;
   const answers = [[configQuestion.status, configQuestion.body], [configSaved.status, configSaved.body]];
   const p = page("http://localhost/settings", [section], { post: () => answers.shift() });
   assert.ok(p.fire("submit", form).prevented, "the form itself sends nothing");
   assert.equal(form.getAttribute("aria-busy"), "true");
   await tick();
-  assert.deepEqual(JSON.parse(JSON.stringify(p.sent[0])), { url: "/api/config", method: "PUT", body: JSON.stringify({ text: area.value, version: configVersion }), headers: { Accept: "application/json", "Content-Type": "application/json" } });
+  assert.deepEqual(JSON.parse(JSON.stringify(p.sent[0])), { url: "/api/config", method: "PUT", body: JSON.stringify(configDoor.put), headers: { Accept: "application/json", "Content-Type": "application/json" } });
   const dlg = section.parent.querySelector("dialog.ui-dialog");
   assert.ok(dlg.open);
   assert.equal(dlg.querySelector(".ui-dialog-title").textContent, configQuestion.want.question.detail);
@@ -743,7 +746,7 @@ test("Save sends PUT {text, version}, asks the Question with the name to type an
   typed.oninput();
   yes.click();
   await tick();
-  assert.deepEqual(p.sent.map((s) => [s.method, s.url, s.body]), [["PUT", "/api/config", p.sent[0].body], ["PUT", "/api/config?confirm=q-config-1", p.sent[0].body]]);
+  assert.deepEqual(p.sent.map((s) => [s.method, s.url, s.body]), [["PUT", "/api/config", p.sent[0].body], ["PUT", "/api/config?confirm=qConfig7Hk2mPz9Lw", p.sent[0].body]]);
   assert.equal(p.location.reloaded, 1, "the saved file is drawn again from the server");
 });
 
@@ -765,7 +768,11 @@ for (const c of configAnswers) {
     const r = refusal(form);
     assert.deepEqual(r.errors, c.want.errors || []);
     assert.deepEqual(r.marked, (c.want.errors || []).filter((e) => e.line).sort((a, b) => a.line - b.line).map((e) => [String(e.line), e.detail]));
-    assert.equal(r.changed, !!c.want.changed);
+    assert.equal(r.changed, c.want.changed || null);
+    if (c.want.changed) {
+      const again = form.querySelector("[data-ui-config-changed] .ui-config-again");
+      assert.deepEqual(again.children.map((b) => [b.getAttribute("type"), b.text, b.hasAttribute("data-ui-config-reload")]), [["submit", "Save again", false], ["button", "Reload", true]]);
+    }
     assert.equal(form.querySelector("textarea").getAttribute("aria-invalid"), c.want.errors ? "true" : null);
     assert.equal(p.location.reloaded, c.want.done ? 1 : undefined);
     assert.equal(form.getAttribute("aria-busy"), null, "the form is free again");
@@ -785,7 +792,7 @@ test("the next Save takes the last refusal away before it draws its own", async 
   assert.ok(form.children.indexOf(form.querySelector(".ui-config-errors")) < form.children.indexOf(form.querySelector(".ui-config-acts")), "the list sits before the buttons, as the partial draws it");
   p.fire("submit", form);
   await tick();
-  assert.deepEqual(refusal(form), { errors: [], marked: [], changed: true });
+  assert.deepEqual(refusal(form), { errors: [], marked: [], changed: changed.want.changed });
   assert.equal(form.querySelector("textarea").getAttribute("aria-describedby"), null);
 });
 
@@ -838,4 +845,42 @@ test("Reload inside a lazy section reloads only that section, and a file that co
   assert.deepEqual(p.fetches.slice(-1), ["/part/settings/config"]);
   p.fire("click", failed.querySelector("[data-ui-config-reload]"));
   assert.equal(p.location.reloaded, 1);
+});
+
+test("Save again in the changed box sends the save again, and takes the box away first", async () => {
+  const { section, form } = configSection();
+  const changed = configAnswers.find((c) => c.want.changed);
+  const answers = [[changed.status, changed.body], [configQuestion.status, configQuestion.body]];
+  const p = page("http://localhost/settings", [section], { post: () => answers.shift() });
+  p.fire("submit", form);
+  await tick();
+  p.fire("submit", form, { submitter: form.querySelector("[data-ui-config-changed] button[type=submit]") });
+  assert.equal(form.querySelector("[data-ui-config-changed]"), null);
+  await tick();
+  assert.equal(p.sent.length, 2);
+  assert.ok(section.parent.querySelector("dialog.ui-dialog").open, "the second try asks the Question");
+});
+
+test("Read again on a lazy section asks before it drops edits in its config text, and Cancel keeps them", async () => {
+  const again = new El("a", { class: "ui-iconbtn", href: "/settings?fresh=1", "data-ui-again": "" });
+  const tools = new El("span", { class: "ui-section-tools", "data-ui-tools": "" }, [again]);
+  const { section, area } = configSection();
+  const box = new El("div", { class: "ui-lazy", "data-ui-src": "/part/settings/config" }, [new El("section", { class: "ui-section" }, [new El("div", { class: "ui-section-head" }, [tools]), section])]);
+  const p = page("http://localhost/settings", [box]);
+  await tick();
+  p.fire("click", again);
+  assert.equal(p.fetches.at(-1), "/part/settings/config?fresh=1", "nothing edited, nothing to ask");
+  again.removeAttribute("aria-busy");
+  area.value = "port: 1\n";
+  const before = p.fetches.length;
+  p.fire("click", again);
+  const dlg = box.parent.querySelector("dialog.ui-dialog");
+  assert.ok(dlg.open);
+  assert.equal(dlg.querySelector(".ui-dialog-title").textContent, "Drop your edits and load the config file again?");
+  answer(dlg, "cancel");
+  assert.equal(p.fetches.length, before, "Cancel reads nothing");
+  p.fire("click", again);
+  answer(dlg, "confirm");
+  assert.equal(p.fetches.at(-1), "/part/settings/config?fresh=1");
+  assert.equal(p.fetches.length, before + 1);
 });
