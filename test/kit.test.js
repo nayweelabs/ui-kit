@@ -16,7 +16,8 @@ function compound(text) {
 }
 
 function matcher(selector) {
-  const alternatives = selector.split(",").map((s) => s.trim().split(/\s+/).map(compound));
+  // Compounds are split at spaces outside brackets, so an attribute's value may hold a space, as [data-ui-cli="feature enable"].
+  const alternatives = selector.split(",").map((s) => s.trim().match(/(?:[^\s\[]+|\[[^\]]*\])+/g).map(compound));
   return (el) => alternatives.some((parts) => {
     if (!parts[parts.length - 1](el)) return false;
     let i = parts.length - 2;
@@ -57,6 +58,7 @@ class El {
     cs.forEach((c) => this.appendChild(c));
   }
   get parentNode() { return this.parent; }
+  get nextSibling() { return this.parent ? this.parent.children[this.parent.children.indexOf(this) + 1] || null : null; }
   appendChild(c) {
     if (c.parent) c.parent.children.splice(c.parent.children.indexOf(c), 1);
     c.parent = this;
@@ -86,6 +88,7 @@ class El {
 El.parse = {};
 
 // page loads kit.js on a document whose body holds children, at the address href.
+// fetched answers the page's GETs by address (fetched.commands answers GET /api/commands with a status and a JSON body).
 function page(href, children, fetched = {}) {
   const body = new El("body", {}, children);
   const handlers = {};
@@ -111,6 +114,10 @@ function page(href, children, fetched = {}) {
       if (opts && (opts.method === "POST" || opts.method === "PUT")) {
         sent.push({ url, body: opts.body, headers: opts.headers, ...(opts.method === "PUT" ? { method: "PUT" } : {}) });
         const [status, body, statusText = ""] = fetched.post(url);
+        return Promise.resolve({ ok: status < 300, status, statusText, json: () => (body === undefined ? Promise.reject(new Error("no JSON")) : Promise.resolve(body)) });
+      }
+      if (url === "/api/commands" && fetched.commands) {
+        const [status, body, statusText = ""] = fetched.commands;
         return Promise.resolve({ ok: status < 300, status, statusText, json: () => (body === undefined ? Promise.reject(new Error("no JSON")) : Promise.resolve(body)) });
       }
       const text = fetched[url];
@@ -895,4 +902,134 @@ test("a 409 changed without a detail says its message, else what the server answ
     await tick();
     assert.equal(refusal(form).changed, want);
   }
+});
+
+// CLI only (ADR-S04): each action names the command it runs (data-ui-cli), and kit.js disables those GET /api/commands says are CLI only, shared with react/cli-only.test.js.
+const cliDoc = JSON.parse(readFileSync(new URL("../testdata/commands-answers.json", import.meta.url), "utf8"));
+const cliOnlyAll = cliDoc.cases[0];
+// said is the words of el and all it holds, as a reader hears them.
+const said = (el) => el.children.length ? el.children.map(said).join("") : el.textContent;
+
+// cliPage is a Settings page with each action that can be made CLI only, as the partials draw them: the config file's Save, a switch that enables and one that disables, and the add-license form's button.
+function cliPage(fetched) {
+  const config = configSection();
+  const save = config.form.querySelector(".ui-config-acts button[type=submit]");
+  save.setAttribute("data-ui-cli", "config apply");
+  const on = switchTable("tracing", false), off = switchTable("layout", true);
+  on.btn.setAttribute("data-ui-cli", "feature enable");
+  off.btn.setAttribute("data-ui-cli", "feature disable");
+  on.table.querySelector("table").appendChild(off.btn);
+  const add = addForm({ pasted: licenseFile });
+  const addButton = add.querySelector("button[type=submit]");
+  addButton.setAttribute("data-ui-cli", "license add");
+  const p = page("http://localhost/settings", [config.section, on.table, add], fetched);
+  return { p, config, save, on: on.btn, off: off.btn, features: on.table, add: add.querySelector("form"), addButton };
+}
+const lines = (scope) => scope.querySelectorAll(".ui-cli-only").map(said);
+const offered = (b) => !b.hasAttribute("disabled") && b.getAttribute("aria-disabled") !== "true";
+
+for (const c of cliDoc.cases) {
+  test(`GET /api/commands: ${c.name} disables what React disables`, async () => {
+    const x = cliPage({ commands: [c.status, c.body, c.statusText] });
+    await tick();
+    assert.ok(x.p.fetches.includes("/api/commands"));
+    const off = { "config apply": x.save, "feature enable": x.on, "feature disable": x.off, "license add": x.addButton };
+    assert.deepEqual(Object.keys(off).filter((cmd) => !offered(off[cmd])), c.want.cliOnly);
+    assert.deepEqual([...lines(x.config.form), ...lines(x.features), ...lines(x.add)], c.want.cliOnly.map((cmd) => `CLI only on this machine: run ${c.want.command} ${cmd} in a terminal`));
+    // Each disabled action is described by its line.
+    for (const cmd of c.want.cliOnly) assert.equal(off[cmd].getAttribute("aria-describedby"), [x.config.form, x.features, x.add].flatMap((sc) => sc.querySelectorAll(".ui-cli-only")).find((l) => l.getAttribute("data-ui-cli-said") === cmd).getAttribute("id"));
+  });
+}
+
+test("a CLI-only Save is disabled, its line sits after the buttons, the text stays readable, and a submit sends nothing", async () => {
+  const x = cliPage({ commands: [cliOnlyAll.status, cliOnlyAll.body], post: () => assert.fail("nothing is sent") });
+  await tick();
+  const form = x.config.form;
+  assert.equal(x.save.getAttribute("disabled"), "");
+  const line = form.querySelector(".ui-cli-only");
+  assert.equal(form.children.indexOf(line), form.children.indexOf(form.querySelector(".ui-config-acts")) + 1);
+  assert.equal(line.querySelector("code").textContent, "nw-example config apply");
+  assert.equal(x.config.area.hasAttribute("disabled") || x.config.area.hasAttribute("readonly"), false);
+  x.config.area.value = "port: 1\n";
+  x.p.fire("submit", form);
+  x.p.fire("submit", form, { submitter: x.save });
+  await tick();
+  assert.deepEqual(x.p.sent, []);
+  assert.equal(x.config.area.value, "port: 1\n");
+});
+
+test("a CLI-only switch keeps its focus, says why and posts nothing; the add-license form's button is disabled and its form sends nothing", async () => {
+  const x = cliPage({ commands: [cliOnlyAll.status, cliOnlyAll.body], post: () => assert.fail("nothing is sent") });
+  await tick();
+  assert.equal(x.on.getAttribute("aria-disabled"), "true");
+  assert.equal(x.on.getAttribute("title"), "CLI only on this machine");
+  assert.equal(x.on.hasAttribute("disabled"), false, "a switch keeps its focus");
+  assert.ok(offered(x.off), "feature disable is not CLI only");
+  x.p.fire("click", x.on);
+  x.p.fire("submit", x.add);
+  await tick();
+  assert.deepEqual(x.p.sent, []);
+  assert.equal(lines(x.features).length, 1, "one line for the command, under the table");
+  assert.ok(x.features.children.indexOf(x.features.querySelector(".ui-cli-only")) < x.features.children.indexOf(x.features.querySelector(".ui-license-note")));
+});
+
+test("a page with no action that can be made CLI only does not read GET /api/commands", async () => {
+  const { section } = configSection();
+  const p = page("http://localhost/settings", [section], { commands: [cliOnlyAll.status, cliOnlyAll.body] });
+  await tick();
+  assert.equal(p.fetches.includes("/api/commands"), false);
+});
+
+test("a lazy section is marked once it lands, and the list is read once for the page", async () => {
+  const config = configSection();
+  config.form.querySelector(".ui-config-acts button[type=submit]").setAttribute("data-ui-cli", "config apply");
+  El.parse["<config>"] = () => [config.section];
+  const add = addForm();
+  add.querySelector("button[type=submit]").setAttribute("data-ui-cli", "license add");
+  const box = new El("div", { class: "ui-lazy", "data-ui-src": "/part/settings/config" });
+  const p = page("http://localhost/settings", [add, box], { "/part/settings/config": "<config>", commands: [cliOnlyAll.status, cliOnlyAll.body] });
+  await tick();
+  await tick();
+  assert.equal(config.form.querySelector("button[type=submit]").getAttribute("disabled"), "");
+  assert.equal(p.fetches.filter((u) => u === "/api/commands").length, 1);
+});
+
+// A list read before a restart can miss a command made CLI only since: the click is refused, 403 cli_only, and the section shows the detail as any problem, keeping what was typed.
+for (const [cmd, r] of Object.entries(cliDoc.refused)) {
+  test(`a click refused as ${cmd} CLI only shows the detail in its section and keeps the edits`, async () => {
+    const x = cliPage({ post: () => [r.status, r.body, r.statusText] });
+    const scope = { "config apply": x.config.form, "feature enable": x.features, "license add": x.add }[cmd];
+    if (cmd === "config apply") {
+      x.config.area.value = "port: 1\n";
+      x.p.fire("submit", x.config.form);
+    } else if (cmd === "feature enable") x.p.fire("click", x.on);
+    else x.p.fire("submit", x.add);
+    await tick();
+    assert.equal(scope.querySelector("[data-ui-post-said]").textContent, r.body.errors[0].detail);
+    assert.equal(x.p.location.reloaded, undefined);
+    if (cmd === "config apply") assert.equal(x.config.area.value, "port: 1\n");
+    // From then on the action is CLI only; with no list read, the line names the app's command as the app's.
+    const b = { "config apply": x.save, "feature enable": x.on, "license add": x.addButton }[cmd];
+    assert.equal(offered(b), false);
+    assert.deepEqual(lines(scope), [`CLI only on this machine: run the app's ${cmd} in a terminal`]);
+    assert.equal(b.getAttribute("aria-describedby"), scope.querySelector(".ui-cli-only").getAttribute("id"));
+  });
+}
+
+test("a click refused as CLI only marks every action on the page that runs the same command", async () => {
+  const r = cliDoc.refused["feature enable"];
+  const first = switchTable("tracing", false), second = switchTable("preview", false);
+  first.btn.setAttribute("data-ui-cli", "feature enable");
+  second.btn.setAttribute("data-ui-cli", "feature enable");
+  first.table.querySelector("table").appendChild(second.btn);
+  const p = page("http://localhost/settings", [first.table], { post: () => [r.status, r.body, r.statusText] });
+  p.fire("click", first.btn);
+  await tick();
+  assert.deepEqual([first.btn, second.btn].map((b) => b.getAttribute("aria-disabled")), ["true", "true"]);
+  const line = first.table.querySelectorAll(".ui-cli-only");
+  assert.equal(line.length, 1, "one line for the command");
+  assert.deepEqual([first.btn, second.btn].map((b) => b.getAttribute("aria-describedby")), [line[0].getAttribute("id"), line[0].getAttribute("id")]);
+  p.fire("click", second.btn);
+  await tick();
+  assert.equal(p.sent.length, 1, "the second switch posts nothing");
 });

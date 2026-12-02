@@ -467,6 +467,9 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-config-at:focus-visible{outline:2px solid var(--ui-ring);outline-offset:2px}
 .ui-config-acts,.ui-config-again{display:flex;flex-wrap:wrap;gap:8px}
 .ui-config-changed{grid-template-columns:minmax(0,1fr)}
+.ui-cli-only{margin:0;font-size:var(--ui-text-xs);color:var(--ui-muted);line-height:1.5}
+.ui-cli-only code{font-family:var(--ui-font-data);color:var(--ui-ink)}
+.ui-license-features .ui-cli-only{padding:10px 14px 0}
 @media (forced-colors: active){.ui-config-lines li[data-tone="bad"]{forced-color-adjust:none;background:Mark;color:MarkText}}
 @media (forced-colors: active){.ui-license-tier[data-tier="enterprise"]{forced-color-adjust:none;background:CanvasText;color:Canvas}.ui-license-switch{forced-color-adjust:none;background:ButtonFace;border-color:ButtonText;color:ButtonText}.ui-license-switch::after{background:ButtonText}.ui-license-switch[aria-checked="true"]{background:Highlight;border-color:Highlight}.ui-license-switch[aria-checked="true"]::after{background:HighlightText}.ui-license-switch[aria-disabled="true"]{border-color:GrayText;color:GrayText}.ui-license-switch[aria-disabled="true"]::after{background:GrayText}}
 .ui-drawer{position:fixed;inset:0 0 0 auto;margin:0;height:100%;max-height:none;width:min(100vw,380px);border:0;border-left:1px solid var(--ui-rule);padding:16px;background:var(--ui-surface);color:var(--ui-ink);box-shadow:var(--ui-shadow-pop);font-size:var(--ui-text-sm)}

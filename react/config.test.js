@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
+import "./commands-server.js";
 
 const dom = new JSDOM("<!doctype html><body></body>", { url: "http://localhost/" });
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, FormData: dom.window.FormData, IS_REACT_ACT_ENVIRONMENT: true });
@@ -18,11 +19,16 @@ const same = (html) => html.replace(/\n/g, "").replace(/<([a-z]+)((?:\s+[^\s=>]+
 // react is React's drawing in html/template's spelling; goHooks takes kit.js's data-ui-* hooks out of a Go golden, as React acts from its own clicks and submit.
 const react = (html) => html.replace(/\/>/g, ">").replace(/ (disabled|open|checked|hidden)=""/g, " $1").replace(/ (spellCheck|autoComplete|autoCapitalize)=/g, (_, a) => ` ${a.toLowerCase()}=`).replace(/&#x27;/g, "&#39;").replace(/&quot;/g, "&#34;");
 const goHooks = (html) => html.replace(/ data-ui-[a-z-]+(="[^"]*")?/g, "");
+// clis is the commands a Go golden's actions name for kit.js (data-ui-cli), which it disables when GET /api/commands says they are CLI only.
+const clis = (html) => [...html.matchAll(/ data-ui-cli="([^"]*)"/g)].map((m) => m[1]);
 
 // The cases are the Go preview's own (written by go test -run Golden -update), so React must draw each Go golden.
 for (const [name, props] of Object.entries(JSON.parse(read("golden/config-cases.json")))) {
   test(`config file ${name} draws the same markup as the Go partial`, () => {
-    assert.equal(same(react(render(h(ConfigEditor, props)))), same(goHooks(read(`golden/config-editor--${name}.html`))));
+    const golden = read(`golden/config-editor--${name}.html`);
+    assert.equal(same(react(render(h(ConfigEditor, props)))), same(goHooks(golden)));
+    // Save names config apply, the command React disables too; with no file there is no Save.
+    assert.deepEqual(clis(golden), props.file ? ["config apply"] : []);
   });
 }
 

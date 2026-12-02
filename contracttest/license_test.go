@@ -314,9 +314,9 @@ type member struct {
 
 var memberRE = regexp.MustCompile(`^(\w+)(\?)?\s*:\s*([^:{}]+)$`)
 
-// tsInterface is the fields of the interface name in dts. An inline object type, or a field it cannot read, is an error, so no field escapes the check.
+// tsInterface is the fields written in the interface name in dts, not those of an interface it extends. An inline object type, or a field it cannot read, is an error, so no field escapes the check.
 func tsInterface(dts, name string) ([]member, error) {
-	start := regexp.MustCompile(`export interface ` + name + `\s*\{`).FindStringIndex(dts)
+	start := regexp.MustCompile(`export interface ` + name + `(\s+extends [^{]*)?\s*\{`).FindStringIndex(dts)
 	if start == nil {
 		return nil, fmt.Errorf("no interface %s", name)
 	}
@@ -558,6 +558,62 @@ func TestConfigAnswersMeetTheSchemas(t *testing.T) {
 			if err := contracts.Validate("envelope/v2/envelope.schema.json", c.Body); err != nil {
 				t.Errorf("%s: %v", c.Name, err)
 			}
+		}
+	}
+}
+
+// Every GET /api/commands answer the kit's tests give it meets mankit/v3 commands, a failure meets envelope/v2, and each refusal a click gets is problem/v1 refused cli_only on envelope/v2.
+func TestCommandsAnswersMeetTheSchemas(t *testing.T) {
+	raw, err := os.ReadFile("../testdata/commands-answers.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type answer struct {
+		Status int             `json:"status"`
+		Body   json.RawMessage `json:"body"`
+	}
+	var doc struct {
+		Cases []struct {
+			Name string `json:"name"`
+			answer
+		} `json:"cases"`
+		Refused map[string]answer `json:"refused"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range doc.Cases {
+		switch {
+		case c.Body == nil:
+		case c.Status == 200:
+			if err := contracts.Validate("mankit/v3/commands.schema.json", c.Body); err != nil {
+				t.Errorf("%s: %v", c.Name, err)
+			}
+		default:
+			if err := contracts.Validate("envelope/v2/envelope.schema.json", c.Body); err != nil {
+				t.Errorf("%s: %v", c.Name, err)
+			}
+		}
+	}
+	if len(doc.Refused) == 0 {
+		t.Fatal("no refusal to check")
+	}
+	for cmd, r := range doc.Refused {
+		var body struct {
+			Errors []struct {
+				Type   string `json:"type"`
+				Reason string `json:"reason"`
+				Detail string `json:"detail"`
+			} `json:"errors"`
+		}
+		if err := json.Unmarshal(r.Body, &body); err != nil {
+			t.Fatalf("%s: %v", cmd, err)
+		}
+		if err := contracts.Validate("envelope/v2/envelope.schema.json", r.Body); err != nil {
+			t.Errorf("%s: %v", cmd, err)
+		}
+		if r.Status != 403 || len(body.Errors) != 1 || body.Errors[0].Type != "refused" || body.Errors[0].Reason != "cli_only" || !strings.Contains(body.Errors[0].Detail, cmd) {
+			t.Errorf("%s: want 403 refused cli_only naming the command, got %d %+v", cmd, r.Status, body.Errors)
 		}
 	}
 }

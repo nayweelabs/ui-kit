@@ -8,11 +8,12 @@ import { Bar, License, LicenseFeatures, LicenseLight } from "./index.js";
 const read = (name) => readFileSync(new URL(`../testdata/golden/${name}`, import.meta.url), "utf8");
 // same is markup with each tag's attributes in one order, since React and html/template write them in their own.
 const same = (html) => html.replace(/\n/g, "").replace(/<([a-z]+)((?:\s+[^\s=>]+(?:="[^"]*")?)*)>/g, (_, tag, attrs) => `<${tag}${(attrs.match(/\s+[^\s=>]+(?:="[^"]*")?/g) || []).map((a) => a.trim()).sort().map((a) => " " + a).join("")}>`);
-// react is React's drawing in html/template's spelling; goPosts takes kit.js's data-ui-post hooks (and the add-license form's mark) out of a Go golden, as React posts from its own click and submit.
+// react is React's drawing in html/template's spelling; goPosts takes kit.js's data-ui-post hooks (and the add-license form's mark, and each action's CLI-only command) out of a Go golden, as React posts from its own click and submit.
 const react = (html) => html.replace(/\/>/g, ">").replace(/ (disabled|open|checked|hidden)=""/g, " $1").replace(/ (spellCheck|autoComplete)=/g, (_, a) => ` ${a.toLowerCase()}=`);
 const goPosts = (html) => {
   const posts = [...html.matchAll(/ data-ui-post="([^"]*)" data-ui-post-name="[^"]*" data-ui-post-label="[^"]*"/g)].map((m) => m[1]);
-  return { html: html.replace(/ data-ui-post="[^"]*" data-ui-post-name="[^"]*" data-ui-post-label="[^"]*"/g, "").replace(/ data-ui-license-add/g, ""), posts };
+  const clis = [...html.matchAll(/ data-ui-cli="([^"]*)"/g)].map((m) => m[1]);
+  return { html: html.replace(/ data-ui-post="[^"]*" data-ui-post-name="[^"]*" data-ui-post-label="[^"]*"/g, "").replace(/ data-ui-license-add| data-ui-cli="[^"]*"/g, ""), posts, clis };
 };
 const parts = { "ui/license": License, "ui/license-features": LicenseFeatures, "ui/license-light": LicenseLight };
 
@@ -25,6 +26,8 @@ for (const [name, { template, props }] of Object.entries(JSON.parse(read("licens
     // Both post where React posts: the add-license part to mankit's license route, then each switch to the route for its row, disable when on, enable when off.
     const rows = props.switches ? (props.features || (props.show && props.show.features) || []).filter((f) => f.by !== "license") : [];
     assert.deepEqual(g.posts, [...(props.add ? ["/api/licenses"] : []), ...rows.map((f) => `/api/features/${f.id}/${f.on ? "disable" : "enable"}`)]);
+    // Each names the command it runs, which kit.js disables when GET /api/commands says it is CLI only, as React does.
+    assert.deepEqual(g.clis, [...(props.add ? ["license add"] : []), ...rows.map((f) => `feature ${f.on ? "disable" : "enable"}`)]);
   });
 }
 

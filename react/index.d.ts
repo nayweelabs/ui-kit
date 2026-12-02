@@ -81,20 +81,26 @@ export interface LicenseFeature { id: string; title: string; covers: string; nee
 export interface LicenseCounts { free: number; enterprise: number; on: number; locked: number }
 export interface LicenseShow { state: "free" | "trial" | "licensed"; endedOn?: string; sentence?: string; warn?: boolean; build: LicenseBuild; license?: LicenseFile; trial?: LicenseTrial; counts: LicenseCounts; features: LicenseFeature[] }
 export interface LicenseList { licenses: LicenseFile[]; refused: RefusedFile[] }
+/** One of GET /api/commands's commands (mankit/v3 commands): its thing-first name and whether this machine made it CLI only (ADR-S04). */
+export interface CommandEntry { name: string; cliOnly: boolean }
+/** GET /api/commands's data: the app's command and its commands; each field's meaning is in the contracts schema. */
+export interface CommandList { command: string; commands: CommandEntry[] }
+/** commands is GET /api/commands's data, read by the part itself when left out; an action whose command it says is CLI only shows as such. */
+export interface CliOnlyProps { commands?: CommandList }
 /** The add-license part: id names its fields (give each on one page its own), label and variant are its button's; onAdded gets license show's answer once the license is taken (without it the page reloads). */
-export interface LicenseAddProps { id?: string; label?: string; variant?: ButtonProps["variant"]; open?: boolean; onAdded?: (show: unknown) => void }
-export interface LicensePanelProps { show: LicenseShow; add?: LicenseAddProps; actions?: ButtonProps[] }
+export interface LicenseAddProps extends CliOnlyProps { id?: string; label?: string; variant?: ButtonProps["variant"]; open?: boolean; onAdded?: (show: unknown) => void }
+export interface LicensePanelProps extends CliOnlyProps { show: LicenseShow; add?: LicenseAddProps; actions?: ButtonProps[] }
 export interface LicenseLightProps extends LicensePanelProps { id?: string; href?: string; open?: boolean }
 /** true, or onSwitched: called with the feature list mankit answers once a switch went through (without it the page reloads). */
 export type FeatureSwitches = boolean | { onSwitched?: (list: unknown) => void };
-export interface LicenseFeaturesProps extends Partial<Pick<LicenseShow, "features" | "counts">> { switches?: FeatureSwitches }
-export interface LicenseProps { show: LicenseShow; list?: LicenseList; version?: string; switches?: FeatureSwitches; add?: LicenseAddProps; actions?: ButtonProps[] }
+export interface LicenseFeaturesProps extends Partial<Pick<LicenseShow, "features" | "counts">>, CliOnlyProps { switches?: FeatureSwitches }
+export interface LicenseProps extends CliOnlyProps { show: LicenseShow; list?: LicenseList; version?: string; switches?: FeatureSwitches; add?: LicenseAddProps; actions?: ButtonProps[] }
 /** GET /api/config's data (mankit/v3 config-file); each field's meaning is in the contracts schema. */
 export interface ConfigFile { path: string; text: string; version: string; hidden: string }
 /** One problem of a refused save: its detail and its line, 0 when it names none. */
 export interface LineError { line?: number; detail: string }
 /** Without file or problem the section reads GET /api/config itself; errors and changed (its detail) draw a refused save, as the Go partial's cases do. file, problem, errors and changed are read once, when the section mounts: a later change of them redraws nothing. */
-export interface ConfigEditorProps { id?: string; file?: ConfigFile; problem?: string; errors?: LineError[]; changed?: string; onSaved?: (file: ConfigFile) => void }
+export interface ConfigEditorProps extends CliOnlyProps { id?: string; file?: ConfigFile; problem?: string; errors?: LineError[]; changed?: string; onSaved?: (file: ConfigFile) => void }
 export interface LocationsProps { home?: string; items?: Location[] }
 export interface DrawerProps { id: string; title: string; open?: boolean; onClose?: () => void; children?: ReactNode }
 export interface LightDetail { label: string; value: string }
