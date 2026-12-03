@@ -81,7 +81,8 @@ export interface LicenseFeature { id: string; title: string; covers: string; nee
 export interface LicenseCounts { free: number; enterprise: number; on: number; locked: number }
 export interface LicenseShow { state: "free" | "trial" | "licensed"; endedOn?: string; sentence?: string; warn?: boolean; build: LicenseBuild; license?: LicenseFile; trial?: LicenseTrial; counts: LicenseCounts; features: LicenseFeature[] }
 export interface LicenseList { licenses: LicenseFile[]; refused: RefusedFile[] }
-/** One of GET /api/commands's commands (mankit/v4 commands): its thing-first name, whether this machine made it CLI only, and the variable that does (ADR-S04). */
+/** One of GET /api/commands's commands (mankit/v4 commands): its thing-first name, whether this machine made it CLI only, and the variable that does (ADR-S04).
+ * variable is optional, unlike in mankit/v4 commands, so a page on an older server (mankit/v3 commands, without it) still reads the list; the line then names no variable. */
 export interface CommandEntry { name: string; cliOnly: boolean; variable?: string }
 /** GET /api/commands's data: the app's command and its commands; each field's meaning is in the contracts schema. */
 export interface CommandList { command: string; commands: CommandEntry[] }
