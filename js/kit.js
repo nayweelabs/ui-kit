@@ -395,7 +395,7 @@
     document.querySelectorAll(".ui-lazy[data-ui-src]").forEach(function (box) { load(box); });
   }
 
-  // Asking first: data-ui-confirm asks in the kit's dialog, data-ui-confirm-name wants that name typed (spaces around it allowed), data-ui-remember adds "Remember my answer".
+  // Asking first: data-ui-confirm asks in the kit's dialog, data-ui-confirm-name wants that name typed (spaces around it allowed).
   function el(tag, attrs, text) {
     var e = document.createElement(tag);
     Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); });
@@ -422,9 +422,6 @@
     label.appendChild(el("code", {}));
     label.appendChild(el("span", {}, " to go ahead"));
     field.appendChild(el("div", { class: "ui-input" })).appendChild(el("input", { id: "ui-confirm-name", autocomplete: "off", spellcheck: "false", autocapitalize: "off" }));
-    var remember = form.appendChild(el("label", { class: "ui-check" }));
-    remember.appendChild(el("input", { type: "checkbox" }));
-    remember.appendChild(el("span", {}, "Remember my answer"));
     var acts = form.appendChild(el("div", { class: "ui-dialog-acts" }));
     acts.appendChild(el("button", { class: "ui-btn", type: "submit", value: "cancel", autofocus: "" }, "Cancel"));
     acts.appendChild(el("button", { class: "ui-btn", type: "submit", value: "confirm" }));
@@ -437,25 +434,21 @@
     askWith({
       question: from.getAttribute("data-ui-confirm"), name: from.getAttribute("data-ui-confirm-name") || "",
       label: from.getAttribute("data-ui-confirm-label") || (submitter && words(submitter)),
-      danger: !!submitter && submitter.getAttribute("data-variant") === "danger", remember: from.hasAttribute("data-ui-remember")
-    }, function (remember) { send(form, submitter, remember); });
+      danger: !!submitter && submitter.getAttribute("data-variant") === "danger"
+    }, function () { send(form, submitter); });
   }
 
-  // askWith asks o.question in the kit's dialog (o.name to type, o.label on the yes button) and calls yes(remember) inside the yes button's own click.
+  // askWith asks o.question in the kit's dialog (o.name to type, o.label on the yes button) and calls yes inside the yes button's own click.
   function askWith(o, yes) {
     var dlg = confirmDialog();
     if (!dlg.showModal) return askNatively(o, yes);
     var btn = dlg.querySelector("button[value='confirm']");
-    var remember = dlg.querySelector(".ui-check");
-    var box = remember.querySelector("input");
     var field = dlg.querySelector("[data-ui-name]");
     var typed = field.querySelector("input");
     var name = o.name || "";
     dlg.querySelector(".ui-dialog-title").textContent = o.question;
     btn.textContent = o.label || "Confirm";
     btn.setAttribute("data-variant", o.danger ? "danger" : "primary");
-    remember.hidden = !o.remember;
-    box.checked = false;
     field.hidden = !name;
     field.querySelector("code").textContent = name;
     typed.value = "";
@@ -472,7 +465,7 @@
       k.preventDefault();
       if (btn.disabled || typed.value.trim() !== name && name) return;
       dlg.close("confirm");
-      yes(!remember.hidden && box.checked);
+      yes();
     };
     dlg.showModal();
     (name ? typed : dlg.querySelector("button[value='cancel']")).focus();
@@ -482,7 +475,7 @@
   function askNatively(o, yes) {
     var name = o.name || "";
     var said = name ? (window.prompt(o.question + " Type " + name + " to go ahead.") || "").trim() === name : window.confirm(o.question);
-    if (said) yes(false);
+    if (said) yes();
   }
 
   // A post through serve's gate, from a feature switch (data-ui-post: mankit's /api/features/<id>/enable or disable), the add-license form (req.body, the license file, to /api/licenses)
@@ -750,9 +743,9 @@
     box.textContent = text;
   }
 
-  // send sends form after a yes, with confirm=yes (or confirm=remember) so the server knows it was asked; without requestSubmit it sends the pressed button's value itself.
-  function send(form, submitter, remember) {
-    var marks = [form.appendChild(el("input", { type: "hidden", name: "confirm", value: remember ? "remember" : "yes" }))];
+  // send sends form after a yes, as it is: a page's yes to serve's gate is only the Question's id (post); without requestSubmit it sends the pressed button's value itself.
+  function send(form, submitter) {
+    var marks = [];
     form.uiAsked = true;
     try {
       if (form.requestSubmit) return submitter ? form.requestSubmit(submitter) : form.requestSubmit();

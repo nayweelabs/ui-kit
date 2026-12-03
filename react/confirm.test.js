@@ -31,7 +31,7 @@ function confirmForm(props) {
   return { sent, el };
 }
 
-test("ConfirmForm waits for the answer: Cancel sends nothing, the verb sends once with confirm=yes", async () => {
+test("ConfirmForm waits for the answer: Cancel sends nothing, the verb sends the form once, as it is", async () => {
   const { sent, el } = confirmForm();
   const m = await mount(el);
   const form = m.box.querySelector("form");
@@ -43,20 +43,7 @@ test("ConfirmForm waits for the answer: Cancel sends nothing, the verb sends onc
   assert.deepEqual(sent, [], "Cancel sends nothing");
   await press(form, form.querySelector("button[name=do]"));
   await press(dlg.querySelector("form"), dlg.querySelector("button[value='confirm']"));
-  assert.deepEqual(sent, [[["do", "delete"], ["confirm", "yes"]]]);
-  assert.equal(form.querySelector("input[name=confirm]"), null, "the next send does not carry it");
-  m.done();
-});
-
-test("ConfirmForm with Remember my answer ticked sends confirm=remember", async () => {
-  const { sent, el } = confirmForm({ remember: true });
-  const m = await mount(el);
-  const form = m.box.querySelector("form");
-  await press(form, form.querySelector("button[name=do]"));
-  const dlg = document.getElementById("ask");
-  await act(async () => dlg.querySelector(".ui-check input").click());
-  await press(dlg.querySelector("form"), dlg.querySelector("button[value='confirm']"));
-  assert.deepEqual(sent, [[["do", "delete"], ["confirm", "remember"]]]);
+  assert.deepEqual(sent, [[["do", "delete"]]]);
   m.done();
 });
 
@@ -77,7 +64,7 @@ test("ConfirmForm with a name: Enter in the field confirms once the name is type
   assert.deepEqual(sent, [], "almost the name sends nothing");
   await type(" 20261102-e472 ");
   await enter();
-  assert.deepEqual(sent, [[["do", "delete"], ["confirm", "yes"]]]);
+  assert.deepEqual(sent, [[["do", "delete"]]]);
   m.done();
 });
 

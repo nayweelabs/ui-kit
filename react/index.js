@@ -283,13 +283,12 @@ function words(b) {
   return k && k.textContent && t.endsWith(k.textContent) ? t.slice(0, -k.textContent.length).trim() : t;
 }
 
-// ConfirmForm asks question in the kit's Dialog before it is sent with confirm=yes (or confirm=remember), as data-ui-confirm does; onSubmit, when given, gets the confirmed data.
-export function ConfirmForm({ id, question, label, confirmName, remember, onSubmit, children, ...rest }) {
+// ConfirmForm asks question in the kit's Dialog before it is sent as it is, as data-ui-confirm does; onSubmit, when given, gets the confirmed data.
+export function ConfirmForm({ id, question, label, confirmName, onSubmit, children, ...rest }) {
   const form = useRef(null);
   const confirmed = useRef(false);
   const [asking, setAsking] = useState(null);
   const [sending, setSending] = useState(null);
-  const [remembered, setRemembered] = useState(false);
   const [typed, setTyped] = useState("");
   useEffect(() => {
     const first = asking && document.getElementById(id).querySelector(confirmName ? "input:not([type])" : "button[value='cancel']");
@@ -310,7 +309,6 @@ export function ConfirmForm({ id, question, label, confirmName, remember, onSubm
     const submitter = e.nativeEvent.submitter || null;
     if (!confirmed.current) {
       e.preventDefault();
-      setRemembered(false);
       setTyped("");
       setAsking({ submitter });
       return;
@@ -328,11 +326,10 @@ export function ConfirmForm({ id, question, label, confirmName, remember, onSubm
     if (named) e.currentTarget.form.querySelector("button[value='confirm']").click();
   };
   return h(Fragment, null,
-    h("form", { ...rest, ref: form, onSubmit: submit }, children, sending ? h("input", { type: "hidden", name: "confirm", value: sending.remember ? "remember" : "yes" }) : null),
-    h(Dialog, { id, title: question, confirm, open: !!asking, onClose: () => setAsking(null), onConfirm: () => named && setSending({ submitter: pressed, remember: remember && remembered }) },
+    h("form", { ...rest, ref: form, onSubmit: submit }, children),
+    h(Dialog, { id, title: question, confirm, open: !!asking, onClose: () => setAsking(null), onConfirm: () => named && setSending({ submitter: pressed }) },
       confirmName ? h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-name" }, "Type ", h("code", null, confirmName), " to go ahead"),
-        h("div", { className: "ui-input" }, h("input", { id: id + "-name", value: typed, onChange: (e) => setTyped(e.target.value), onKeyDown: enter, autoComplete: "off", spellCheck: false, autoCapitalize: "off" }))) : null,
-      remember ? h("label", { className: "ui-check" }, h("input", { type: "checkbox", checked: remembered, onChange: (e) => setRemembered(e.target.checked) }), h("span", null, "Remember my answer")) : null));
+        h("div", { className: "ui-input" }, h("input", { id: id + "-name", value: typed, onChange: (e) => setTyped(e.target.value), onKeyDown: enter, autoComplete: "off", spellCheck: false, autoCapitalize: "off" }))) : null));
 }
 
 // The action types every change belongs to; resolveConfirm says how a change asks: app, this app's value for its type, else def ("yes-no", or "name" for a change to the system itself).

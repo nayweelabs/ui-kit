@@ -259,7 +259,7 @@ test("a button marked data-ui-confirm asks in the kit's dialog first, and Cancel
   assert.equal(yes.textContent, "Disconnect", "the confirm button repeats the verb");
   assert.equal(yes.getAttribute("data-variant"), "danger");
   assert.equal(El.focused, dlg.querySelector("button[value='cancel']"), "Cancel gets first focus");
-  assert.equal(dlg.querySelector(".ui-check").hidden, true, "no Remember my answer unless asked for");
+  assert.equal(dlg.querySelector(".ui-check"), null, "nothing offers Remember my answer: no confirm field carries it");
   answer(dlg, "cancel");
   p.fire("submit", form, { submitter: btn });
   answer(dlg, "");
@@ -275,8 +275,7 @@ test("confirm sends the form once, with the button's name and value; a form with
   p.fire("submit", form, { submitter: btn });
   const dlg = form.parent.querySelector("dialog");
   answer(dlg, "confirm");
-  assert.deepEqual(form.sent, [[btn, "confirm=yes"]], "the browser sends the button's name and value with it, and the yes");
-  assert.equal(form.querySelector("input[name=confirm]"), null, "a form sent again later does not carry it");
+  assert.deepEqual(form.sent, [[btn]], "the browser sends the button's name and value with it, and no confirm field");
   assert.equal(p.fire("submit", form, { submitter: btn }).prevented, true, "the next press asks again");
   assert.equal(p.fire("submit", plain).prevented, undefined);
 });
@@ -288,28 +287,13 @@ test("yes sends the form inside its own click, so a form with target=_blank open
   p.fire("submit", form);
   const dlg = form.parent.querySelector("dialog");
   dlg.querySelector("button[value='confirm']").click();
-  assert.deepEqual(form.sent, [["confirm=yes"]], "sent before the click returns, not later from the close");
+  assert.deepEqual(form.sent, [[]], "sent before the click returns, not later from the close");
   assert.equal(dlg.open, false);
   assert.equal(dlg.returnValue, "confirm");
 });
 
-test("Remember my answer sends confirm=remember with the form, so the server can remember", () => {
-  const form = postForm({ action: "/focus", "data-ui-confirm": "Focus on kanban?", "data-ui-confirm-label": "Focus", "data-ui-remember": "" }, []);
-  const p = page("http://localhost/", [form]);
-  form.page = p;
-  p.fire("submit", form);
-  const dlg = form.parent.querySelector("dialog");
-  assert.equal(dlg.querySelector("button[value='confirm']").textContent, "Focus");
-  const remember = dlg.querySelector(".ui-check");
-  assert.equal(remember.hidden, false);
-  remember.querySelector("input").checked = true;
-  answer(dlg, "confirm");
-  assert.deepEqual(form.sent, [["confirm=remember"]]);
-  assert.equal(form.querySelector("input[name=confirm]"), null, "a form sent again later does not carry it");
-});
-
 test("a name to type keeps the confirm button off until the text is exactly the name", () => {
-  const btn = new El("button", { type: "submit", "data-variant": "danger", "data-ui-confirm": "Delete card 20261102-e472?", "data-ui-confirm-name": "20261102-e472", "data-ui-remember": "" });
+  const btn = new El("button", { type: "submit", "data-variant": "danger", "data-ui-confirm": "Delete card 20261102-e472?", "data-ui-confirm-name": "20261102-e472" });
   btn.textContent = "Delete card";
   const form = postForm({}, [btn]);
   const p = page("http://localhost/", [form]);
@@ -322,7 +306,6 @@ test("a name to type keeps the confirm button off until the text is exactly the 
   assert.equal(field.hidden, false);
   assert.equal(field.querySelector("code").textContent, "20261102-e472", "it says Type 20261102-e472 to go ahead");
   assert.equal(El.focused, typed);
-  assert.equal(dlg.querySelector(".ui-check").hidden, false, "Remember my answer is offered here too");
   assert.equal(yes.disabled, true);
   typed.value = "20261102-e47";
   typed.oninput();
@@ -331,7 +314,7 @@ test("a name to type keeps the confirm button off until the text is exactly the 
   typed.oninput();
   assert.equal(yes.disabled, false);
   answer(dlg, "confirm");
-  assert.deepEqual(form.sent, [[btn, "confirm=yes"]]);
+  assert.deepEqual(form.sent, [[btn]]);
   p.fire("submit", form, { submitter: btn });
   assert.equal(typed.value, "", "the next question starts empty");
   assert.equal(yes.disabled, true);
@@ -348,10 +331,10 @@ test("the kit asks before the app's own submit handler sees the form, and the ha
   assert.ok(first.prevented && first.stopped, "the first submit stops in the capture phase");
   assert.deepEqual(seen, [], "the app's handler never saw the unanswered form");
   answer(form.parent.querySelector("dialog"), "confirm");
-  assert.deepEqual(seen, [["yes"]], "the answered form reaches the app with confirm=yes");
+  assert.deepEqual(seen, [[]], "the answered form reaches the app as it is, with no confirm field");
 });
 
-test("without requestSubmit the form still asks, then sends itself with the button's value and the yes", () => {
+test("without requestSubmit the form still asks, then sends itself with the button's value", () => {
   const btn = new El("button", { type: "submit", "data-ui-confirm": "Restart m-02?" });
   btn.name = "run";
   btn.value = "m-02";
@@ -362,7 +345,7 @@ test("without requestSubmit the form still asks, then sends itself with the butt
   assert.ok(p.fire("submit", form, { submitter: btn }).prevented, "it waits for the answer");
   assert.deepEqual(form.sent, []);
   answer(form.parent.querySelector("dialog"), "confirm");
-  assert.deepEqual(form.sent, [["confirm=yes", "run=m-02"]]);
+  assert.deepEqual(form.sent, [["run=m-02"]]);
   assert.equal(form.querySelectorAll("input[type=hidden]").length, 0, "nothing is left in the form");
 });
 
@@ -380,7 +363,7 @@ test("a browser without <dialog> asks with its own question, and only the exact 
     assert.deepEqual(form.sent, [], "almost the name sends nothing");
     El.reply = " m-04 ";
     p.fire("submit", form, { submitter: btn });
-    assert.deepEqual(form.sent, [[btn, "confirm=yes"]]);
+    assert.deepEqual(form.sent, [[btn]]);
   } finally {
     El.prototype.showModal = showModal;
     El.reply = El.asked = undefined;
@@ -403,7 +386,7 @@ test("Enter in the name field confirms once the name is typed, spaces around it 
   typed.value = "  20261102-e472 ";
   typed.oninput();
   enter();
-  assert.deepEqual(form.sent, [[btn, "confirm=yes"]]);
+  assert.deepEqual(form.sent, [[btn]]);
 });
 
 test("the confirm button repeats the pressed button's words without its shortcut", () => {
@@ -744,7 +727,7 @@ test("Save sends PUT {text, version}, asks the Question with the name to type an
   assert.ok(dlg.open);
   assert.equal(dlg.querySelector(".ui-dialog-title").textContent, configQuestion.want.question.detail);
   assert.equal(dlg.querySelector("[data-ui-name] code").textContent, "config.yaml");
-  assert.equal(dlg.querySelector(".ui-check").hidden, true, "the answer is never remembered, so nothing offers it");
+  assert.equal(dlg.querySelector(".ui-check"), null, "the answer is never remembered, so nothing offers it");
   const yes = dlg.querySelector("button[value='confirm']");
   assert.equal(yes.textContent, "Save the config file");
   assert.equal(yes.disabled, true);
@@ -833,7 +816,7 @@ test("Reload of an unedited file reloads at once; of an edited one it asks first
   assert.ok(dlg.open);
   assert.equal(dlg.querySelector(".ui-dialog-title").textContent, "Drop your edits and load the config file again?");
   assert.equal(dlg.querySelector("button[value='confirm']").getAttribute("data-variant"), "danger");
-  assert.equal(dlg.querySelector(".ui-check").hidden, true);
+  assert.equal(dlg.querySelector(".ui-check"), null);
   answer(dlg, "cancel");
   assert.equal(p.location.reloaded, 1);
   assert.equal(area.value, "port: 1\n");
