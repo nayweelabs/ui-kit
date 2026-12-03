@@ -9,7 +9,7 @@ import (
 	"runtime/debug"
 	"time"
 
-	"github.com/ElderlyGate/ui-kit/preview"
+	"go.naywee.com/ui-kit/preview"
 )
 
 func main() {

@@ -3,7 +3,7 @@ package preview
 import (
 	"html/template"
 
-	kit "github.com/ElderlyGate/ui-kit"
+	kit "go.naywee.com/ui-kit"
 )
 
 // Item is one partial drawn with its data.
@@ -160,14 +160,14 @@ func SamplePRs() []kit.PR {
 func lightGood(id string, open bool) kit.Light {
 	return kit.Light{ID: id, Tone: "good", Icon: "github", Label: "GitHub", Href: "/settings/github", Open: open,
 		Title:   "Connected as the org’s bot, read-only.",
-		Details: []kit.Detail{{Label: "Account", Value: "elderlygate-ai"}, {Label: "Access", Value: "read-only"}, {Label: "Last checked", Value: "28 Oct 15:36"}, {Label: "Token from", Value: "the Keychain item control-room-github"}},
+		Details: []kit.Detail{{Label: "Account", Value: "ada-bot"}, {Label: "Access", Value: "read-only"}, {Label: "Last checked", Value: "28 Oct 15:36"}, {Label: "Token from", Value: "the Keychain item control-room-github"}},
 		Actions: []kit.Action{{Label: "Enter a new token…", Opens: "dlg-light-live"},
 			{Label: "Disconnect", Variant: "danger", Confirm: &kit.Confirm{Text: "Removes the token from the Keychain. It stays valid on GitHub until you delete it there.", Label: "Disconnect now", Action: "#disconnect", Hidden: []kit.Hidden{{Name: "back", Value: "/"}}}}}}
 }
 
 // tokenDialog asks for a new token: the steps, the link, the secret field and Connect.
 func tokenDialog(id string, open bool) kit.Dialog {
-	body := template.HTML(`<p class="ui-dialog-text">Make a fine-grained, read-only token as elderlygate-ai: <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">new token</a>.</p>`) +
+	body := template.HTML(`<p class="ui-dialog-text">Make a fine-grained, read-only token as ada-bot: <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">new token</a>.</p>`) +
 		html("ui/field", kit.Field{ID: id + "-token", Name: "token", Label: "Token", Secret: true, Hint: "Checked with GitHub, then kept in the Keychain."})
 	return kit.Dialog{ID: id, Title: "Enter a new token", Action: "#connect", Body: body, Confirm: kit.Button{Label: "Connect", Variant: "primary", Type: "submit"}, Open: open}
 }
@@ -249,7 +249,7 @@ func SampleLicenses() map[string]kit.License {
 		"ended": {Show: kit.LicenseShow{State: "free", EndedOn: "2026-11-10", Sentence: "The license for Example Ltd ended on 2026-11-10.", Warn: true, Build: release, License: &ended, Features: enterprise("none", ""), Counts: locked}, List: kit.LicenseList{Licenses: []kit.LicenseFile{ended}, Refused: []kit.RefusedFile{}}, Version: version,
 			Add: &kit.LicenseAdd{Label: "Add the renewed license", Variant: "primary"}, Actions: []kit.Button{showLicense}},
 		"dev-build": {Show: kit.LicenseShow{State: "licensed", Sentence: "Licensed to Ada Example until 2027-01-01.", Build: kit.LicenseBuild{}, License: &devFile, Features: enterprise("license", "2027-01-01"), Counts: open},
-			List:    kit.LicenseList{Licenses: []kit.LicenseFile{devFile}, Refused: []kit.RefusedFile{{ID: "lic-20261101-org", File: "/home/ada/.config/elderlygate/licenses/lic-20261101-org.license", Type: "refused", Reason: "other_build"}, {ID: "old-app", File: "/home/ada/.config/elderlygate/designer-dev/license", Type: "refused", Reason: "retired_kind"}}},
+			List:    kit.LicenseList{Licenses: []kit.LicenseFile{devFile}, Refused: []kit.RefusedFile{{ID: "lic-20261101-org", File: "/home/ada/.config/naywee/licenses/lic-20261101-org.license", Type: "refused", Reason: "other_build"}, {ID: "old-app", File: "/home/ada/.config/naywee/designer-dev/license", Type: "refused", Reason: "retired_kind"}}},
 			Version: "main@3d91aef", Add: &kit.LicenseAdd{Label: "Add a dev license"}, Actions: []kit.Button{showLicense}},
 	}
 	for name, l := range all {
@@ -448,7 +448,7 @@ func Cases() []Case {
 		{Part: "config-editor", State: "line-errors", Note: "A save refused at two lines: each problem is listed with its line, and the line numbers are marked.", Items: one("ui/config-editor", kit.ConfigEditor{ID: "config-errors", File: &sampleConfig, Errors: []kit.LineError{{Line: 3, Detail: "confirm.move: \"maybe\" is not one of name, yes-no, never"}, {Line: 5, Detail: "port: 99999 is out of range"}, {Detail: "the app's check failed"}}})},
 		{Part: "config-editor", State: "changed", Note: "A save refused with reason changed: its detail, then Save again (for a yes that came too late) and Reload, which drops the edits after asking.", Items: one("ui/config-editor", kit.ConfigEditor{ID: "config-changed", File: &sampleConfig, Changed: "nothing was written: the config changed since it was read; read it again and make the change on what it holds now"})},
 		{Part: "config-editor", State: "unreadable", Note: "GET /api/config failed: the problem's detail says how to mend the file.", Items: one("ui/config-editor", kit.ConfigEditor{ID: "config-unreadable", Problem: "config.yaml line 4: the key port is written twice; mend the file by hand, or write a whole new one with example config apply"})},
-		{Part: "locations", State: "kanban", Items: one("ui/locations", kit.Locations{Home: "/home/ada", Items: []kit.Location{{Label: "This app’s config", Path: "/home/ada/.config/elderlygate/kanban/config.yaml"}, {Label: "This app’s data", Path: "/home/ada/.local/share/elderlygate/kanban/"}, {Label: "Board", Path: "/srv/work/kit/.kanban"}}})},
+		{Part: "locations", State: "kanban", Items: one("ui/locations", kit.Locations{Home: "/home/ada", Items: []kit.Location{{Label: "This app’s config", Path: "/home/ada/.config/naywee/kanban/config.yaml"}, {Label: "This app’s data", Path: "/home/ada/.local/share/naywee/kanban/"}, {Label: "Board", Path: "/srv/work/kit/.kanban"}}})},
 		{Part: "confirm-settings", State: "chosen", Note: "In kanban: move is this app's own, the rest are defaults; deleting a board is a change to the system, so delete says so (System); Use the default drops a type from this app's config.", Items: one("ui/confirm-settings", kit.ConfirmSettings{Action: "#settings", Types: []string{"edit", "move", "archive", "delete"}, App: map[string]string{"move": kit.AskNever}, System: []string{"delete"}})},
 		{Part: "drawer", State: "open", Stage: true, Items: one("ui/drawer", kit.Drawer{ID: "drw-demo", Title: "checkman #5", Open: true, Body: html("ui/pr-item", compact)})},
 		{Part: "star", State: "marks", Items: []Item{{"ui/star", kit.Star{Text: "focus"}}, {"ui/star", kit.Star{Text: "focus now", Chip: true}}, {"ui/star", kit.Star{}}}},

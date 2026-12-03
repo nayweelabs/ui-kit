@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/ElderlyGate/ui-kit/tokens"
+	"go.naywee.com/ui-kit/tokens"
 )
 
 func main() {
