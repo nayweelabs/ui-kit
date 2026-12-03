@@ -1,17 +1,23 @@
 {
- "about": "serve's gate answers to a POST, and what the kit makes of each: a Question to ask, a problem's words to show, or done. test/kit.test.js (kit.js) and react/confirm.test.js (React) both read every case. A case without body answers no JSON.",
+ "about": "serve's gate answers to a POST, and what the kit makes of each: a Question to ask (with Remember my answer when it names its action and is no change to the system itself), a problem's words to show, or done. test/kit.test.js (kit.js) and react/confirm.test.js (React) both read every case. A case without body answers no JSON.",
  "cases": [
   {
    "name": "a yes_no Question",
    "status": 428,
    "body": {"apiVersion": "elderlygate/contracts/question/v1", "kind": "Question", "data": {"id": "q-1", "action": "settings", "system": false, "style": "yes_no", "detail": "Keep a license and make it the active license of this app?"}, "errors": []},
-   "want": {"question": {"id": "q-1", "detail": "Keep a license and make it the active license of this app?", "typeName": false}}
+   "want": {"question": {"id": "q-1", "detail": "Keep a license and make it the active license of this app?", "typeName": false, "remember": true}}
   },
   {
    "name": "a type_name Question",
    "status": 428,
    "body": {"apiVersion": "elderlygate/contracts/question/v1", "kind": "Question", "data": {"id": "q-2", "action": "settings", "system": false, "style": "type_name", "detail": "Switch off the feature tracing?"}, "errors": []},
-   "want": {"question": {"id": "q-2", "detail": "Switch off the feature tracing?", "typeName": true}}
+   "want": {"question": {"id": "q-2", "detail": "Switch off the feature tracing?", "typeName": true, "remember": true}}
+  },
+  {
+   "name": "a Question for a change to the system itself",
+   "status": 428,
+   "body": {"apiVersion": "elderlygate/contracts/question/v1", "kind": "Question", "data": {"id": "q-3", "action": "delete", "system": true, "style": "type_name", "detail": "Remove every license of this app?"}, "errors": []},
+   "want": {"question": {"id": "q-3", "detail": "Remove every license of this app?", "typeName": true, "remember": false}}
   },
   {
    "name": "a Question without an id",

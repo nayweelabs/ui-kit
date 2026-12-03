@@ -283,13 +283,12 @@ function words(b) {
   return k && k.textContent && t.endsWith(k.textContent) ? t.slice(0, -k.textContent.length).trim() : t;
 }
 
-// ConfirmForm asks question in the kit's Dialog before it is sent with confirm=yes (or confirm=remember), as data-ui-confirm does; onSubmit, when given, gets the confirmed data.
-export function ConfirmForm({ id, question, label, confirmName, remember, onSubmit, children, ...rest }) {
+// ConfirmForm asks question in the kit's Dialog before it is sent as it is, as data-ui-confirm does; onSubmit, when given, gets the confirmed data.
+export function ConfirmForm({ id, question, label, confirmName, onSubmit, children, ...rest }) {
   const form = useRef(null);
   const confirmed = useRef(false);
   const [asking, setAsking] = useState(null);
   const [sending, setSending] = useState(null);
-  const [remembered, setRemembered] = useState(false);
   const [typed, setTyped] = useState("");
   useEffect(() => {
     const first = asking && document.getElementById(id).querySelector(confirmName ? "input:not([type])" : "button[value='cancel']");
@@ -310,7 +309,6 @@ export function ConfirmForm({ id, question, label, confirmName, remember, onSubm
     const submitter = e.nativeEvent.submitter || null;
     if (!confirmed.current) {
       e.preventDefault();
-      setRemembered(false);
       setTyped("");
       setAsking({ submitter });
       return;
@@ -328,11 +326,10 @@ export function ConfirmForm({ id, question, label, confirmName, remember, onSubm
     if (named) e.currentTarget.form.querySelector("button[value='confirm']").click();
   };
   return h(Fragment, null,
-    h("form", { ...rest, ref: form, onSubmit: submit }, children, sending ? h("input", { type: "hidden", name: "confirm", value: sending.remember ? "remember" : "yes" }) : null),
-    h(Dialog, { id, title: question, confirm, open: !!asking, onClose: () => setAsking(null), onConfirm: () => named && setSending({ submitter: pressed, remember: remember && remembered }) },
+    h("form", { ...rest, ref: form, onSubmit: submit }, children),
+    h(Dialog, { id, title: question, confirm, open: !!asking, onClose: () => setAsking(null), onConfirm: () => named && setSending({ submitter: pressed }) },
       confirmName ? h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-name" }, "Type ", h("code", null, confirmName), " to go ahead"),
-        h("div", { className: "ui-input" }, h("input", { id: id + "-name", value: typed, onChange: (e) => setTyped(e.target.value), onKeyDown: enter, autoComplete: "off", spellCheck: false, autoCapitalize: "off" }))) : null,
-      remember ? h("label", { className: "ui-check" }, h("input", { type: "checkbox", checked: remembered, onChange: (e) => setRemembered(e.target.checked) }), h("span", null, "Remember my answer")) : null));
+        h("div", { className: "ui-input" }, h("input", { id: id + "-name", value: typed, onChange: (e) => setTyped(e.target.value), onKeyDown: enter, autoComplete: "off", spellCheck: false, autoCapitalize: "off" }))) : null));
 }
 
 // The action types every change belongs to; resolveConfirm says how a change asks: app, this app's value for its type, else def ("yes-no", or "name" for a change to the system itself).
@@ -402,12 +399,12 @@ const problemOf = (res, answer) => {
 
 // postGated posts (or sends with method, such as the config file's PUT) to a route behind serve's confirm gate (mankit's feature switches, license add and config door) and reads the answer: a 428 Question ({ question }),
 // a problem's detail with its status and the answer's errors ({ problem, status, errors }, such as refused feature_locked) or the answer that went through ({ data }); confirm is the Question's id, sent with the yes, and body, when given, goes as JSON.
-async function postGated(url, confirm, body, method = "POST") {
+async function postGated(url, confirm, body, method = "POST", remember = false) {
   let res;
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   try {
-    res = await fetch(confirm ? url + (url.includes("?") ? "&" : "?") + "confirm=" + encodeURIComponent(confirm) : url, { method, credentials: "same-origin", headers, body });
+    res = await fetch(confirm ? url + (url.includes("?") ? "&" : "?") + "confirm=" + encodeURIComponent(confirm) + (remember ? "&remember=yes" : "") : url, { method, credentials: "same-origin", headers, body });
   } catch (err) {
     return { problem: "The page could not reach the server (" + err.message + ")" };
   }
@@ -452,7 +449,8 @@ const cliOnlyRefused = (got) => got.status === 403 && got.errors[0] && got.error
 const CliOnly = ({ id, command, cmd }) => h("p", { className: "ui-cli-only", id }, "CLI only on this machine: run " + (command ? "" : "the app's "), h("code", null, command ? command + " " + cmd : cmd), " in a terminal");
 
 // useGate is a part's posts through serve's gate (postGated), as kit.js's post does: send(req) posts req.url with req.body and ignores presses while a post is out (busy is req.key);
-// a Question asks in the kit's Dialog (req.label on the yes, req.name to type for type_name) and posts again with confirm=<its id>; a problem is req.refused's to draw when it says so, else its detail is kept to show; req.done gets what went through.
+// a Question asks in the kit's Dialog (req.label on the yes, req.name to type for type_name) and posts again with confirm=<its id>; one that names its action and is no change to the system itself
+// offers Remember my answer, which adds remember=yes, so the gate stops asking for that type; a problem is req.refused's to draw when it says so, else its detail is kept to show; req.done gets what went through.
 // A refusal as CLI only (403 cli_only) calls req.cliOnly first, so the part marks the action CLI only from then on.
 function useGate(id) {
   const out = useRef(false);
@@ -460,16 +458,18 @@ function useGate(id) {
   const [asking, setAsking] = useState(null);
   const [problem, setProblem] = useState("");
   const [typed, setTyped] = useState("");
-  const send = async (req, confirm) => {
+  const [remembered, setRemembered] = useState(false);
+  const send = async (req, confirm, remember) => {
     if (out.current) return;
     out.current = true;
     setBusy(req.key);
     setProblem("");
-    const got = await postGated(req.url, confirm, req.body, req.method);
+    const got = await postGated(req.url, confirm, req.body, req.method, remember);
     out.current = false;
     setBusy(null);
     if (got.question) {
       setTyped("");
+      setRemembered(false);
       return setAsking({ req, q: got.question });
     }
     if (got.problem) {
@@ -480,10 +480,12 @@ function useGate(id) {
   };
   const name = asking && asking.q.style === "type_name" ? asking.req.name : "";
   const named = !name || typed.trim() === name;
+  const offer = asking && !!asking.q.action && !asking.q.system;
   const dialog = asking ? h(Dialog, { id, title: asking.q.detail, open: true, confirm: { label: asking.req.label, variant: "primary", disabled: !named },
-    onClose: () => setAsking(null), onConfirm: () => named && send(asking.req, asking.q.id) },
+    onClose: () => setAsking(null), onConfirm: () => named && send(asking.req, asking.q.id, offer && remembered) },
     name ? h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-name" }, "Type ", h("code", null, name), " to go ahead"),
-      h("div", { className: "ui-input" }, h("input", { id: id + "-name", value: typed, onChange: (e) => setTyped(e.target.value), autoComplete: "off", spellCheck: false, autoCapitalize: "off" }))) : null) : null;
+      h("div", { className: "ui-input" }, h("input", { id: id + "-name", value: typed, onChange: (e) => setTyped(e.target.value), autoComplete: "off", spellCheck: false, autoCapitalize: "off" }))) : null,
+    offer ? h("label", { className: "ui-check" }, h("input", { type: "checkbox", checked: remembered, onChange: (e) => setRemembered(e.target.checked) }), h("span", null, "Remember my answer")) : null) : null;
   return { send, busy, problem, setProblem, dialog };
 }
 
