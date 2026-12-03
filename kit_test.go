@@ -14,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	kit "github.com/ElderlyGate/ui-kit"
-	"github.com/ElderlyGate/ui-kit/preview"
+	kit "go.naywee.com/ui-kit"
+	"go.naywee.com/ui-kit/preview"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files in testdata/golden")
@@ -385,7 +385,7 @@ func TestConfirmChoicesReadExactlyTheTypesTheFormDrew(t *testing.T) {
 func TestLocationsShowTheHomeFolderAsTilde(t *testing.T) {
 	var b bytes.Buffer
 	err := kit.Render(&b, "ui/locations", kit.Locations{Home: "/home/ada/", Items: []kit.Location{
-		{Label: "Data", Path: "/home/ada/.local/share/elderlygate/kanban/"},
+		{Label: "Data", Path: "/home/ada/.local/share/naywee/kanban/"},
 		{Label: "Other", Path: "/home/adam/x"},
 		{Label: "Board", Path: "/srv/b"},
 	}})
@@ -393,7 +393,7 @@ func TestLocationsShowTheHomeFolderAsTilde(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`data-ui-copy="/home/ada/.local/share/elderlygate/kanban/" title="Copy /home/ada/.local/share/elderlygate/kanban/">~/.local/share/elderlygate/kanban/</button>`,
+		`data-ui-copy="/home/ada/.local/share/naywee/kanban/" title="Copy /home/ada/.local/share/naywee/kanban/">~/.local/share/naywee/kanban/</button>`,
 		`>/home/adam/x</button>`, `>/srv/b</button>`,
 	} {
 		if !strings.Contains(b.String(), want) {

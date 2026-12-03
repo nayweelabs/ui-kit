@@ -15,7 +15,7 @@ The gallery shows every part in every state, light on the left and dark on the r
 ## In a Go app
 
 ```go
-import kit "github.com/ElderlyGate/ui-kit"
+import kit "go.naywee.com/ui-kit"
 
 mux.Handle(kit.Prefix, kit.Assets())                         // /ui-kit/css, /ui-kit/fonts, /ui-kit/js
 tpl := template.Must(kit.Templates().ParseFS(views, "views/*.html"))
@@ -82,8 +82,8 @@ Every product's Settings page says where it keeps its files, with `ui/locations`
 
 ```go
 kit.Locations{Items: []kit.Location{
-	{Label: "This app’s config", Path: configPath}, // ~/.config/elderlygate/<product>/config.yaml
-	{Label: "This app’s data", Path: dataDir},     // ~/.local/share/elderlygate/<product>/
+	{Label: "This app’s config", Path: configPath}, // ~/.config/naywee/<product>/config.yaml
+	{Label: "This app’s data", Path: dataDir},     // ~/.local/share/naywee/<product>/
 }}
 ```
 
@@ -110,12 +110,12 @@ A page that does not use `ui/shell` links `/ui-kit/css/kit.css` and `/ui-kit/js/
 ## In a Vite app
 
 ```json
-"dependencies": { "@elderlygate/ui-kit": "github:nayweelabs/ui-kit#v0.1.0" }
+"dependencies": { "@naywee/ui-kit": "github:nayweelabs/ui-kit#v0.1.0" }
 ```
 
 ```js
-import "@elderlygate/ui-kit/css/kit.css";
-import { Shell, Section, PrList, Products, Pill } from "@elderlygate/ui-kit/react";
+import "@naywee/ui-kit/css/kit.css";
+import { Shell, Section, PrList, Products, Pill } from "@naywee/ui-kit/react";
 ```
 
 Put `class="ui-page"` on `<body>`. The wrappers are plain ES modules with types; there is nothing to build. A `Section` catches an error in its children and shows its own error box. Without React, use the classes directly and add `js/kit.js`.

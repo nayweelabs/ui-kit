@@ -18,9 +18,9 @@ import (
 	"strings"
 	"testing"
 
-	kit "github.com/ElderlyGate/ui-kit"
-	"github.com/ElderlyGate/ui-kit/preview"
 	"go.naywee.com/contracts/v2"
+	kit "go.naywee.com/ui-kit"
+	"go.naywee.com/ui-kit/preview"
 )
 
 // The contracts schemas the license types are held to, one per answer.

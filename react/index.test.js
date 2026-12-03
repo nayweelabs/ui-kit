@@ -127,9 +127,9 @@ test("confirm settings says the style in use and whether this app sets it or it 
 });
 
 test("locations draw the same markup as the Go partial: home as ~, the full path copied", () => {
-  const l = render(h(kit.Locations, { home: "/home/ada/", items: [{ label: "This app’s data", path: "/home/ada/.local/share/elderlygate/kanban/", note: "cards and archive" }, { label: "Other", path: "/home/adam/x" }] }));
+  const l = render(h(kit.Locations, { home: "/home/ada/", items: [{ label: "This app’s data", path: "/home/ada/.local/share/naywee/kanban/", note: "cards and archive" }, { label: "Other", path: "/home/adam/x" }] }));
   assert.match(l, /^<div class="ui-locations"><h3 class="ui-locations-title">Where things are kept<\/h3><dl>/);
-  assert.match(l, /<div><dt>This app’s data<\/dt><dd><button class="ui-id" type="button" data-ui-copy="\/home\/ada\/.local\/share\/elderlygate\/kanban\/" title="Copy \/home\/ada\/.local\/share\/elderlygate\/kanban\/">~\/.local\/share\/elderlygate\/kanban\/<\/button><span class="ui-hint">cards and archive<\/span><\/dd><\/div>/);
+  assert.match(l, /<div><dt>This app’s data<\/dt><dd><button class="ui-id" type="button" data-ui-copy="\/home\/ada\/.local\/share\/naywee\/kanban\/" title="Copy \/home\/ada\/.local\/share\/naywee\/kanban\/">~\/.local\/share\/naywee\/kanban\/<\/button><span class="ui-hint">cards and archive<\/span><\/dd><\/div>/);
   assert.match(l, />\/home\/adam\/x<\/button>/);
 });
 

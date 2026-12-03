@@ -1,5 +1,5 @@
 {
-  "name": "@elderlygate/ui-kit",
+  "name": "@naywee/ui-kit",
   "private": true,
   "description": "The org's shared UI kit: tokens, CSS, fonts, kit.js and thin React wrappers.",
   "type": "module",

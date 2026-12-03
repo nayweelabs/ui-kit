@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	kit "github.com/ElderlyGate/ui-kit"
+	kit "go.naywee.com/ui-kit"
 )
 
 func fsSub(dir string) (fs.FS, error) { return fs.Sub(files, dir) }

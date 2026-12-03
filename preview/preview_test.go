@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ElderlyGate/ui-kit/preview"
+	"go.naywee.com/ui-kit/preview"
 )
 
 func get(t *testing.T, srv *httptest.Server, path string) string {

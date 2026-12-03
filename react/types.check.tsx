@@ -16,7 +16,7 @@ export const page = (
     <Dialog id="d" title="Archive 4 cards?" confirm={{ label: "Archive 4 cards", variant: "danger" }} />
     <ConfirmForm id="ask-save" question="Save the settings?" method="post" action="/settings" onSubmit={(data) => data.get("do")}><button type="submit">Save</button></ConfirmForm>
     <ConfirmForm id="ask-delete" question="Delete card 7?" confirmName={resolveConfirm(undefined, "name").style === "name" ? "7" : undefined}><button type="submit">Delete</button></ConfirmForm>
-    <Locations home="/home/ada" items={[{ label: "This app’s config", path: "/home/ada/.config/elderlygate/kanban/config.yaml" }]} />
+    <Locations home="/home/ada" items={[{ label: "This app’s config", path: "/home/ada/.config/naywee/kanban/config.yaml" }]} />
     <License show={{ state: "licensed", sentence: "Licensed to Example Ltd", build: { release: true }, license: { id: "lic-20261101-org", place: "org", for: "Example Ltd", issued: "2026-11-01", until: "2027-11-19", daysLeft: 365, ended: false, keyId: "test-2026", active: true }, trial: { until: "2026-12-03", daysLeft: 0, ended: true }, features: [{ id: "telemetry", title: "Telemetry", covers: "traces", tier: "enterprise", on: true, missing: [{ name: "OTEL_EXPORTER_OTLP_ENDPOINT", purpose: "where telemetry is sent" }], from: "license" }], counts: { free: 0, enterprise: 1, on: 1, locked: 0 } }} list={{ licenses: [], refused: [{ id: "old-app", file: "/home/ada/.config/example/license", type: "refused", reason: "retired_kind" }] }} version="v9.4.1" add={{ label: "Replace the license", variant: "primary", onAdded: () => {} }} actions={[{ label: "Show the license file", href: "#file" }]} />
     <LicenseAdd id="settings-add" open />
     <ConfigEditor />

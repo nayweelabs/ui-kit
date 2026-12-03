@@ -56,13 +56,13 @@
     ],
     "refused": [
      {
-      "file": "/home/ada/.config/elderlygate/licenses/lic-20261101-org.license",
+      "file": "/home/ada/.config/naywee/licenses/lic-20261101-org.license",
       "id": "lic-20261101-org",
       "reason": "other_build",
       "type": "refused"
      },
      {
-      "file": "/home/ada/.config/elderlygate/designer-dev/license",
+      "file": "/home/ada/.config/naywee/designer-dev/license",
       "id": "old-app",
       "reason": "retired_kind",
       "type": "refused"
