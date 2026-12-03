@@ -8,7 +8,7 @@ import (
 )
 
 // License is the License and features section of a Settings page ("ui/license"): the app's two license answers as they are, drawn as given.
-// Each field's meaning is said once, in the contracts schemas (mankit/v3 license-show and license-list); the tests in contracttest/ hold these types to them.
+// Each field's meaning is said once, in the contracts schemas (mankit/v4 license-show and mankit/v3 license-list); the tests in contracttest/ hold these types to them.
 type License struct {
 	Show     LicenseShow `json:"show"`               // GET /api/license, as `<app> license show` answers
 	List     LicenseList `json:"list"`               // GET /api/licenses, as `<app> license list` answers
@@ -34,7 +34,8 @@ type LicenseAdd struct {
 // A switch posts to mankit's feature route, POST /api/features/<id>/enable or /disable, through serve's confirm gate: kit.js asks the gate's Question (428) in the kit's dialog,
 // then posts again with confirm=<its id>, shows a problem's detail (such as refused feature_locked) in the table, and reloads the section once the switch went through.
 // A row a license locks (by: license, as the State column says) has a locked switch that says why; the schema gives by: license only to an enterprise feature (ADR-L2).
-// When GET /api/commands says feature enable or feature disable is CLI only, kit.js disables those switches and says under the table to run the command in a terminal.
+// A row this machine holds off (by: env) has a greyed switch that cannot be switched and names its variable as the answer gives it (mankit/v4 license-show).
+// When GET /api/commands says feature enable or feature disable is CLI only, kit.js disables those switches and says under the table, with the command's variable as that answer gives it, to run the command in a terminal.
 type LicenseFeatures struct {
 	Features []LicenseFeature `json:"features"`
 	Counts   LicenseCounts    `json:"counts"`
@@ -63,7 +64,7 @@ type LicenseLight struct {
 	Open    bool        `json:"open,omitempty"`
 }
 
-// LicenseShow is the data of license show (mankit/v3 license-show).
+// LicenseShow is the data of license show (mankit/v4 license-show).
 type LicenseShow struct {
 	State    string           `json:"state"`
 	EndedOn  string           `json:"endedOn,omitempty"`
@@ -144,6 +145,7 @@ type LicenseFeature struct {
 	Missing   []FeatureValue `json:"missing,omitempty"`
 	From      string         `json:"from"`
 	Until     string         `json:"until,omitempty"`
+	Variable  string         `json:"variable,omitempty"`
 }
 
 // FeatureValue is one value a feature needs: featureValue.

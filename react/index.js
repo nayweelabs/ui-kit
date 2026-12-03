@@ -388,6 +388,7 @@ const dot = (t, word, warn) => h("span", { className: "ui-status", "data-tone": 
 function featureWhy(f) {
   if (f.on && f.missing && f.missing.length) return h("span", { className: "ui-license-broken" }, "On, but not working:", f.missing.map((v, i) => h(Fragment, { key: v.name }, i ? ";" : "", " ", h("code", { title: v.purpose }, v.name), " is not set")));
   if (f.on) return f.startsOff ? "switched on in config" : "on by default";
+  if (f.by === "env") return f.variable ? h(Fragment, null, "switched off on this machine by ", h("code", null, f.variable)) : "switched off on this machine";
   return byWords[f.by] || f.by;
 }
 
@@ -414,7 +415,7 @@ async function postGated(url, confirm, body, method = "POST", remember = false) 
   return { data: answer && answer.data };
 }
 
-// readCommands reads GET /api/commands's data (mankit/v3 commands), as kit.js does: the app's command and its commands, each saying whether this machine made it CLI only (ADR-S04),
+// readCommands reads GET /api/commands's data (mankit/v4 commands), as kit.js does: the app's command and its commands, each saying whether this machine made it CLI only (ADR-S04),
 // or none when it fails, as on an older server with no such route, so nothing is disabled.
 const noCommands = { command: "", commands: [] };
 async function readCommands() {
@@ -445,8 +446,14 @@ function useCliOnly(commands, need) {
 // cliOnlyRefused says whether got, a problem from useGate, is a refusal as CLI only.
 const cliOnlyRefused = (got) => got.status === 403 && got.errors[0] && got.errors[0].reason === "cli_only";
 
-// CliOnly is the line after an action this machine made CLI only, as kit.js draws it: run the command, with the app's command before it, in a terminal. id describes the actions it covers.
-const CliOnly = ({ id, command, cmd }) => h("p", { className: "ui-cli-only", id }, "CLI only on this machine: run " + (command ? "" : "the app's "), h("code", null, command ? command + " " + cmd : cmd), " in a terminal");
+// CliOnly is the line after an action this machine made CLI only, as kit.js draws it: the variable that makes it so, as the answer gives it (cli, useCliOnly's), and run the command, with the app's command before it, in a terminal.
+// id describes the actions it covers.
+const CliOnly = ({ id, cli, cmd }) => {
+  const entry = cli.data.commands.find((c) => c && c.name === cmd);
+  const variable = entry && entry.variable;
+  return h("p", { className: "ui-cli-only", id }, "CLI only on this machine", variable ? [", as ", h("code", { key: "v" }, variable), " says"] : null, ": run " + (cli.command ? "" : "the app's "),
+    h("code", null, cli.command ? cli.command + " " + cmd : cmd), " in a terminal");
+};
 
 // useGate is a part's posts through serve's gate (postGated), as kit.js's post does: send(req) posts req.url with req.body and ignores presses while a post is out (busy is req.key);
 // a Question asks in the kit's Dialog (req.label on the yes, req.name to type for type_name) and posts again with confirm=<its id>; one that names its action and is no change to the system itself
@@ -491,12 +498,16 @@ function useGate(id) {
 
 const said = (problem) => (problem ? h("div", { className: "ui-box", "data-tone": "bad", role: "alert" }, problem) : null);
 
-// FeatureSwitch is a feature row's on/off switch, drawn from license show's row; a row a license locks (by: license, as the State column says) has a locked switch that says why and can still take focus.
+// FeatureSwitch is a feature row's on/off switch, drawn from license show's row; a row a license locks (by: license, as the State column says) has a locked switch that says why and can still take focus,
+// and a row this machine holds off (by: env) a greyed one that names its variable, as the row gives it, and posts nothing.
 // cliOnly is the id of the CLI-only line that describes it, when its command is CLI only.
 function FeatureSwitch({ feature: f, busy, cliOnly, onPress }) {
   const name = f.title || f.id;
   if (cliOnly) {
     return h("button", { className: "ui-license-switch", type: "button", role: "switch", "aria-checked": String(f.on), "aria-disabled": "true", title: "CLI only on this machine", "aria-describedby": cliOnly, onClick: () => {} }, h("span", { className: "ui-sr" }, name));
+  }
+  if (f.by === "env") {
+    return h("button", { className: "ui-license-switch", type: "button", role: "switch", "aria-checked": String(f.on), "aria-disabled": "true", title: "Off on this machine" + (f.variable ? ": " + f.variable : ""), onClick: () => {} }, h("span", { className: "ui-sr" }, name));
   }
   if (f.by === "license") {
     return h("button", { className: "ui-license-switch", type: "button", role: "switch", "aria-checked": String(f.on), "aria-disabled": "true", title: "Locked: " + featureWhy(f), onClick: () => {} }, h(Icon, { name: "lock" }), h("span", { className: "ui-sr" }, name));
@@ -513,7 +524,7 @@ export function LicenseFeatures({ features = [], counts = {}, switches, commands
   const gate = useGate(uid + "switch");
   const cli = useCliOnly(commands, !!switches);
   const cmdOf = (f) => "feature " + (f.on ? "disable" : "enable");
-  const switchable = (f) => switches && f.by !== "license";
+  const switchable = (f) => switches && f.by !== "license" && f.by !== "env";
   const refused = [...new Set(features.filter(switchable).map(cmdOf))].filter((c) => cli.commands.includes(c));
   const lineId = (c) => uid + c.replace(" ", "-");
   const press = (f) => gate.send({ key: f.id, cliOnly: () => cli.refuse(cmdOf(f)), url: "/api/features/" + f.id + "/" + (f.on ? "disable" : "enable"), label: "Switch " + (f.on ? "off" : "on"), name: f.id,
@@ -533,7 +544,7 @@ export function LicenseFeatures({ features = [], counts = {}, switches, commands
           h("td", null, ent ? fromWords[f.from] || "none" : "free, no license needed", ent && f.until ? h(Fragment, null, " · until ", h("code", null, f.until)) : null),
           switches ? h("td", null, h(FeatureSwitch, { feature: f, busy: gate.busy === f.id, cliOnly: switchable(f) && refused.includes(cmdOf(f)) ? lineId(cmdOf(f)) : "", onPress: () => press(f) })) : null);
       }))),
-    refused.map((c) => h(CliOnly, { key: c, id: lineId(c), command: cli.command, cmd: c })),
+    refused.map((c) => h(CliOnly, { key: c, id: lineId(c), cli, cmd: c })),
     h("p", { className: "ui-license-note" }, "Locked means the feature is enterprise and no valid license or trial names it. What it already made stays readable. Free features never need a license."),
     said(gate.problem),
     gate.dialog);
@@ -576,7 +587,7 @@ export function LicenseAdd({ id = "license-add", label = "Add a license", varian
         h("label", { className: "ui-check" }, h("input", { type: "radio", name: id + "-place", value: "app", defaultChecked: true }), h("span", null, "for this app")),
         h("label", { className: "ui-check" }, h("input", { type: "radio", name: id + "-place", value: "org", ref: org }), h("span", null, "for every app it names"))),
       h("div", { className: "ui-license-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": gate.busy ? "true" : undefined, disabled: refused || undefined, "aria-describedby": refused ? id + "-cli" : undefined }, "Add the license")),
-      refused ? h(CliOnly, { id: id + "-cli", command: cli.command, cmd: "license add" }) : null,
+      refused ? h(CliOnly, { id: id + "-cli", cli, cmd: "license add" }) : null,
       said(gate.problem)),
     gate.dialog);
 }
@@ -711,7 +722,7 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
       changed ? h("div", { className: "ui-box ui-config-changed", "data-tone": "warn", role: "alert" }, h("span", null, changed),
         h("div", { className: "ui-config-again" }, h("button", { className: "ui-btn", type: "submit" }, "Save again"), h("button", { className: "ui-btn", type: "button", onClick: reload }, "Reload"))) : null,
       h("div", { className: "ui-config-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": busy, disabled: applyOnly || undefined, "aria-describedby": applyOnly ? id + "-cli" : undefined }, "Save"), reloadButton),
-      applyOnly ? h(CliOnly, { id: id + "-cli", command: cli.command, cmd: "config apply" }) : null,
+      applyOnly ? h(CliOnly, { id: id + "-cli", cli, cmd: "config apply" }) : null,
       said(gate.problem)),
     gate.dialog,
     dropping ? h(Dialog, { id: id + "-drop", title: "Drop your edits and load the config file again?", open: true, confirm: { label: "Reload", variant: "danger" }, onClose: () => setDropping(false), onConfirm: read }) : null);

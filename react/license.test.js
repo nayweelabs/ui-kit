@@ -23,8 +23,9 @@ for (const [name, { template, props }] of Object.entries(JSON.parse(read("licens
     // data-ui-light is kit.js's hook to make the badge a button that opens the panel; React draws the button itself.
     const g = goPosts(read(`license--${name}.html`).replace(" data-ui-light", ' role="button"'));
     assert.equal(same(react(render(h(parts[template], props)))), same(g.html));
-    // Both post where React posts: the add-license part to mankit's license route, then each switch to the route for its row, disable when on, enable when off.
-    const rows = props.switches ? (props.features || (props.show && props.show.features) || []).filter((f) => f.by !== "license") : [];
+    // Both post where React posts: the add-license part to mankit's license route, then each switch to the route for its row, disable when on, enable when off;
+    // a row a license locks or this machine holds off (by: env) posts nothing.
+    const rows = props.switches ? (props.features || (props.show && props.show.features) || []).filter((f) => f.by !== "license" && f.by !== "env") : [];
     assert.deepEqual(g.posts, [...(props.add ? ["/api/licenses"] : []), ...rows.map((f) => `/api/features/${f.id}/${f.on ? "disable" : "enable"}`)]);
     // Each names the command it runs, which kit.js disables when GET /api/commands says it is CLI only, as React does.
     assert.deepEqual(g.clis, [...(props.add ? ["license add"] : []), ...rows.map((f) => `feature ${f.on ? "disable" : "enable"}`)]);
