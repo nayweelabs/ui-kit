@@ -70,19 +70,19 @@ export interface ConfirmSettingsProps {
   action?: string; types?: string[]; app?: Record<string, string>; system?: string[]; hidden?: { name: string; value: string }[]; save?: ButtonProps; onSubmit?: (data: FormData) => void;
 }
 export interface Location { label: string; path: string; note?: string }
-// The license answers' types; what each field means is said in the contracts schemas (mankit/v3 license-show and license-list), and contracttest holds each field's name, optional mark and type to them.
+// The license answers' types; what each field means is said in the contracts schemas (mankit/v4 license-show and mankit/v3 license-list), and contracttest holds each field's name, optional mark and type to them.
 export interface LicenseWindow { of: number }
 export interface LicenseBuild { release: boolean }
 export interface LicenseFile { id: string; place: "org" | "app"; for: string; lines?: Record<string, number[]>; issued: string; until?: string; daysLeft?: number; ended: boolean; keyId: string; window?: LicenseWindow; active: boolean }
 export interface LicenseTrial { until: string; daysLeft: number; ended: boolean; window?: LicenseWindow }
 export interface RefusedFile { id?: string; file: string; type: "refused"; reason: string }
 export interface FeatureValue { name: string; purpose: string }
-export interface LicenseFeature { id: string; title: string; covers: string; needs?: FeatureValue[]; tier: "free" | "enterprise"; on: boolean; by?: string; startsOff?: true; missing?: FeatureValue[]; from: "license" | "trial" | "none"; until?: string }
+export interface LicenseFeature { id: string; title: string; covers: string; needs?: FeatureValue[]; tier: "free" | "enterprise"; on: boolean; by?: string; startsOff?: true; missing?: FeatureValue[]; from: "license" | "trial" | "none"; until?: string; variable?: string }
 export interface LicenseCounts { free: number; enterprise: number; on: number; locked: number }
 export interface LicenseShow { state: "free" | "trial" | "licensed"; endedOn?: string; sentence?: string; warn?: boolean; build: LicenseBuild; license?: LicenseFile; trial?: LicenseTrial; counts: LicenseCounts; features: LicenseFeature[] }
 export interface LicenseList { licenses: LicenseFile[]; refused: RefusedFile[] }
-/** One of GET /api/commands's commands (mankit/v3 commands): its thing-first name and whether this machine made it CLI only (ADR-S04). */
-export interface CommandEntry { name: string; cliOnly: boolean }
+/** One of GET /api/commands's commands (mankit/v4 commands): its thing-first name, whether this machine made it CLI only, and the variable that does (ADR-S04). */
+export interface CommandEntry { name: string; cliOnly: boolean; variable?: string }
 /** GET /api/commands's data: the app's command and its commands; each field's meaning is in the contracts schema. */
 export interface CommandList { command: string; commands: CommandEntry[] }
 /** commands is GET /api/commands's data, read by the part itself when left out; an action whose command it says is CLI only shows as such. */

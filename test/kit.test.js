@@ -935,7 +935,7 @@ for (const c of cliDoc.cases) {
     assert.ok(x.p.fetches.includes("/api/commands"));
     const off = { "config apply": x.save, "feature enable": x.on, "feature disable": x.off, "license add": x.addButton };
     assert.deepEqual(Object.keys(off).filter((cmd) => !offered(off[cmd])), c.want.cliOnly);
-    assert.deepEqual([...lines(x.config.form), ...lines(x.features), ...lines(x.add)], c.want.cliOnly.map((cmd) => `CLI only on this machine: run ${c.want.command} ${cmd} in a terminal`));
+    assert.deepEqual([...lines(x.config.form), ...lines(x.features), ...lines(x.add)], c.want.cliOnly.map((cmd) => `CLI only on this machine, as ${c.body.data.commands.find((e) => e.name === cmd).variable} says: run ${c.want.command} ${cmd} in a terminal`));
     // Each disabled action is described by its line.
     for (const cmd of c.want.cliOnly) assert.equal(off[cmd].getAttribute("aria-describedby"), [x.config.form, x.features, x.add].flatMap((sc) => sc.querySelectorAll(".ui-cli-only")).find((l) => l.getAttribute("data-ui-cli-said") === cmd).getAttribute("id"));
   });
@@ -948,7 +948,7 @@ test("a CLI-only Save is disabled, its line sits after the buttons, the text sta
   assert.equal(x.save.getAttribute("disabled"), "");
   const line = form.querySelector(".ui-cli-only");
   assert.equal(form.children.indexOf(line), form.children.indexOf(form.querySelector(".ui-config-acts")) + 1);
-  assert.equal(line.querySelector("code").textContent, "nw-example config apply");
+  assert.deepEqual(line.querySelectorAll("code").map((c) => c.textContent), ["NW_EXAMPLE_COMMAND_CONFIG_APPLY_CLI_ONLY", "nw-example config apply"], "the variable as the answer gives it, then the command to run");
   assert.equal(x.config.area.hasAttribute("disabled") || x.config.area.hasAttribute("readonly"), false);
   x.config.area.value = "port: 1\n";
   x.p.fire("submit", form);

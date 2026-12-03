@@ -556,10 +556,10 @@
   }
 
   // CLI only (ADR-S04): an action marked data-ui-cli="<command>" (the config file's Save, a feature switch, the add-license form's button) runs that thing-first command over HTTP.
-  // When GET /api/commands (mankit/v3 commands) says it is CLI only, the machine refuses it over HTTP, so the action shows as disabled with a line under its buttons or table that says to run it in a terminal,
-  // with the app's command from the same answer; a command the answer does not list is not CLI only. The list is read once, and only on a page with such an action; when it fails,
+  // When GET /api/commands (mankit/v4 commands) says it is CLI only, the machine refuses it over HTTP, so the action shows as disabled with a line under its buttons or table that says to run it in a terminal,
+  // with the app's command and the command's variable from the same answer, as given; a command the answer does not list is not CLI only. The list is read once, and only on a page with such an action; when it fails,
   // as on an older server with no such route, nothing is disabled.
-  var cliOnlyRead, cliApp = "", cliLines = 0;
+  var cliOnlyRead, cliApp = "", cliVars = {}, cliLines = 0;
   function readCliOnly() {
     if (!cliOnlyRead) {
       cliOnlyRead = fetch("/api/commands", { credentials: "same-origin", headers: { "Accept": "application/json" } }).then(function (res) {
@@ -568,6 +568,7 @@
         var d = body && body.kind === "CommandList" && body.data;
         if (!d || !Array.isArray(d.commands)) return [];
         cliApp = d.command || "";
+        d.commands.forEach(function (c) { if (c && c.variable) cliVars[c.name] = c.variable; });
         return d.commands.filter(function (c) { return c && c.cliOnly; }).map(function (c) { return c.name; });
       }, function () { return []; });
     }
@@ -598,7 +599,13 @@
     var line = holder.querySelector('[data-ui-cli-said="' + cmd + '"]');
     if (!line) {
       line = el("p", { class: "ui-cli-only", id: "ui-cli-only-" + (++cliLines), "data-ui-cli-said": cmd });
-      line.appendChild(document.createTextNode("CLI only on this machine: run " + (cliApp ? "" : "the app's ")));
+      line.appendChild(document.createTextNode("CLI only on this machine"));
+      if (cliVars[cmd]) {
+        line.appendChild(document.createTextNode(", as "));
+        line.appendChild(el("code", {}, cliVars[cmd]));
+        line.appendChild(document.createTextNode(" says"));
+      }
+      line.appendChild(document.createTextNode(": run " + (cliApp ? "" : "the app's ")));
       line.appendChild(el("code", {}, cliApp ? cliApp + " " + cmd : cmd));
       line.appendChild(document.createTextNode(" in a terminal"));
       var next = at.nextSibling;

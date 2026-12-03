@@ -68,9 +68,9 @@ for (const c of doc.cases) {
     const x = await settings();
     const off = { "config apply": x.save, "feature enable": x.on, "feature disable": x.off, "license add": x.add.querySelector("button[type=submit]") };
     assert.deepEqual(Object.keys(off).filter((cmd) => !offered(off[cmd])), c.want.cliOnly);
-    assert.deepEqual([...lines(x.config.box), ...lines(x.features), ...lines(x.add)], c.want.cliOnly.map((cmd) => `CLI only on this machine: run ${c.want.command} ${cmd} in a terminal`));
+    assert.deepEqual([...lines(x.config.box), ...lines(x.features), ...lines(x.add)], c.want.cliOnly.map((cmd) => `CLI only on this machine, as ${c.body.data.commands.find((e) => e.name === cmd).variable} says: run ${c.want.command} ${cmd} in a terminal`));
     // Each disabled action is described by its line.
-    for (const cmd of c.want.cliOnly) assert.equal(document.getElementById(off[cmd].getAttribute("aria-describedby")).querySelector("code").textContent, `${c.want.command} ${cmd}`);
+    for (const cmd of c.want.cliOnly) assert.equal(document.getElementById(off[cmd].getAttribute("aria-describedby")).querySelectorAll("code")[1].textContent, `${c.want.command} ${cmd}`);
     x.done();
   });
 }
@@ -82,7 +82,7 @@ test("a CLI-only Save is disabled, its line sits after the buttons, the text sta
   const form = x.config.box.querySelector("form");
   assert.ok(x.save.disabled);
   assert.equal(form.querySelector(".ui-config-acts").nextElementSibling, form.querySelector(".ui-cli-only"));
-  assert.equal(form.querySelector(".ui-cli-only code").textContent, "nw-example config apply");
+  assert.deepEqual([...form.querySelectorAll(".ui-cli-only code")].map((c) => c.textContent), ["NW_EXAMPLE_COMMAND_CONFIG_APPLY_CLI_ONLY", "nw-example config apply"], "the variable as the answer gives it, then the command to run");
   const area = form.querySelector("textarea");
   assert.ok(!area.disabled && !area.readOnly);
   await type(area, "port: 1\n");
@@ -146,7 +146,7 @@ test("the License panel of the top bar disables its add-license button too", asy
   const m = await mount(h(LicenseLight, { show, add: {}, open: true }));
   await settle();
   assert.ok(m.box.querySelector(".ui-license-add-form button[type=submit]").disabled);
-  assert.deepEqual(lines(m.box), ["CLI only on this machine: run nw-example license add in a terminal"]);
+  assert.deepEqual(lines(m.box), ["CLI only on this machine, as NW_EXAMPLE_COMMAND_LICENSE_ADD_CLI_ONLY says: run nw-example license add in a terminal"]);
   m.done();
 });
 
