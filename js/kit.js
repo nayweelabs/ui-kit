@@ -422,6 +422,9 @@
     label.appendChild(el("code", {}));
     label.appendChild(el("span", {}, " to go ahead"));
     field.appendChild(el("div", { class: "ui-input" })).appendChild(el("input", { id: "ui-confirm-name", autocomplete: "off", spellcheck: "false", autocapitalize: "off" }));
+    var remember = form.appendChild(el("label", { class: "ui-check" }));
+    remember.appendChild(el("input", { type: "checkbox" }));
+    remember.appendChild(el("span", {}, "Remember my answer"));
     var acts = form.appendChild(el("div", { class: "ui-dialog-acts" }));
     acts.appendChild(el("button", { class: "ui-btn", type: "submit", value: "cancel", autofocus: "" }, "Cancel"));
     acts.appendChild(el("button", { class: "ui-btn", type: "submit", value: "confirm" }));
@@ -438,17 +441,21 @@
     }, function () { send(form, submitter); });
   }
 
-  // askWith asks o.question in the kit's dialog (o.name to type, o.label on the yes button) and calls yes inside the yes button's own click.
+  // askWith asks o.question in the kit's dialog (o.name to type, o.label on the yes button, o.remember offers Remember my answer) and calls yes(remember) inside the yes button's own click.
   function askWith(o, yes) {
     var dlg = confirmDialog();
     if (!dlg.showModal) return askNatively(o, yes);
     var btn = dlg.querySelector("button[value='confirm']");
+    var remember = dlg.querySelector(".ui-check");
+    var box = remember.querySelector("input");
     var field = dlg.querySelector("[data-ui-name]");
     var typed = field.querySelector("input");
     var name = o.name || "";
     dlg.querySelector(".ui-dialog-title").textContent = o.question;
     btn.textContent = o.label || "Confirm";
     btn.setAttribute("data-variant", o.danger ? "danger" : "primary");
+    remember.hidden = !o.remember;
+    box.checked = false;
     field.hidden = !name;
     field.querySelector("code").textContent = name;
     typed.value = "";
@@ -465,7 +472,7 @@
       k.preventDefault();
       if (btn.disabled || typed.value.trim() !== name && name) return;
       dlg.close("confirm");
-      yes();
+      yes(!remember.hidden && box.checked);
     };
     dlg.showModal();
     (name ? typed : dlg.querySelector("button[value='cancel']")).focus();
@@ -475,12 +482,13 @@
   function askNatively(o, yes) {
     var name = o.name || "";
     var said = name ? (window.prompt(o.question + " Type " + name + " to go ahead.") || "").trim() === name : window.confirm(o.question);
-    if (said) yes();
+    if (said) yes(false);
   }
 
   // A post through serve's gate, from a feature switch (data-ui-post: mankit's /api/features/<id>/enable or disable), the add-license form (req.body, the license file, to /api/licenses)
   // or the config file's Save (a PUT, req.method, of {text, version} to /api/config): req.url is where it posts and req.body, when given, goes as JSON;
   // a 428 Question asks its detail in the kit's dialog (data-ui-post-label on the yes, data-ui-post-name to type for type_name), then the same post goes again with confirm=<the Question's id>;
+  // a Question that names its action and is no change to the system itself offers Remember my answer, which adds remember=yes, so the gate stops asking for that type;
   // a problem (refused, such as feature_locked or a bad signature, or any other failure) is req.refused's to draw when it says so, else its detail shows beside btn;
   // a post that went through reloads the section, or the page. btn is aria-busy while the post is out, and so is the add-license form's submit button, so a screen reader hears it.
   function postBusy(el, on) {
@@ -498,9 +506,9 @@
     return p && (p.detail || p.message) || "The server answered " + res.status + (res.statusText ? " " + res.statusText : "");
   }
 
-  function post(btn, req, confirm) {
+  function post(btn, req, confirm, remember) {
     var url = req.url;
-    if (confirm) url += (url.indexOf("?") < 0 ? "?" : "&") + "confirm=" + encodeURIComponent(confirm);
+    if (confirm) url += (url.indexOf("?") < 0 ? "?" : "&") + "confirm=" + encodeURIComponent(confirm) + (remember ? "&remember=yes" : "");
     var opts = { method: req.method || "POST", credentials: "same-origin", headers: { "Accept": "application/json" } };
     if (req.body !== undefined) {
       opts.body = req.body;
@@ -513,8 +521,8 @@
         postBusy(btn, false);
         var q = res.status === 428 && body && body.kind === "Question" && body.data;
         if (q && q.id) {
-          return askWith({ question: q.detail, label: btn.getAttribute("data-ui-post-label"), name: q.style === "type_name" ? btn.getAttribute("data-ui-post-name") : "" },
-            function () { post(btn, req, q.id); });
+          return askWith({ question: q.detail, label: btn.getAttribute("data-ui-post-label"), name: q.style === "type_name" ? btn.getAttribute("data-ui-post-name") : "", remember: !!q.action && !q.system },
+            function (remember) { post(btn, req, q.id, remember); });
         }
         if (!res.ok) {
           cliOnlyRefused(btn, res, body);

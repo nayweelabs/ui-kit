@@ -259,7 +259,7 @@ test("a button marked data-ui-confirm asks in the kit's dialog first, and Cancel
   assert.equal(yes.textContent, "Disconnect", "the confirm button repeats the verb");
   assert.equal(yes.getAttribute("data-variant"), "danger");
   assert.equal(El.focused, dlg.querySelector("button[value='cancel']"), "Cancel gets first focus");
-  assert.equal(dlg.querySelector(".ui-check"), null, "nothing offers Remember my answer: no confirm field carries it");
+  assert.equal(dlg.querySelector(".ui-check").hidden, true, "no Remember my answer: the ask does not know the change's type");
   answer(dlg, "cancel");
   p.fire("submit", form, { submitter: btn });
   answer(dlg, "");
@@ -476,6 +476,21 @@ test("a feature switch posts to mankit's route, asks serve's Question in the kit
   assert.equal(table.querySelector("[role=alert]"), null);
 });
 
+test("Remember my answer ticked on serve's Question posts again with remember=yes, so the gate stops asking for its type", async () => {
+  const { btn, table } = switchTable("tracing", false);
+  let n = 0;
+  const p = page("http://localhost/settings", [table], { post: () => (n++ ? [200, { kind: "FeatureList", data: [], errors: [] }] : [428, askedQuestion("q-1", "yes_no")]) });
+  p.fire("click", btn);
+  await tick();
+  const dlg = table.parent.querySelector("dialog.ui-dialog");
+  const remember = dlg.querySelector(".ui-check");
+  assert.equal(remember.hidden, false, "a settings Question, no change to the system itself, offers it");
+  remember.querySelector("input").checked = true;
+  dlg.querySelector("button[value='confirm']").click();
+  await tick();
+  assert.deepEqual(p.fetches, ["/api/features/tracing/enable", "/api/features/tracing/enable?confirm=q-1&remember=yes"]);
+});
+
 test("a type_name Question waits for the feature's id, and Cancel posts nothing more", async () => {
   const { btn, table } = switchTable("tracing", true);
   const p = page("http://localhost/settings", [table], { post: () => [428, askedQuestion("q-2", "type_name")] });
@@ -531,6 +546,7 @@ for (const c of gateAnswers) {
       assert.ok(dlg && dlg.open, "the Question is asked");
       assert.equal(dlg.querySelector(".ui-dialog-title").textContent, c.want.question.detail);
       assert.equal(dlg.querySelector("[data-ui-name]").hidden, !c.want.question.typeName);
+      assert.equal(dlg.querySelector(".ui-check").hidden, !c.want.question.remember);
       assert.equal(alert, null);
     } else {
       assert.ok(!dlg || !dlg.open, "nothing is asked");
@@ -572,6 +588,7 @@ for (const c of gateAnswers) {
       assert.ok(dlg && dlg.open, "the Question is asked");
       assert.equal(dlg.querySelector(".ui-dialog-title").textContent, c.want.question.detail);
       assert.equal(dlg.querySelector("[data-ui-name]").hidden, !c.want.question.typeName);
+      assert.equal(dlg.querySelector(".ui-check").hidden, !c.want.question.remember);
       assert.equal(alert, null);
     } else {
       assert.ok(!dlg || !dlg.open, "nothing is asked");
@@ -727,7 +744,7 @@ test("Save sends PUT {text, version}, asks the Question with the name to type an
   assert.ok(dlg.open);
   assert.equal(dlg.querySelector(".ui-dialog-title").textContent, configQuestion.want.question.detail);
   assert.equal(dlg.querySelector("[data-ui-name] code").textContent, "config.yaml");
-  assert.equal(dlg.querySelector(".ui-check"), null, "the answer is never remembered, so nothing offers it");
+  assert.equal(dlg.querySelector(".ui-check").hidden, true, "the answer is never remembered, so nothing offers it");
   const yes = dlg.querySelector("button[value='confirm']");
   assert.equal(yes.textContent, "Save the config file");
   assert.equal(yes.disabled, true);
@@ -816,7 +833,7 @@ test("Reload of an unedited file reloads at once; of an edited one it asks first
   assert.ok(dlg.open);
   assert.equal(dlg.querySelector(".ui-dialog-title").textContent, "Drop your edits and load the config file again?");
   assert.equal(dlg.querySelector("button[value='confirm']").getAttribute("data-variant"), "danger");
-  assert.equal(dlg.querySelector(".ui-check"), null);
+  assert.equal(dlg.querySelector(".ui-check").hidden, true);
   answer(dlg, "cancel");
   assert.equal(p.location.reloaded, 1);
   assert.equal(area.value, "port: 1\n");
