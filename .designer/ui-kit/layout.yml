@@ -1,4 +1,4 @@
-version: 2
+version: 3
 views:
   structure:
     boxes:
@@ -147,3 +147,44 @@ views:
       GRP-DEP-VITE:
         x: 0
         y: 1499
+  runtime:
+    boxes:
+      CMP-ASSETS:
+        x: 0
+        y: 0
+      CMP-BROWSER:
+        x: 261
+        y: 0
+      CMP-CONFIRM:
+        x: 522
+        y: 0
+      CMP-DEV:
+        x: 783
+        y: 0
+      CMP-GOAPP:
+        x: 1044
+        y: 0
+      CMP-KITCSS:
+        x: 1305
+        y: 0
+      CMP-KITJS:
+        x: 0
+        y: 145
+      CMP-PARTIALS:
+        x: 261
+        y: 145
+      CMP-TEMPLATES:
+        x: 522
+        y: 145
+      CMP-TOKENSCMD:
+        x: 783
+        y: 145
+      CMP-TOKENSCSS:
+        x: 1044
+        y: 145
+      CMP-TOKENSJSON:
+        x: 1305
+        y: 145
+      CMP-TOKENSPKG:
+        x: 0
+        y: 290
