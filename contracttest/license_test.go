@@ -408,11 +408,14 @@ func literal(t *testing.T, v any) string {
 	return string(b)
 }
 
-// follow is where ref, written in the file of l, points.
+// follow is where ref, written in the file of l, points; an absolute $id URL points at the same path in contracts.FS.
 func follow(l loc, ref string) loc {
 	f, p, _ := strings.Cut(ref, "#")
 	if f == "" {
 		return loc{l.file, p}
+	}
+	if _, rest, ok := strings.Cut(f, "/contracts/"); ok && strings.Contains(f, "://") {
+		return loc{rest, p}
 	}
 	return loc{path.Join(path.Dir(l.file), f), p}
 }
