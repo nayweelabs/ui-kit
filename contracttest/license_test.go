@@ -18,14 +18,14 @@ import (
 	"strings"
 	"testing"
 
-	kit "github.com/ElderlyGate/ui-kit"
-	"github.com/ElderlyGate/ui-kit/preview"
 	"go.naywee.com/contracts/v2"
+	kit "go.naywee.com/ui-kit"
+	"go.naywee.com/ui-kit/preview"
 )
 
 // The contracts schemas the license types are held to, one per answer.
 const (
-	showSchema    = "mankit/v3/license-show.schema.json"
+	showSchema    = "mankit/v4/license-show.schema.json"
 	listSchema    = "mankit/v3/license-list.schema.json"
 	licenseSchema = "mankit/v3/license.schema.json"
 	configSchema  = "mankit/v3/config-file.schema.json"
@@ -39,7 +39,7 @@ var answerTypes = []struct {
 	pointer string
 }{
 	{kit.LicenseShow{}, "LicenseShow", showSchema, "/$defs/data"},
-	{kit.LicenseTrial{}, "LicenseTrial", showSchema, "/$defs/trial"},
+	{kit.LicenseTrial{}, "LicenseTrial", showSchema, "/$defs/data/properties/trial"},
 	{kit.LicenseFeature{}, "LicenseFeature", showSchema, "/$defs/feature"},
 	{kit.LicenseBuild{}, "LicenseBuild", showSchema, "/$defs/data/properties/build"},
 	{kit.LicenseCounts{}, "LicenseCounts", showSchema, "/$defs/data/properties/counts"},
@@ -121,7 +121,7 @@ func TestLicenseTypesReadTheContractsSamples(t *testing.T) {
 		{"license", licenseSchema, func() any { return new(kit.LicenseFile) }},
 		{"config-file", configSchema, func() any { return new(kit.ConfigFile) }},
 	} {
-		for name, doc := range samples(t, a.name) {
+		for name, doc := range samples(t, a.schema) {
 			t.Run(a.name+"/"+name, func(t *testing.T) {
 				var env map[string]json.RawMessage
 				if err := json.Unmarshal(doc, &env); err != nil {
@@ -157,21 +157,22 @@ func TestLicenseTypesReadTheContractsSamples(t *testing.T) {
 	}
 }
 
-// samples is the contracts sample of the answer name, plus its good test answers, by file name.
-func samples(t *testing.T, name string) map[string][]byte {
+// samples is the contracts sample of the answer schema names, plus its good test answers, by file name.
+func samples(t *testing.T, schema string) map[string][]byte {
 	t.Helper()
+	name := strings.TrimSuffix(path.Base(schema), ".schema.json")
 	cmd := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "go.naywee.com/contracts/v2")
 	cmd.Env = append(os.Environ(), "GOWORK=off")
 	dir, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("go list contracts: %v", err)
 	}
-	sample, err := contracts.FS.ReadFile("mankit/v3/samples/" + name + ".json")
+	sample, err := contracts.FS.ReadFile(path.Join(path.Dir(schema), "samples", name+".json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	docs := map[string][]byte{"samples/" + name + ".json": sample}
-	good, err := filepath.Glob(filepath.Join(strings.TrimSpace(string(dir)), "testdata", "good", "mankit", "v3", name, "*.json"))
+	good, err := filepath.Glob(filepath.Join(strings.TrimSpace(string(dir)), "testdata", "good", filepath.FromSlash(path.Dir(schema)), name, "*.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +190,7 @@ func samples(t *testing.T, name string) map[string][]byte {
 // The panel takes its props as license show's own type, in Go and in React.
 func TestTheBarBadgeDrawsEachLicenseShowAnswer(t *testing.T) {
 	words := map[string]string{"free": "Free", "trial": "Trial", "licensed": "Licensed"}
-	for name, doc := range samples(t, "license-show") {
+	for name, doc := range samples(t, showSchema) {
 		t.Run(name, func(t *testing.T) {
 			var env struct{ Data kit.LicenseShow }
 			if err := json.Unmarshal(doc, &env); err != nil {
@@ -283,7 +284,7 @@ func TestLicenseCasesAreAnswersTheSchemasTake(t *testing.T) {
 func validate(t *testing.T, state, schema string, data any, set map[string]any) {
 	t.Helper()
 	name := strings.TrimSuffix(path.Base(schema), ".schema.json")
-	sample, err := contracts.FS.ReadFile("mankit/v3/samples/" + name + ".json")
+	sample, err := contracts.FS.ReadFile(path.Join(path.Dir(schema), "samples", name+".json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,11 +408,14 @@ func literal(t *testing.T, v any) string {
 	return string(b)
 }
 
-// follow is where ref, written in the file of l, points.
+// follow is where ref, written in the file of l, points; an absolute $id URL points at the same path in contracts.FS.
 func follow(l loc, ref string) loc {
 	f, p, _ := strings.Cut(ref, "#")
 	if f == "" {
 		return loc{l.file, p}
+	}
+	if _, rest, ok := strings.Cut(f, "/contracts/"); ok && strings.Contains(f, "://") {
+		return loc{rest, p}
 	}
 	return loc{path.Join(path.Dir(l.file), f), p}
 }
@@ -562,7 +566,7 @@ func TestConfigAnswersMeetTheSchemas(t *testing.T) {
 	}
 }
 
-// Every GET /api/commands answer the kit's tests give it meets mankit/v3 commands, a failure meets envelope/v2, and each refusal a click gets is problem/v1 refused cli_only on envelope/v2.
+// Every GET /api/commands answer the kit's tests give it meets mankit/v4 commands, a failure meets envelope/v3, and each refusal a click gets is problem/v2 refused cli_only on envelope/v3.
 func TestCommandsAnswersMeetTheSchemas(t *testing.T) {
 	raw, err := os.ReadFile("../testdata/commands-answers.json")
 	if err != nil {
@@ -586,11 +590,11 @@ func TestCommandsAnswersMeetTheSchemas(t *testing.T) {
 		switch {
 		case c.Body == nil:
 		case c.Status == 200:
-			if err := contracts.Validate("mankit/v3/commands.schema.json", c.Body); err != nil {
+			if err := contracts.Validate("mankit/v4/commands.schema.json", c.Body); err != nil {
 				t.Errorf("%s: %v", c.Name, err)
 			}
 		default:
-			if err := contracts.Validate("envelope/v2/envelope.schema.json", c.Body); err != nil {
+			if err := contracts.Validate("envelope/v3/envelope.schema.json", c.Body); err != nil {
 				t.Errorf("%s: %v", c.Name, err)
 			}
 		}
@@ -609,7 +613,7 @@ func TestCommandsAnswersMeetTheSchemas(t *testing.T) {
 		if err := json.Unmarshal(r.Body, &body); err != nil {
 			t.Fatalf("%s: %v", cmd, err)
 		}
-		if err := contracts.Validate("envelope/v2/envelope.schema.json", r.Body); err != nil {
+		if err := contracts.Validate("envelope/v3/envelope.schema.json", r.Body); err != nil {
 			t.Errorf("%s: %v", cmd, err)
 		}
 		if r.Status != 403 || len(body.Errors) != 1 || body.Errors[0].Type != "refused" || body.Errors[0].Reason != "cli_only" || !strings.Contains(body.Errors[0].Detail, cmd) {

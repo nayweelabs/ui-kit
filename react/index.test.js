@@ -98,11 +98,11 @@ test("count with an icon is a badge whose label is its tooltip, and with href a 
   assert.match(link, /^<a class="ui-count" data-icon="" data-tip="2 to review" href="#review">/);
 });
 
-test("confirm form draws the form and, beside it, the kit's dialog with the question and Remember my answer", () => {
-  const f = render(h(kit.ConfirmForm, { id: "ask-save", question: "Save the settings?", label: "Save", remember: true, method: "post", action: "/settings" }, h("button", { type: "submit" }, "Save")));
+test("confirm form draws the form and, beside it, the kit's dialog with the question", () => {
+  const f = render(h(kit.ConfirmForm, { id: "ask-save", question: "Save the settings?", label: "Save", method: "post", action: "/settings" }, h("button", { type: "submit" }, "Save")));
   assert.match(f, /^<form action="\/settings" method="post"><button type="submit">Save<\/button><\/form><dialog class="ui-dialog" id="ask-save"/);
-  assert.match(f, /<h2 class="ui-dialog-title" id="ask-save-title">Save the settings\?<\/h2><label class="ui-check"><input type="checkbox"\/><span>Remember my answer<\/span><\/label><div class="ui-dialog-acts"><button class="ui-btn" type="submit" value="cancel">Cancel<\/button><button class="ui-btn" data-variant="primary" value="confirm" type="submit">Save<\/button>/);
-  assert.doesNotMatch(render(h(kit.ConfirmForm, { id: "a", question: "Disconnect?" })), /ui-check/);
+  assert.match(f, /<h2 class="ui-dialog-title" id="ask-save-title">Save the settings\?<\/h2><div class="ui-dialog-acts"><button class="ui-btn" type="submit" value="cancel">Cancel<\/button><button class="ui-btn" data-variant="primary" value="confirm" type="submit">Save<\/button>/);
+  assert.doesNotMatch(f, /ui-check/, "nothing offers Remember my answer: no confirm field carries it");
 });
 
 test("confirm form with a name to type draws Type <name> to go ahead, and the confirm button starts off", () => {
@@ -127,9 +127,9 @@ test("confirm settings says the style in use and whether this app sets it or it 
 });
 
 test("locations draw the same markup as the Go partial: home as ~, the full path copied", () => {
-  const l = render(h(kit.Locations, { home: "/home/ada/", items: [{ label: "This app’s data", path: "/home/ada/.local/share/elderlygate/kanban/", note: "cards and archive" }, { label: "Other", path: "/home/adam/x" }] }));
+  const l = render(h(kit.Locations, { home: "/home/ada/", items: [{ label: "This app’s data", path: "/home/ada/.local/share/naywee/kanban/", note: "cards and archive" }, { label: "Other", path: "/home/adam/x" }] }));
   assert.match(l, /^<div class="ui-locations"><h3 class="ui-locations-title">Where things are kept<\/h3><dl>/);
-  assert.match(l, /<div><dt>This app’s data<\/dt><dd><button class="ui-id" type="button" data-ui-copy="\/home\/ada\/.local\/share\/elderlygate\/kanban\/" title="Copy \/home\/ada\/.local\/share\/elderlygate\/kanban\/">~\/.local\/share\/elderlygate\/kanban\/<\/button><span class="ui-hint">cards and archive<\/span><\/dd><\/div>/);
+  assert.match(l, /<div><dt>This app’s data<\/dt><dd><button class="ui-id" type="button" data-ui-copy="\/home\/ada\/.local\/share\/naywee\/kanban\/" title="Copy \/home\/ada\/.local\/share\/naywee\/kanban\/">~\/.local\/share\/naywee\/kanban\/<\/button><span class="ui-hint">cards and archive<\/span><\/dd><\/div>/);
   assert.match(l, />\/home\/adam\/x<\/button>/);
 });
 

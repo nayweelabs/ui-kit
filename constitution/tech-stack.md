@@ -5,7 +5,7 @@ Only what is this project's own. The org rules hold as written, except the overr
 ## Stack
 
 - **CSS** for every part: `css/tokens.css` (generated) and `css/kit.css`. Classes start with `ui-`; values are `--ui-*` tokens only.
-- **Go** library, module `github.com/ElderlyGate/ui-kit`, package `kit` at the module root, so it can embed `css/`, `fonts/`, `js/` and `partials/`. Partials are `html/template`.
+- **Go** library, module `go.naywee.com/ui-kit`, package `kit` at the module root, so it can embed `css/`, `fonts/`, `js/` and `partials/`. Partials are `html/template`.
 - **JavaScript**: one file, `js/kit.js`, plain, no build. It only switches theme and view, folds, moves between tabs, and runs the small helpers of the field, id and dialog parts.
 - **React** wrappers in `react/index.js`: plain ES modules with `createElement`, types in `react/index.d.ts`. No build step for anyone.
 - **Fonts**: Hanken Grotesk and IBM Plex Mono, latin subsets as woff2, bundled under the SIL Open Font License with their licence files.

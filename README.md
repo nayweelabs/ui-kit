@@ -15,7 +15,7 @@ The gallery shows every part in every state, light on the left and dark on the r
 ## In a Go app
 
 ```go
-import kit "github.com/ElderlyGate/ui-kit"
+import kit "go.naywee.com/ui-kit"
 
 mux.Handle(kit.Prefix, kit.Assets())                         // /ui-kit/css, /ui-kit/fonts, /ui-kit/js
 tpl := template.Must(kit.Templates().ParseFS(views, "views/*.html"))
@@ -58,35 +58,23 @@ style, source := kit.ResolveConfirm(appCfg.Confirm["delete"], kit.AskYesNo) // s
 btn := kit.Button{Label: "Delete card", Variant: "danger", Type: "submit"}.Ask(style, "Delete card 20261102-e472?", "20261102-e472")
 ```
 
-`Ask` sets the button's `Confirm` (the question), `ConfirmName` (only for `name`) and `Remember`; for `never` it leaves them empty and the form is sent at once. `kit.js` asks the question in the kit's dialog before the form is sent: the question, Cancel (it gets first focus), and a button that repeats the verb. With a name, the dialog says "Type 20261102-e472 to go ahead" and the button works only once the text is exactly the name; the text box gets first focus. Escape or Cancel sends nothing; the confirm button sends the form with the pressed button's name and value and `confirm=yes`. Every question offers "Remember my answer"; ticked, the form sends `confirm=remember` instead, and the server sets that type to `never` in this app's config.
+`Ask` sets the button's `Confirm` (the question), `ConfirmName` (only for `name`); for `never` it leaves them empty and the form is sent at once. `kit.js` asks the question in the kit's dialog before the form is sent: the question, Cancel (it gets first focus), and a button that repeats the verb. With a name, the dialog says "Type 20261102-e472 to go ahead" and the button works only once the text is exactly the name; the text box gets first focus. Escape or Cancel sends nothing; the confirm button sends the form with the pressed button's name and value, and nothing more.
 
 `kit.js` stops a marked form in the capture phase, before any handler of the app sees it, so no app code can send it first; only the answered form goes on. A browser without `requestSubmit` still asks, then sends the form itself with the pressed button's value; one without `<dialog>` asks with its own question.
 
-**The server checks the yes.** A change that asks (its style is not `never`) goes ahead only when `kit.Confirmed(r)` says so; otherwise it answers `kit.RefuseUnconfirmed(w)`: `428 Precondition Required` and "Nothing was changed", and makes no change. That is the web twin of "refused without `--yes`": a form sent without JavaScript, or by a script, never acts unasked.
-
-```go
-ok, remember := kit.Confirmed(r)
-if !ok && style != kit.AskNever {
-	kit.RefuseUnconfirmed(w)
-	return
-}
-if remember {
-	appCfg.Confirm["delete"] = kit.AskNever
-}
-```
+This ask is the page's own; the yes a server takes is its gate's (mankit `serve`, ADR-S04).
 
 | Mark | On | Means |
 |---|---|---|
 | `data-ui-confirm="Save the settings?"` | a form or its submit button | ask this question before the form is sent |
 | `data-ui-confirm-name="20261102-e472"` | the same element | the user types this name before the confirm button works |
 | `data-ui-confirm-label="Save"` | the same element | the confirm button's words; default, the pressed button's text |
-| `data-ui-remember` | the same element | offer "Remember my answer", which sends `confirm=remember` instead of `confirm=yes` |
 
 The Settings page draws `ui/confirm-settings` from a `kit.ConfirmSettings`: `Action`, the product's `Types`, this app's values in `App`, and in `System` the types that have a verb changing the system itself. Each row shows the style in use and whether this app sets it or it is the default (a `this app` or `default` tag); a `System` type says the real default, "Ask y/N · name for changes to the system" (also beside Don't ask, since a remembered `never` never silences a change to the system), and four choices: Type the name, Ask y/N, Don't ask, and Use the default, which drops this app's own value.
 
 The form posts `confirm.<type>`, a style or `default`. `kit.ConfirmChoices(r.PostForm, types)`, with the same `Types` the form was drawn with, returns a choice for exactly those types: keep each style in this app's config, and drop each type that says `default`.
 
-In React: `<ConfirmForm id question label confirmName remember onSubmit>` around a form's fields, `resolveConfirm(app, def)` (this app's value for the type and the change's default, `yes-no` when left out; gives `{style, source}`), `actionTypes` and `<ConfirmSettings action types app system onSubmit>`. Without JavaScript the form is sent at once, without asking. A form that posts to a page listing the exact changes needs no dialog: that page is the question. `/admin` in the preview has Restart (asks yes-no) and Delete (a change to the system itself, asks for the name), each asking until you tick "Remember my answer"; the gallery shows the Settings rows.
+In React: `<ConfirmForm id question label confirmName onSubmit>` around a form's fields, `resolveConfirm(app, def)` (this app's value for the type and the change's default, `yes-no` when left out; gives `{style, source}`), `actionTypes` and `<ConfirmSettings action types app system onSubmit>`. Without JavaScript the form is sent at once, without asking. A form that posts to a page listing the exact changes needs no dialog: that page is the question. `/admin` in the preview has Restart (asks yes-no) and Delete (a change to the system itself, asks for the name); the gallery shows the Settings rows.
 
 ### Where things are kept
 
@@ -94,8 +82,8 @@ Every product's Settings page says where it keeps its files, with `ui/locations`
 
 ```go
 kit.Locations{Items: []kit.Location{
-	{Label: "This app’s config", Path: configPath}, // ~/.config/elderlygate/<product>/config.yaml
-	{Label: "This app’s data", Path: dataDir},     // ~/.local/share/elderlygate/<product>/
+	{Label: "This app’s config", Path: configPath}, // ~/.config/naywee/<product>/config.yaml
+	{Label: "This app’s data", Path: dataDir},     // ~/.local/share/naywee/<product>/
 }}
 ```
 
@@ -103,9 +91,9 @@ kit.Locations{Items: []kit.Location{
 
 ### License and features
 
-Every product's Settings page shows its license and its features with `ui/license`, from a `kit.License`: in `Show` the data of the app's `GET /api/license` (`<app> license show`) and in `List` the data of its `GET /api/licenses` (`<app> license list`), each as it is (their JSON decodes straight into them). What each field means is said once, in the contracts schemas (mankit/v3 license-show and license-list); the kit draws the answers as given and decides nothing. The page adds the build's `Version`, the add-license part in `Add` and its own buttons in `Actions`. `ui/license-features` is the features table alone, from `Show`. In React, `<License show list>` and `<LicenseFeatures>` take the same answers; a test draws the Go cases (`testdata/golden/license-cases.json`) in React and checks each against its golden. The Go and React types are written by hand and held to the schemas by the tests in `contracttest/`, a module of its own so the kit's module never requires contracts: each field's name, whether it may be left out and, in React, its type.
+Every product's Settings page shows its license and its features with `ui/license`, from a `kit.License`: in `Show` the data of the app's `GET /api/license` (`<app> license show`) and in `List` the data of its `GET /api/licenses` (`<app> license list`), each as it is (their JSON decodes straight into them). What each field means is said once, in the contracts schemas (mankit/v4 license-show and mankit/v3 license-list); the kit draws the answers as given and decides nothing. The page adds the build's `Version`, the add-license part in `Add` and its own buttons in `Actions`. `ui/license-features` is the features table alone, from `Show`. In React, `<License show list>` and `<LicenseFeatures>` take the same answers; a test draws the Go cases (`testdata/golden/license-cases.json`) in React and checks each against its golden. The Go and React types are written by hand and held to the schemas by the tests in `contracttest/`, a module of its own so the kit's module never requires contracts: each field's name, whether it may be left out and, in React, its type.
 
-To let people switch features there, the page sets `Switches: true`. Each switch is drawn from its license show row (`Show.Features`) and posts to mankit's feature route (`features/cli` Routes): `POST /api/features/<id>/enable` when the row is off, `/disable` when it is on. Writes go through serve's confirm gate, so kit.js asks nothing first: on 428 it shows the Question's `detail` in the kit's confirm dialog (the feature's id to type when its style is `type_name`), then posts again with `confirm=<the Question's id>`; a refusal or other problem (such as 400 refused `feature_locked`, answered before any question) shows its `detail` in the table; a switch that went through reloads its lazy section, else the page. A row a license locks (`by: license`, as the State column says) shows a locked switch with the lock icon and why. In React, `<License switches>` or `switches={{ onSwitched }}` does the same, and `onSwitched` gets the feature list mankit answers instead of the page reloading.
+To let people switch features there, the page sets `Switches: true`. Each switch is drawn from its license show row (`Show.Features`) and posts to mankit's feature route (`features/cli` Routes): `POST /api/features/<id>/enable` when the row is off, `/disable` when it is on. Writes go through serve's confirm gate, so kit.js asks nothing first: on 428 it shows the Question's `detail` in the kit's confirm dialog (the feature's id to type when its style is `type_name`), then posts again with `confirm=<the Question's id>`, and `remember=yes` when Remember my answer was ticked (offered when the Question names its `action` and is no change to the system itself); a refusal or other problem (such as 400 refused `feature_locked`, answered before any question) shows its `detail` in the table; a switch that went through reloads its lazy section, else the page. A row a license locks (`by: license`, as the State column says) shows a locked switch with the lock icon and why. In React, `<License switches>` or `switches={{ onSwitched }}` does the same, and `onSwitched` gets the feature list mankit answers instead of the page reloading.
 
 To let people add a license there and in the License panel, the page sets `Add` to a `kit.LicenseAdd` (`ui/license-add`): its button (`Label`, "Add a license" when empty, and `Variant`) opens a form where the person picks the license file or pastes it, and keeps it "for this app" or "for every app it names". kit.js posts the file's content as the request body (JSON) to mankit's license route (`licenses/cli` Routes), `POST /api/licenses`, with `?org=true` for every app it names, through the same gated post as the switches: on 428 it asks the Question in the kit's dialog ("license" to type when its style is `type_name`), then posts the same body again with `confirm=<the Question's id>`; a refused file (a bad signature, the wrong place, ..., answered 400 before any question) shows its `detail` in the form; a license that was taken reloads its lazy section, else the page. Give each part on one page its own `ID`, which names its fields; when empty it is `license-add-section` in the License section and `license-add-panel` in the License panel (`license-add` for the part on its own). A `<noscript>` line says adding a license needs JavaScript, and a hint says the picked file is used when text is pasted too. A plain form cannot send a JSON body, so without kit.js the form sends nothing. In React, `<License add={{ label, variant, onAdded }}>` or `<LicenseAdd>` on its own does the same, and `onAdded` gets license show's answer instead of the page reloading. While a switch's or the form's post is out it is `aria-busy` (the form's submit button too) and ignores more presses. `testdata/gate-answers.json` lists serve's gate answers and what the kit makes of each; kit.js and React are tested against every case.
 
@@ -113,21 +101,21 @@ Every product's top bar shows the license badge, free for everyone (ADR-L3): set
 
 ### Config file
 
-Every product's Settings has a "Config file" tab (ADR-S4), drawn with `ui/config-editor` from a `kit.ConfigEditor`: in `File` the data of the app's `GET /api/config` as it is (mankit's config door, `settings/cli` Routes; its JSON decodes straight into `kit.ConfigFile`), or, when that failed, its problem's `detail` in `Problem`, which says how to mend the file with `config apply`. What each field means is said once, in the contracts schema (mankit/v3 config-file). The section shows the file's path, a note that secret values show as the `hidden` placeholder and are kept when left as they are, and the text in a plain text area with line numbers. Save sends `PUT /api/config` with `{text, version}` through serve's gate, as a switch posts: kit.js asks the Question in the kit's dialog (`config.yaml` to type, as a config change is a change to the system itself), with no Remember my answer, then sends it again with `confirm=<the Question's id>`. A refusal (400) lists each problem with its `at[0].line` as a button that selects the line, and marks the line number; a refusal with reason `changed` (409: the file changed since it was read, or a yes that came too late) shows its `detail` with Save again and Reload; any other problem shows its `detail`. A save that went through, and Reload, reload the lazy section, or the page; Reload, and Read again on a lazy section holding the text, ask first when the text was edited. The form is `autocomplete="off"`, so a browser never puts back an old version after a reload. `ID` names the text area (`config-file` when empty); `Errors` and `Changed` (its detail) draw a refused save for the gallery, and an app leaves them out. Without kit.js nothing is saved. In React, `<ConfigEditor>` reads `GET /api/config` itself (or takes `file` or `problem`), draws the saved file from the PUT's answer and hands it to `onSaved`. `testdata/config-answers.json` lists the PUT body and the door's answers and what the section makes of each; kit.js and React are tested against every case, contracttest holds the body and each answer to their schemas, and a test draws the Go cases (`testdata/golden/config-cases.json`) in React against their goldens.
+Every product's Settings has a "Config file" tab (ADR-S04), drawn with `ui/config-editor` from a `kit.ConfigEditor`: in `File` the data of the app's `GET /api/config` as it is (mankit's config door, `settings/cli` Routes; its JSON decodes straight into `kit.ConfigFile`), or, when that failed, its problem's `detail` in `Problem`, which says how to mend the file with `config apply`. What each field means is said once, in the contracts schema (mankit/v3 config-file). The section shows the file's path, a note that secret values show as the `hidden` placeholder and are kept when left as they are, and the text in a plain text area with line numbers. Save sends `PUT /api/config` with `{text, version}` through serve's gate, as a switch posts: kit.js asks the Question in the kit's dialog (`config.yaml` to type, as a config change is a change to the system itself), then sends it again with `confirm=<the Question's id>`. A refusal (400) lists each problem with its `at[0].line` as a button that selects the line, and marks the line number; a refusal with reason `changed` (409: the file changed since it was read, or a yes that came too late) shows its `detail` with Save again and Reload; any other problem shows its `detail`. A save that went through, and Reload, reload the lazy section, or the page; Reload, and Read again on a lazy section holding the text, ask first when the text was edited. The form is `autocomplete="off"`, so a browser never puts back an old version after a reload. `ID` names the text area (`config-file` when empty); `Errors` and `Changed` (its detail) draw a refused save for the gallery, and an app leaves them out. Without kit.js nothing is saved. In React, `<ConfigEditor>` reads `GET /api/config` itself (or takes `file` or `problem`), draws the saved file from the PUT's answer and hands it to `onSaved`. `testdata/config-answers.json` lists the PUT body and the door's answers and what the section makes of each; kit.js and React are tested against every case, contracttest holds the body and each answer to their schemas, and a test draws the Go cases (`testdata/golden/config-cases.json`) in React against their goldens.
 
-A machine can make any command CLI only with `NW_{PRODUCT}_{COMMAND}_CLI_ONLY=true` (ADR-S4): its HTTP route then refuses with 403, refused `cli_only`. Each kit action that writes names the thing-first command it runs in `data-ui-cli`: the config file's Save `config apply`, a feature switch `feature enable` or `feature disable`, and the add-license form's button `license add`. On a page with such an action kit.js reads `GET /api/commands` once (mankit/v3 commands, CommandList `{command, commands: [{name, cliOnly}]}` on envelope/v2) and disables each action whose command has `cliOnly` true (a command not listed is not CLI only), a switch with `aria-disabled` so it keeps its focus, with a line after its buttons or table that describes it (`aria-describedby`): "CLI only on this machine: run `nw-example config apply` in a terminal", the app's command from the same answer. The config text stays readable. When the read fails, as on an older server with no such route, nothing is disabled; a click refused as `cli_only` anyway, because the list was read before a restart, shows the problem's `detail` in the section, keeps the edits and marks the action CLI only from then on. In React, `<ConfigEditor>`, `<License>`, `<LicenseLight>`, `<LicenseFeatures>` and `<LicenseAdd>` read the answer themselves, once per section, unless `commands` gives its data. `testdata/commands-answers.json` lists the answers of `GET /api/commands` and the refusals; kit.js and React are tested against every case, and contracttest holds each to its schema.
+A machine can make a command CLI only (ADR-S04). Each kit action that writes names the thing-first command it runs in `data-ui-cli`, and kit.js and React disable it, with a line saying how to run it, as `GET /api/commands` says (mankit/v4 commands; what each field means is said there). `testdata/commands-answers.json` lists that route's answers and the refusals, and what the kit makes of each; kit.js and React are tested against every case, and contracttest holds each to its schema.
 
 A page that does not use `ui/shell` links `/ui-kit/css/kit.css` and `/ui-kit/js/kit.js` (in `<head>`, without `defer`) and puts `class="ui-page"` on its body.
 
 ## In a Vite app
 
 ```json
-"dependencies": { "@elderlygate/ui-kit": "github:nayweelabs/ui-kit#v0.1.0" }
+"dependencies": { "@naywee/ui-kit": "github:nayweelabs/ui-kit#v0.1.0" }
 ```
 
 ```js
-import "@elderlygate/ui-kit/css/kit.css";
-import { Shell, Section, PrList, Products, Pill } from "@elderlygate/ui-kit/react";
+import "@naywee/ui-kit/css/kit.css";
+import { Shell, Section, PrList, Products, Pill } from "@naywee/ui-kit/react";
 ```
 
 Put `class="ui-page"` on `<body>`. The wrappers are plain ES modules with types; there is nothing to build. A `Section` catches an error in its children and shows its own error box. Without React, use the classes directly and add `js/kit.js`.

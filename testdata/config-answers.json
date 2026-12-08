@@ -11,7 +11,7 @@
   {
    "name": "a refusal at two lines and one with no line",
    "status": 400,
-   "body": {"apiVersion": "elderlygate/example/app/v3", "kind": "Error", "source": {"name": "example", "app": "example", "version": "1.0.0", "contract": "v3"}, "data": null, "errors": [
+   "body": {"apiVersion": "naywee/example/app/v3", "kind": "Error", "source": {"name": "example", "app": "example", "version": "1.0.0", "contract": "v3"}, "data": null, "errors": [
     {"apiVersion": "elderlygate/contracts/problem/v1", "kind": "Problem", "type": "refused", "reason": "out_of_range", "detail": "port: 99999 is out of range", "at": [{"line": 5, "path": "port"}]},
     {"apiVersion": "elderlygate/contracts/problem/v1", "kind": "Problem", "type": "refused", "reason": "unknown_key", "detail": "colour: no such key", "at": [{"line": 2, "path": "colour"}, {"line": 9}]},
     {"apiVersion": "elderlygate/contracts/problem/v1", "kind": "Problem", "type": "refused", "detail": "the app's check failed"}
@@ -21,19 +21,19 @@
   {
    "name": "a file changed since it was read",
    "status": 409,
-   "body": {"apiVersion": "elderlygate/example/app/v3", "kind": "Error", "source": {"name": "example", "app": "example", "version": "1.0.0", "contract": "v3"}, "data": null, "errors": [{"apiVersion": "elderlygate/contracts/problem/v1", "kind": "Problem", "type": "refused", "reason": "changed", "detail": "nothing was written: the config changed since it was read"}]},
+   "body": {"apiVersion": "naywee/example/app/v3", "kind": "Error", "source": {"name": "example", "app": "example", "version": "1.0.0", "contract": "v3"}, "data": null, "errors": [{"apiVersion": "elderlygate/contracts/problem/v1", "kind": "Problem", "type": "refused", "reason": "changed", "detail": "nothing was written: the config changed since it was read"}]},
    "want": {"changed": "nothing was written: the config changed since it was read"}
   },
   {
    "name": "a 409 for another reason",
    "status": 409,
-   "body": {"apiVersion": "elderlygate/example/app/v3", "kind": "Error", "source": {"name": "example", "app": "example", "version": "1.0.0", "contract": "v3"}, "data": null, "errors": [{"apiVersion": "elderlygate/contracts/problem/v1", "kind": "Problem", "type": "refused", "reason": "duplicate", "detail": "another write holds the config"}]},
+   "body": {"apiVersion": "naywee/example/app/v3", "kind": "Error", "source": {"name": "example", "app": "example", "version": "1.0.0", "contract": "v3"}, "data": null, "errors": [{"apiVersion": "elderlygate/contracts/problem/v1", "kind": "Problem", "type": "refused", "reason": "duplicate", "detail": "another write holds the config"}]},
    "want": {"problem": "another write holds the config"}
   },
   {
    "name": "a failure of the app",
    "status": 500,
-   "body": {"apiVersion": "elderlygate/example/app/v3", "kind": "Error", "source": {"name": "example", "app": "example", "version": "1.0.0", "contract": "v3"}, "data": null, "errors": [{"apiVersion": "elderlygate/contracts/problem/v1", "kind": "Problem", "type": "failed", "detail": "the config was written, but reading it back failed"}]},
+   "body": {"apiVersion": "naywee/example/app/v3", "kind": "Error", "source": {"name": "example", "app": "example", "version": "1.0.0", "contract": "v3"}, "data": null, "errors": [{"apiVersion": "elderlygate/contracts/problem/v1", "kind": "Problem", "type": "failed", "detail": "the config was written, but reading it back failed"}]},
    "want": {"problem": "the config was written, but reading it back failed"}
   },
   {
@@ -45,7 +45,7 @@
   {
    "name": "saved",
    "status": 200,
-   "body": {"apiVersion": "elderlygate/example/app/v3", "kind": "ConfigFile", "source": {"name": "example", "app": "example", "version": "1.0.0", "contract": "v3"}, "data": {"path": "/home/ada/.config/example/config.yaml", "text": "port: 7791\n", "version": "sha256:0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c", "hidden": "<hidden>"}, "errors": []},
+   "body": {"apiVersion": "naywee/example/app/v3", "kind": "ConfigFile", "source": {"name": "example", "app": "example", "version": "1.0.0", "contract": "v3"}, "data": {"path": "/home/ada/.config/example/config.yaml", "text": "port: 7791\n", "version": "sha256:0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c", "hidden": "<hidden>"}, "errors": []},
    "want": {"done": true}
   }
  ]

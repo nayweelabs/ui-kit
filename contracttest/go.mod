@@ -1,10 +1,10 @@
-module github.com/ElderlyGate/ui-kit/contracttest
+module go.naywee.com/ui-kit/contracttest
 
 go 1.27.3
 
 require (
-	github.com/ElderlyGate/ui-kit v0.0.0
-	go.naywee.com/contracts/v2 v2.6.0
+	go.naywee.com/contracts/v2 v2.8.0
+	go.naywee.com/ui-kit v0.0.0
 )
 
 require (
@@ -12,4 +12,4 @@ require (
 	golang.org/x/text v0.14.0 // indirect
 )
 
-replace github.com/ElderlyGate/ui-kit => ../
+replace go.naywee.com/ui-kit => ../

@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	kit "github.com/ElderlyGate/ui-kit"
+	kit "go.naywee.com/ui-kit"
 )
 
 //go:embed templates static

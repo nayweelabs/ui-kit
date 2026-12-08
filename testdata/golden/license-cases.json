@@ -56,13 +56,13 @@
     ],
     "refused": [
      {
-      "file": "/home/ada/.config/elderlygate/licenses/lic-20261101-org.license",
+      "file": "/home/ada/.config/naywee/licenses/lic-20261101-org.license",
       "id": "lic-20261101-org",
       "reason": "other_build",
       "type": "refused"
      },
      {
-      "file": "/home/ada/.config/elderlygate/designer-dev/license",
+      "file": "/home/ada/.config/naywee/designer-dev/license",
       "id": "old-app",
       "reason": "retired_kind",
       "type": "refused"
@@ -393,6 +393,30 @@
    },
    "switches": true,
    "version": "v9.4.1"
+  }
+ },
+ "env-row": {
+  "template": "ui/license-features",
+  "props": {
+   "counts": {
+    "enterprise": 0,
+    "free": 1,
+    "locked": 0,
+    "on": 0
+   },
+   "features": [
+    {
+     "by": "env",
+     "covers": "export, import and PDF",
+     "from": "none",
+     "id": "export",
+     "on": false,
+     "tier": "free",
+     "title": "Export and import",
+     "variable": "NW_EXAMPLE_FEATURE_EXPORT_OFF"
+    }
+   ],
+   "switches": true
   }
  },
  "free": {

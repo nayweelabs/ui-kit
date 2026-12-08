@@ -31,7 +31,7 @@ function confirmForm(props) {
   return { sent, el };
 }
 
-test("ConfirmForm waits for the answer: Cancel sends nothing, the verb sends once with confirm=yes", async () => {
+test("ConfirmForm waits for the answer: Cancel sends nothing, the verb sends the form once, as it is", async () => {
   const { sent, el } = confirmForm();
   const m = await mount(el);
   const form = m.box.querySelector("form");
@@ -43,20 +43,7 @@ test("ConfirmForm waits for the answer: Cancel sends nothing, the verb sends onc
   assert.deepEqual(sent, [], "Cancel sends nothing");
   await press(form, form.querySelector("button[name=do]"));
   await press(dlg.querySelector("form"), dlg.querySelector("button[value='confirm']"));
-  assert.deepEqual(sent, [[["do", "delete"], ["confirm", "yes"]]]);
-  assert.equal(form.querySelector("input[name=confirm]"), null, "the next send does not carry it");
-  m.done();
-});
-
-test("ConfirmForm with Remember my answer ticked sends confirm=remember", async () => {
-  const { sent, el } = confirmForm({ remember: true });
-  const m = await mount(el);
-  const form = m.box.querySelector("form");
-  await press(form, form.querySelector("button[name=do]"));
-  const dlg = document.getElementById("ask");
-  await act(async () => dlg.querySelector(".ui-check input").click());
-  await press(dlg.querySelector("form"), dlg.querySelector("button[value='confirm']"));
-  assert.deepEqual(sent, [[["do", "delete"], ["confirm", "remember"]]]);
+  assert.deepEqual(sent, [[["do", "delete"]]]);
   m.done();
 });
 
@@ -77,7 +64,7 @@ test("ConfirmForm with a name: Enter in the field confirms once the name is type
   assert.deepEqual(sent, [], "almost the name sends nothing");
   await type(" 20261102-e472 ");
   await enter();
-  assert.deepEqual(sent, [[["do", "delete"], ["confirm", "yes"]]]);
+  assert.deepEqual(sent, [[["do", "delete"]]]);
   m.done();
 });
 
@@ -149,6 +136,19 @@ test("a feature switch posts to mankit's route, asks serve's Question in the kit
   m.done();
 });
 
+test("Remember my answer ticked on serve's Question posts again with remember=yes, so the gate stops asking for its type", async () => {
+  const posts = serveAnswers([428, question("q-1")], [200, list]);
+  const m = await mount(h(kit.LicenseFeatures, { features: tracing, switches: true }));
+  await act(async () => m.box.querySelector(".ui-license-switch").click());
+  await settle();
+  const dlg = m.box.querySelector("dialog");
+  await act(async () => dlg.querySelector(".ui-check input").click());
+  await press(dlg.querySelector("form"), dlg.querySelector("button[value='confirm']"));
+  await settle();
+  assert.deepEqual(posts[1], ["POST", "/api/features/tracing/enable?confirm=q-1&remember=yes"]);
+  m.done();
+});
+
 test("a feature switch's Cancel posts nothing more, and a type_name Question waits for the feature's id", async () => {
   const posts = serveAnswers([428, question("q-2", "type_name")]);
   const m = await mount(h(kit.LicenseFeatures, { features: tracing, switches: true }));
@@ -210,7 +210,8 @@ for (const c of gateAnswers) {
     if (c.want.question) {
       assert.ok(dlg, "the Question is asked");
       assert.equal(dlg.querySelector(".ui-dialog-title").textContent, c.want.question.detail);
-      assert.equal(!!dlg.querySelector("input"), c.want.question.typeName);
+      assert.equal(!!dlg.querySelector("input:not([type])"), c.want.question.typeName);
+      assert.equal(!!dlg.querySelector(".ui-check"), c.want.question.remember);
       assert.equal(alert, null);
     } else {
       assert.equal(dlg, null, "nothing is asked");
@@ -247,7 +248,8 @@ for (const c of gateAnswers) {
     if (c.want.question) {
       assert.ok(dlg, "the Question is asked");
       assert.equal(dlg.querySelector(".ui-dialog-title").textContent, c.want.question.detail);
-      assert.equal(!!dlg.querySelector("input"), c.want.question.typeName);
+      assert.equal(!!dlg.querySelector("input:not([type])"), c.want.question.typeName);
+      assert.equal(!!dlg.querySelector(".ui-check"), c.want.question.remember);
       assert.equal(alert, null);
     } else {
       assert.equal(dlg, null, "nothing is asked");

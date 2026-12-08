@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ElderlyGate/ui-kit/tokens"
+	"go.naywee.com/ui-kit/tokens"
 )
 
 func TestShippedCSSIsGeneratedFromTokensJSON(t *testing.T) {
