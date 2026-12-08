@@ -3,7 +3,7 @@ module go.naywee.com/ui-kit/contracttest
 go 1.27.3
 
 require (
-	go.naywee.com/contracts/v2 v2.7.1-0.20261205130619-d79318048c93
+	go.naywee.com/contracts/v2 v2.7.1-0.20261207231306-e9e6b732da50
 	go.naywee.com/ui-kit v0.0.0
 )
 
