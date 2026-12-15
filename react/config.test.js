@@ -424,6 +424,14 @@ test("editing fields writes the YAML text and keeps its comments and order", asy
   m.done();
 });
 
+test("clearing a number field takes its key out of the text", async () => {
+  const m = await formEdit("name: Alpha\nport: 7790\n");
+  await type(fieldOf(m, "Port").querySelector("input"), "");
+  await toYaml(m);
+  assert.equal(m.box.querySelector("textarea").value, "name: Alpha\n");
+  m.done();
+});
+
 test("list items are numbered, under the items' own title when they have one", async () => {
   const titled = structuredClone(formBundle);
   titled.schemas[formRoot].properties.hosts.items.title = "Host";

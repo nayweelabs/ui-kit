@@ -847,8 +847,12 @@ function blank(list) {
   return { section: {}, list: [], switch: false, choice: said.values[0], colour: "", text: "" }[kindOf(list, said, null)];
 }
 
-// typed is a text field's value: a number where the schema takes one and it reads back the same, else the text; the server's check judges it.
-const typed = (said, t) => (said.types.some((x) => x === "integer" || x === "number") && t.trim() !== "" && String(Number(t)) === t ? Number(t) : t);
+// typed is a text field's value: undefined for an emptied number field, whose key then goes, a number where the schema takes one and it reads back the same, else the text; the server's check judges it.
+function typed(said, t) {
+  if (!said.types.some((x) => x === "integer" || x === "number")) return t;
+  if (t.trim() === "") return undefined;
+  return String(Number(t)) === t ? Number(t) : t;
+}
 
 // room makes every parent of path a mapping, or a list for a number key, so a field can be written there; "confirm:" with no value, or a scalar, holds none.
 function room(d, path) {
@@ -875,6 +879,7 @@ function ConfigForm({ id, text, bundle, onText }) {
     if (node.value === "") node.type = undefined;
     node.value = value;
   });
+  const remove = (path) => change((d) => d.deleteIn(path));
   const add = (path, item) => change((d) => {
     const seq = d.getIn(path, true);
     if (!isSeq(seq)) return d.setIn(path, d.createNode([item]));
@@ -916,13 +921,16 @@ function ConfigForm({ id, text, bundle, onText }) {
       const at = isScalar(node) ? said.values.findIndex((v) => v === node.value) : -1;
       const other = node && at < 0;
       return field(h("select", { className: "ui-select", id: fid, "aria-describedby": described, value: other ? "other" : at < 0 ? "" : String(at),
-        onChange: (e) => (e.target.value === "" ? change((d) => d.deleteIn(path)) : put(path, said.values[Number(e.target.value)])) },
+        onChange: (e) => (e.target.value === "" ? remove(path) : put(path, said.values[Number(e.target.value)])) },
       h("option", { value: "" }, "Not set"),
       // A value the schema does not list stays shown as written; the server's check says what is wrong with it.
       other ? h("option", { value: "other", disabled: true }, isScalar(node) ? value : "as written in YAML") : null,
       said.values.map((v, i) => h("option", { key: i, value: String(i) }, stringify(v).trimEnd()))));
     }
-    const input = h("div", { className: "ui-input" }, h("input", { id: fid, type: "text", value, "aria-describedby": described, spellCheck: false, autoComplete: "off", onChange: (e) => put(path, typed(said, e.target.value)) }));
+    const input = h("div", { className: "ui-input" }, h("input", { id: fid, type: "text", value, "aria-describedby": described, spellCheck: false, autoComplete: "off", onChange: (e) => {
+      const v = typed(said, e.target.value);
+      return v === undefined ? remove(path) : put(path, v);
+    } }));
     if (kind === "colour") {
       const short = /^#[0-9a-f]{3}$/i.test(value) ? "#" + [...value.slice(1)].map((c) => c + c).join("") : value;
       return field(h("div", { className: "ui-check" }, h("input", { type: "color", value: hexColour.test(short) ? short : "#000000", "aria-label": title + " colour", onChange: (e) => put(path, e.target.value) }), input));
