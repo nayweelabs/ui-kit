@@ -980,7 +980,7 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
   const [file, setFile] = useState(given || null);
   const [problem, setProblem] = useState(failed || "");
   const [text, setText] = useState(given ? given.text : "");
-  const [errors, setErrors] = useState(refused);
+  const [refusal, setRefusal] = useState({ text: given ? given.text : "", errors: refused });
   const [changed, setChanged] = useState(stale);
   const [dropping, setDropping] = useState(false);
   const gate = useGate(id + "-ask");
@@ -1017,7 +1017,7 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
     setFile(got.file || null);
     setProblem(got.problem || "");
     setText(got.file ? got.file.text : "");
-    setErrors([]);
+    setRefusal({ text: "", errors: [] });
     setChanged("");
   };
   const read = async () => show(await readConfig());
@@ -1036,13 +1036,14 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
     if (gate.busy || applyOnly || blocked) return;
     // Save again leaves with its box, so the focus goes to the text rather than to nowhere.
     if (changed && area.current) area.current.focus();
-    setErrors([]);
+    setRefusal({ text: "", errors: [] });
     setChanged("");
+    const sentText = text;
     gate.send({ key: "save", cliOnly: () => cli.refuse("config apply"), url: "/api/config", method: "PUT", body: JSON.stringify({ text, version: file.version }), label: "Save the config file", name: "config.yaml",
       refused: (got) => {
         if (got.status === 409 && got.errors[0] && got.errors[0].reason === "changed") return setChanged(got.problem) || true;
         if (got.status !== 400 || !got.errors.length) return false;
-        return setErrors(lineErrors(got.errors)) || true;
+        return setRefusal({ text: sentText, errors: lineErrors(got.errors) }) || true;
       },
       done: (saved) => {
         show({ file: saved });
@@ -1068,6 +1069,8 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
   // Reload or a save answer can put such a text in while Form shows, so Form falls back to YAML the same way.
   if (view === "form" && parseDocument(text).errors.length) switchTo("form");
   const viewButton = (to, label) => h("button", { type: "button", "aria-pressed": String(view === to), "aria-controls": id + (to === "form" ? "-form" : "-text"), onClick: () => switchTo(to) }, label);
+  // A refusal belongs to the text that was sent, so it goes as soon as the text differs.
+  const errors = refusal.text === text ? refusal.errors : [];
   const problems = checked && checked.text === text ? checked.problems : [];
   const blocked = problems.length > 0;
   const at = {};
