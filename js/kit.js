@@ -653,10 +653,13 @@
         var errors = (body && body.errors) || [];
         if (res.status === 409 && errors[0] && errors[0].reason === "changed") return refuseConfig(form, [], problemOf(res, body));
         if (res.status !== 400 || !errors.length) return false;
-        return refuseConfig(form, errors.map(function (p) {
-          var at = p.at && p.at[0];
-          return { line: (at && at.line) || 0, detail: p.detail || p.message || "" };
-        }), "");
+        // Each place of a problem is drawn with that problem's own detail; a problem with no place is one entry at line 0.
+        var drawn = [];
+        errors.forEach(function (p) {
+          var places = Array.isArray(p.at) && p.at.length ? p.at : [null];
+          places.forEach(function (at) { drawn.push({ line: (at && at.line) || 0, detail: p.detail || p.message || "" }); });
+        });
+        return refuseConfig(form, drawn, "");
       }
     });
   }

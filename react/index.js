@@ -629,8 +629,12 @@ export function License({ show = {}, list = {}, version, switches, add, actions 
     features.length ? h(LicenseFeatures, { features, counts, switches, commands: cli.data }) : null);
 }
 
-// lineErrors are a refused save's problems as the Config file section lists them: each one's detail at the line of its first place, 0 when it names none.
-const lineErrors = (errors) => errors.map((p) => ({ line: (p.at && p.at[0] && p.at[0].line) || 0, detail: p.detail || p.message || "" }));
+// lineErrors are a refused save's problems as the Config file section lists them: each place of each problem with that problem's own detail, line 0 for a place with none.
+const lineErrors = (errors) => errors.flatMap((p) => {
+  const detail = p.detail || p.message || "";
+  const places = Array.isArray(p.at) && p.at.length ? p.at : [null];
+  return places.map((a) => ({ line: (a && a.line) || 0, detail }));
+});
 
 // readConfig reads the config file from mankit's GET /api/config: { file }, its data, or { problem }, the detail of what failed, which points to config apply.
 async function readConfig() {

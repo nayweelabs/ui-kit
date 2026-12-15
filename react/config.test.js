@@ -573,3 +573,28 @@ test("a refused save's line problems go as soon as the text differs from the tex
   assert.equal(area.getAttribute("aria-invalid"), null);
   m.done();
 });
+
+test("a refused save draws every place of every problem with its own detail, never split", async () => {
+  const at = (line, path) => ({ file: "config.yaml", line, path });
+  const problem = (detail, ...places) => ({ apiVersion: "naywee/contracts/problem/v2", kind: "Problem", type: "refused", detail, at: places });
+  door([400, { kind: "Error", data: null, errors: [
+    problem("must be a whole number, not 'x'", at(5, "/port")),
+    problem("key not allowed here", at(5, "/port"), at(2, "/confirm")),
+    problem("value must be one of 'a', 'b'", at(3, "/confirm/move")),
+    problem("needs a value", at(0, "/token")),
+  ] }]);
+  const m = await mount(h(ConfigEditor, { file }));
+  const form = m.box.querySelector("form");
+  await press(form, form.querySelector("button[type=submit]"));
+  await settle();
+  const marked = [...m.box.querySelectorAll(".ui-config-lines li[data-tone=bad]")].map((li) => [li.textContent, li.getAttribute("title")]);
+  assert.deepEqual(marked, [
+    ["2", "key not allowed here"],
+    ["3", "value must be one of 'a', 'b'"],
+    ["5", "must be a whole number, not 'x'; key not allowed here"],
+  ]);
+  const said = [...m.box.querySelectorAll("#config-file-errors li")].map((li) => li.textContent);
+  assert.ok(said.includes("needs a value"), "a place with no line is said, not drawn in the gutter");
+  assert.equal(said.length, 5);
+  m.done();
+});
