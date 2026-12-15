@@ -434,16 +434,18 @@ test("clearing a number field takes its key out of the text", async () => {
   m.done();
 });
 
-test("a number field writes a number, with the fraction digits as typed", async () => {
-  const m = await formEdit("name: Alpha\n");
-  const ratio = () => fieldOf(m, "Ratio").querySelector("input");
-  await type(ratio(), "1.");
-  assert.equal(ratio().value, "1.", "a number still being typed stays as typed");
-  await type(ratio(), "1.50");
-  assert.equal(ratio().value, "1.50");
-  await toYaml(m);
-  assert.equal(m.box.querySelector("textarea").value, "name: Alpha\nratio: 1.50\n");
-  m.done();
+test("a number field writes a YAML number as typed", async () => {
+  for (const [field, typedText] of [["Ratio", "1.50"], ["Ratio", "1e3"], ["Port", "0x10"]]) {
+    const m = await formEdit("name: Alpha\n");
+    const input = () => fieldOf(m, field).querySelector("input");
+    await type(input(), typedText.slice(0, 2));
+    assert.equal(input().value, typedText.slice(0, 2), "a number still being typed stays as typed");
+    await type(input(), typedText);
+    assert.equal(input().value, typedText);
+    await toYaml(m);
+    assert.equal(m.box.querySelector("textarea").value, `name: Alpha\n${field.toLowerCase()}: ${typedText}\n`);
+    m.done();
+  }
 });
 
 test("a new item of a list of sections is written in block style", async () => {

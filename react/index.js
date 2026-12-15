@@ -847,11 +847,17 @@ function blank(list) {
   return { section: {}, list: [], switch: false, choice: said.values[0], colour: "", text: "" }[kindOf(list, said, null)];
 }
 
-// typed is a text field's value: undefined for an emptied number field, whose key then goes, a number where the schema takes one and the text reads as one, else the text; the server's check judges it.
+// asTyped writes a number the field put in as the user typed it ("1e3", "1.50"); yaml would write it as its own, and it is never used to read.
+const asTyped = { identify: (v) => typeof v === "number", default: true, tag: "tag:yaml.org,2002:float", format: "AS-TYPED", test: /(?!)/, resolve: Number, stringify: ({ source }) => source };
+
+// typed is a text field's value: undefined for an emptied number field, whose key then goes; where the schema takes a number, a YAML number as a Scalar that keeps
+// the text typed, else a number where the text reads as one; else the text. The server's check judges it.
 function typed(said, t) {
   if (!said.types.some((x) => x === "integer" || x === "number")) return t;
   const n = t.trim();
   if (n === "") return undefined;
+  const read = parseDocument(n).contents;
+  if (isScalar(read) && Number.isFinite(read.value) && (said.types.includes("number") || Number.isInteger(read.value))) return read;
   // "1." is still being typed, so only a text that ends in a digit is a number.
   return Number.isFinite(Number(n)) && /\d$/.test(n) ? Number(n) : t;
 }
@@ -879,19 +885,20 @@ function room(d, path) {
 function ConfigForm({ id, text, bundle, onText }) {
   const doc = parseDocument(text);
   const change = (write) => {
-    const next = parseDocument(text);
+    const next = parseDocument(text, { customTags: [asTyped] });
     write(next);
     onText(String(next));
   };
-  const put = (path, value, digits = 0) => change((d) => {
+  const put = (path, value) => change((d) => {
     room(d, path);
+    // A Scalar is a number as typed, written from its source.
+    const [v, source] = isScalar(value) ? [value.value, value.source] : [value];
     let node = d.getIn(path, true);
-    if (!isScalar(node)) d.setIn(path, (node = d.createNode(value)));
+    if (!isScalar(node)) d.setIn(path, (node = d.createNode(v)));
     // An empty text can only be written quoted, a style its first letters should not keep.
     if (node.value === "") node.type = undefined;
-    node.value = value;
-    // A number keeps the fraction digits typed, so "1.0" stays and "1.05" can be typed.
-    node.minFractionDigits = digits;
+    node.value = v;
+    if (source !== undefined) Object.assign(node, { source, format: asTyped.format });
   });
   const remove = (path) => change((d) => d.deleteIn(path));
   const add = (path, item) => change((d) => {
@@ -911,7 +918,7 @@ function ConfigForm({ id, text, bundle, onText }) {
     // facts falls back to the title for a description, which is no hint under the label that says it.
     const hint = said.description && ![title, titleOf(list)].includes(said.description) ? h("span", { className: "ui-hint", id: fid + "-hint" }, said.description) : null;
     const described = hint ? fid + "-hint" : undefined;
-    // A number shows as written, so its typed fraction digits stay in the field.
+    // A number shows as written, so "1e3" or "1.50" stays in the field as typed.
     const value = isScalar(node) && node.value !== null && node.value !== undefined ? String(typeof node.value === "number" && node.source ? node.source : node.value) : "";
     const field = (...control) => h("div", { key: fid, className: "ui-field" }, h("label", { htmlFor: fid }, title), ...control, hint);
     // A section or list written as another shape is not the form's to overwrite, so it is shown with no fields, as a choice shows a value it does not know.
@@ -946,7 +953,7 @@ function ConfigForm({ id, text, bundle, onText }) {
     }
     const input = h("div", { className: "ui-input" }, h("input", { id: fid, type: "text", value, "aria-describedby": described, spellCheck: false, autoComplete: "off", onChange: (e) => {
       const v = typed(said, e.target.value);
-      return v === undefined ? remove(path) : put(path, v, typeof v === "number" ? (e.target.value.trim().match(/\.(\d+)$/) || ["", ""])[1].length : 0);
+      return v === undefined ? remove(path) : put(path, v);
     } }));
     if (kind === "colour") {
       const short = /^#[0-9a-f]{3}$/i.test(value) ? "#" + [...value.slice(1)].map((c) => c + c).join("") : value;
