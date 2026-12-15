@@ -466,6 +466,7 @@ test("list items are numbered, under the items' own title when they have one", a
   const m = await edit("hosts:\n  - alpha.example\n  - beta.example\n");
   await toForm(m);
   assert.deepEqual([...m.box.querySelectorAll("#config-file-at-hosts label")].map((l) => l.textContent), ["Host 1", "Host 2"]);
+  assert.equal(m.box.querySelector("#config-file-at-hosts .ui-hint"), null, "the items' title is no hint under each item");
   m.done();
 });
 

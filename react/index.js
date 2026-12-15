@@ -901,7 +901,8 @@ function ConfigForm({ id, text, bundle, onText }) {
     const kind = kindOf(list, said, node);
     const fid = id + "-at-" + path.join("-").replace(/[^\w-]/g, "_");
     const title = (!numbered && titleOf(list)) || label;
-    const hint = said.description && said.description !== title ? h("span", { className: "ui-hint", id: fid + "-hint" }, said.description) : null;
+    // facts falls back to the title for a description, which is no hint under the label that says it.
+    const hint = said.description && ![title, titleOf(list)].includes(said.description) ? h("span", { className: "ui-hint", id: fid + "-hint" }, said.description) : null;
     const described = hint ? fid + "-hint" : undefined;
     // A number shows as written, so its typed fraction digits stay in the field.
     const value = isScalar(node) && node.value !== null && node.value !== undefined ? String(typeof node.value === "number" && node.source ? node.source : node.value) : "";
