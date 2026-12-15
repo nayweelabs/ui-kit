@@ -231,9 +231,9 @@ const bundle = { file: "config", schema: root + "#/$defs/file", schemas: {
   [older]: baseSchema,
 } };
 // schemaApp answers the schema routes as an app that has them: GET the bundle, and each check with check(text), [status, body].
-const schemaApp = (check) => {
+const schemaApp = (check, given = bundle) => {
   schemas.reset();
-  schemas.answer = (url, opts) => (opts.method === "POST" ? check(JSON.parse(opts.body).text) : [200, { kind: "FileSchema", data: bundle, errors: [] }]);
+  schemas.answer = (url, opts) => (opts.method === "POST" ? check(JSON.parse(opts.body).text) : [200, { kind: "FileSchema", data: given, errors: [] }]);
 };
 const fileCheck = (...problems) => [200, { kind: "FileCheck", data: { file: "config", problems }, errors: [] }];
 const rest = () => act(async () => { await new Promise((r) => setTimeout(r, 350)); });
@@ -362,5 +362,198 @@ test("the note says what the schema tells of the place at the caret: its path, t
     area.dispatchEvent(new window.KeyboardEvent("keyup", { bubbles: true }));
   });
   assert.equal(m.box.querySelector(".ui-config-here").textContent, "confirm · object · How each change asks.");
+  m.done();
+});
+
+// formBundle is an invented FileSchema with one field of every kind the form draws.
+const formRoot = "https://schemas.example.test/form/v1/form-config.schema.json";
+const formBundle = { file: "config", schema: formRoot, schemas: { [formRoot]: { $id: formRoot, type: "object", properties: {
+  name: { type: "string", title: "Name", description: "Shown in the top bar." },
+  port: { type: "integer", title: "Port" },
+  ratio: { type: "number", title: "Ratio" },
+  theme: { title: "Theme", enum: ["light", "dark"] },
+  accent: { type: "string", title: "Accent", pattern: "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$" },
+  ink: { type: "string", title: "Ink", format: "color" },
+  open: { type: "boolean", title: "Open at start" },
+  confirm: { type: "object", title: "Confirm", description: "How each change asks.", properties: { move: { title: "Move", enum: ["name", "yes-no", "never"] } } },
+  hosts: { type: "array", title: "Hosts", items: { type: "string" } },
+} } } };
+const formText = "# invented settings\nname: Alpha # shown name\ntheme: dark\naccent: \"#3a6ea5\"\nopen: true\nconfirm:\n  move: yes-no\nhosts:\n  - alpha.example\n";
+const toForm = (m) => act(async () => m.box.querySelector(".ui-seg button:first-child").click());
+const toYaml = (m) => act(async () => m.box.querySelector(".ui-seg button:last-child").click());
+const formEdit = async (text) => {
+  schemaApp(() => fileCheck(), formBundle);
+  const m = await edit(text);
+  await toForm(m);
+  return m;
+};
+const fieldOf = (m, label) => [...m.box.querySelectorAll("#config-file-form label")].find((l) => l.textContent === label).parentElement;
+
+test("with a schema the Form view draws a field of each kind, labelled and hinted from the schema", async () => {
+  const m = await formEdit(formText);
+  assert.deepEqual([...m.box.querySelectorAll(".ui-seg button")].map((b) => [b.textContent, b.getAttribute("aria-pressed")]), [["Form", "true"], ["YAML", "false"]]);
+  assert.equal(m.box.querySelector("textarea"), null);
+  assert.equal(fieldOf(m, "Name").querySelector("input").value, "Alpha");
+  assert.equal(fieldOf(m, "Name").querySelector(".ui-hint").textContent, "Shown in the top bar.");
+  assert.equal(fieldOf(m, "Port").querySelector("input").value, "");
+  assert.deepEqual([...fieldOf(m, "Theme").querySelectorAll("option")].map((o) => o.textContent), ["Not set", "light", "dark"]);
+  assert.equal(fieldOf(m, "Theme").querySelector("select").selectedOptions[0].textContent, "dark");
+  assert.equal(fieldOf(m, "Accent").querySelector("input[type=color]").value, "#3a6ea5", "a hex pattern makes a colour field");
+  assert.equal(fieldOf(m, "Ink").querySelector("input[type=color]").hasAttribute("data-empty"), true, "format color makes one too, drawn empty while unset");
+  assert.equal(fieldOf(m, "Accent").querySelector("input[type=color]").hasAttribute("data-empty"), false);
+  assert.equal(fieldOf(m, "Open at start").querySelector("[role=switch]").getAttribute("aria-checked"), "true");
+  const sections = [...m.box.querySelectorAll("#config-file-form fieldset")];
+  assert.deepEqual(sections.map((f) => f.querySelector("legend").textContent), ["Confirm", "Hosts"]);
+  assert.equal(sections[0].querySelector(".ui-hint").textContent, "How each change asks.");
+  assert.equal(fieldOf(m, "Move").querySelector("select").selectedOptions[0].textContent, "yes-no");
+  assert.equal(fieldOf(m, "Item 1").querySelector("input").value, "alpha.example");
+  assert.equal(sections[1].querySelector("button").textContent, "+ add");
+  m.done();
+});
+
+test("editing fields writes the YAML text and keeps its comments and order", async () => {
+  const m = await formEdit(formText);
+  await type(fieldOf(m, "Name").querySelector("input"), "Beta");
+  await type(fieldOf(m, "Port").querySelector("input"), "7790");
+  await act(async () => fieldOf(m, "Open at start").querySelector("[role=switch]").click());
+  const move = fieldOf(m, "Move").querySelector("select");
+  await act(async () => { move.value = "0"; move.dispatchEvent(new window.Event("change", { bubbles: true })); });
+  await act(async () => [...m.box.querySelectorAll("#config-file-form fieldset")][1].querySelector("button").click());
+  await type(fieldOf(m, "Item 2").querySelector("input"), "beta.example");
+  await toYaml(m);
+  assert.equal(m.box.querySelector("textarea").value,
+    "# invented settings\nname: Beta # shown name\ntheme: dark\naccent: \"#3a6ea5\"\nopen: false\nconfirm:\n  move: name\nhosts:\n  - alpha.example\n  - beta.example\nport: 7790\n");
+  m.done();
+});
+
+test("clearing a number field takes its key out of the text", async () => {
+  const m = await formEdit("name: Alpha\nport: 7790\n");
+  await type(fieldOf(m, "Port").querySelector("input"), "");
+  await toYaml(m);
+  assert.equal(m.box.querySelector("textarea").value, "name: Alpha\n");
+  m.done();
+});
+
+test("clearing a number in a list keeps the item, empty", async () => {
+  const numbers = structuredClone(formBundle);
+  numbers.schemas[formRoot].properties.hosts.items = { type: "integer" };
+  schemaApp(() => fileCheck(), numbers);
+  const m = await edit("hosts:\n  - 1\n  - 2\n");
+  await toForm(m);
+  await type(fieldOf(m, "Item 1").querySelector("input"), "");
+  assert.equal(fieldOf(m, "Item 2").querySelector("input").value, "2");
+  await toYaml(m);
+  assert.equal(m.box.querySelector("textarea").value, "hosts:\n  - \n  - 2\n");
+  m.done();
+});
+
+test("a number field writes a YAML number as typed", async () => {
+  for (const [field, typedText] of [["Ratio", "1.50"], ["Ratio", "1e3"], ["Port", "0x10"]]) {
+    const m = await formEdit("name: Alpha\n");
+    const input = () => fieldOf(m, field).querySelector("input");
+    await type(input(), typedText.slice(0, 2));
+    assert.equal(input().value, typedText.slice(0, 2), "a number still being typed stays as typed");
+    await type(input(), typedText);
+    assert.equal(input().value, typedText);
+    await toYaml(m);
+    assert.equal(m.box.querySelector("textarea").value, `name: Alpha\n${field.toLowerCase()}: ${typedText}\n`);
+    m.done();
+  }
+});
+
+test("a new item of a list of sections is written in block style", async () => {
+  const sections = structuredClone(formBundle);
+  sections.schemas[formRoot].properties.hosts.items = { type: "object", properties: { address: { type: "string", title: "Address" } } };
+  schemaApp(() => fileCheck(), sections);
+  const m = await edit("hosts: []\n");
+  await toForm(m);
+  await act(async () => m.box.querySelector("#config-file-at-hosts button").click());
+  await type(fieldOf(m, "Address").querySelector("input"), "alpha.example");
+  await toYaml(m);
+  assert.equal(m.box.querySelector("textarea").value, "hosts:\n  - address: alpha.example\n");
+  m.done();
+});
+
+test("list items are numbered, under the items' own title when they have one", async () => {
+  const titled = structuredClone(formBundle);
+  titled.schemas[formRoot].properties.hosts.items.title = "Host";
+  schemaApp(() => fileCheck(), titled);
+  const m = await edit("hosts:\n  - alpha.example\n  - beta.example\n");
+  await toForm(m);
+  assert.deepEqual([...m.box.querySelectorAll("#config-file-at-hosts label")].map((l) => l.textContent), ["Host 1", "Host 2"]);
+  assert.equal(m.box.querySelector("#config-file-at-hosts .ui-hint"), null, "the items' title is no hint under each item");
+  m.done();
+});
+
+test("a field under a parent written empty makes the parent a mapping and keeps its comment", async () => {
+  for (const [text, want] of [["confirm:\n", "confirm:\n  move: name\n"], ["confirm: # note\n", "confirm:\n  # note\n  move: name\n"]]) {
+    const m = await formEdit(text);
+    const move = fieldOf(m, "Move").querySelector("select");
+    await act(async () => { move.value = "0"; move.dispatchEvent(new window.Event("change", { bubbles: true })); });
+    await toYaml(m);
+    assert.equal(m.box.querySelector("textarea").value, want);
+    m.done();
+  }
+});
+
+test("a section written as a list or a scalar is shown as written, with no fields", async () => {
+  for (const text of ["confirm: [a, b]\n", "confirm:\n  - stage\n", "confirm: yes # keep?\n"]) {
+    const m = await formEdit(text);
+    const section = m.box.querySelector("#config-file-at-confirm");
+    assert.equal(section.querySelector("legend").textContent, "Confirm");
+    assert.equal(section.querySelector("select, input"), null, text);
+    assert.equal(section.querySelector(".ui-hint:last-child").textContent, "As written in YAML; edit it there.");
+    await toYaml(m);
+    assert.equal(m.box.querySelector("textarea").value, text);
+    m.done();
+  }
+});
+
+test("switching views keeps the unsaved text, and the server's problems show in both", async () => {
+  schemaApp(() => fileCheck({ line: 2, path: "/name", detail: "name is too long" }), formBundle);
+  const m = await edit(formText);
+  await type(m.box.querySelector("textarea"), formText.replace("Alpha", "Gamma"));
+  await toForm(m);
+  assert.equal(fieldOf(m, "Name").querySelector("input").value, "Gamma");
+  await rest();
+  await settle();
+  assert.deepEqual([...m.box.querySelectorAll("#config-file-problems li")].map((li) => li.textContent), ["Line 2 name is too long"]);
+  assert.equal(saveButton(m).disabled, true);
+  await act(async () => m.box.querySelector(".ui-config-at").click());
+  const area = m.box.querySelector("textarea");
+  assert.equal(area.value, formText.replace("Alpha", "Gamma"), "the problem's line opens YAML with the text as edited");
+  assert.equal(area.value.slice(area.selectionStart, area.selectionEnd), "name: Gamma # shown name");
+  m.done();
+});
+
+test("a text yaml cannot read stays in YAML, and the switch says where yaml stops reading", async () => {
+  const m = await formEdit("name: [Alpha\ntheme: dark\n");
+  assert.equal(m.box.querySelector("#config-file-form"), null);
+  assert.equal(m.box.querySelector(".ui-seg button:last-child").getAttribute("aria-pressed"), "true");
+  assert.match(m.box.querySelector(".ui-box[data-tone=warn]").textContent, /^The form cannot show this text: YAML stops reading at line 2\. Mend it here, then switch to Form\.$/);
+  assert.equal(m.box.querySelector("textarea").value, "name: [Alpha\ntheme: dark\n");
+  m.done();
+});
+
+test("a text yaml cannot read that comes in while Form shows falls back to YAML with the note", async () => {
+  const broken = "name: [Alpha\n";
+  schemaApp(() => fileCheck(), formBundle);
+  const sent = door([200, loaded], [200, { kind: "ConfigFile", data: { ...file, text: broken }, errors: [] }]);
+  const m = await mount(h(ConfigEditor, {}));
+  await settle();
+  await toForm(m);
+  await act(async () => [...m.box.querySelectorAll(".ui-config-acts button")].find((b) => b.textContent === "Reload").click());
+  await settle();
+  assert.equal(sent.length, 2);
+  assert.equal(m.box.querySelector("#config-file-form"), null);
+  assert.equal(m.box.querySelector("textarea").value, broken);
+  assert.match(m.box.querySelector(".ui-box[data-tone=warn]").textContent, /^The form cannot show this text: /);
+  m.done();
+});
+
+test("an app with no schema route has no Form switch", async () => {
+  schemas.reset();
+  const m = await edit("name: Alpha\n");
+  assert.equal(m.box.querySelector(".ui-seg"), null);
   m.done();
 });
