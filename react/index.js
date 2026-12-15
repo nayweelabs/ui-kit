@@ -717,7 +717,9 @@ function schemaAt(bundle, path) {
     for (const [re, sub] of Object.entries(s.patternProperties || {})) {
       try {
         if (new RegExp(re, "u").test(key)) hits.push(sub);
-      } catch {}
+      } catch {
+        // A pattern this browser cannot read matches nothing; the server's check still judges the key.
+      }
     }
     return hits.length ? hits : [s.additionalProperties, s.unevaluatedProperties];
   };
@@ -905,7 +907,9 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
   let here = null;
   try {
     here = bundle && caret !== null ? yamlHere(text, caret, bundle) : null;
-  } catch {}
+  } catch {
+    // The note and suggestions are help only, so a schema they cannot read leaves the editor as without one.
+  }
   const pick = (s) => {
     moveTo.current = here.from + s.insert.length;
     setText(text.slice(0, here.from) + s.insert + text.slice(caret));
