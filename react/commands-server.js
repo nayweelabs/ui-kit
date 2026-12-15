@@ -1,8 +1,6 @@
-// The tests' reads that a part makes as it mounts: GET /api/commands, which every part that can be made CLI only reads, and the config file's schema routes (/api/schemas/config…), which ConfigEditor reads.
-// They are answered here, apart from a test's own fetch mock (globalThis.fetch = …), which then sees only the part's other requests.
-// GET /api/commands answers as an older server with no such route (404) until a test sets commands.answer to [status, body, statusText]; a body left out answers no JSON.
+// Reads made at mount are answered here, so a test's own fetch mock sees only other requests; /api/commands answers 404 until commands.answer is set.
 export const commands = { answer: [404, undefined, "Not Found"], reads: 0 };
-// The schema routes answer as an older app with none (404) until a test sets schemas.answer(url, opts) to give [status, body]; schemas.sent lists every request they got.
+// The schema routes answer 404, as an older app, until a test sets schemas.answer(url, opts); schemas.sent keeps what was asked.
 const none = () => [404, undefined, "Not Found"];
 export const schemas = { answer: none, sent: [], reset() { this.answer = none; this.sent = []; } };
 

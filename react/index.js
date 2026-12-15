@@ -745,8 +745,7 @@ function facts(list) {
   };
 }
 
-// yamlHere is what the editor shows at the caret: the note on the place it is in ({ path, types, description, values }) and the suggestions for the word it ends ({ label, insert, description }),
-// which replace text from `from` to the caret. The yaml package reads the text; the place's path comes from its nodes and, on a line still being typed, from the indentation of the lines above.
+// yamlHere gives the caret's note and suggestions (put in from `from`); a line still being typed has no node yet, so its place comes from indentation.
 function yamlHere(text, caret, bundle) {
   const lines = new LineCounter();
   const doc = parseDocument(text, { lineCounter: lines });
@@ -819,8 +818,7 @@ function yamlHere(text, caret, bundle) {
 // shows its detail with Save again and Reload; any other problem shows its detail. A saved file is drawn from the answer and handed to onSaved. Reload reads the file again, asking first when the text was edited.
 // errors and changed (its detail) draw a refused save, as the Go partial's cases do. file, problem, errors and changed are read once, when the section mounts.
 // When GET /api/commands says config apply is CLI only (commands, when given, is that answer's data), Save is disabled and a line says to run it in a terminal with the app's command; the text stays readable.
-// When the app gives the config file's schema (GET /api/schemas/config), the text is checked by the server after a pause in typing and its problems are drawn on their lines, Save is off while the last check
-// found problems in the text as it is, and the caret's place shows its note and suggestions from the schema; with no schema, or a check that fails, the section is as without one.
+// With the app's schema (GET /api/schemas/config) the server checks the text, as the browser validates nothing; no schema or a failed check leaves the section as before.
 export function ConfigEditor({ id = "config-file", file: given, problem: failed, errors: refused = [], changed: stale = "", onSaved, commands }) {
   const [file, setFile] = useState(given || null);
   const [problem, setProblem] = useState(failed || "");

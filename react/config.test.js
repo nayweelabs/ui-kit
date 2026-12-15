@@ -216,8 +216,7 @@ test("a 409 changed without a detail says its message, else what the server answ
   }
 });
 
-// bundle is an invented FileSchema answer: the file is a $defs entry of the root schema, which takes most keys from a second schema by a cross-file $ref
-// written with that schema's older address, under which the bundle holds it too.
+// bundle is an invented FileSchema whose cross-file $ref uses an older address, to prove lookup by every $id the bundle holds.
 const base = "https://schemas.example.test/base/v1/base-config.schema.json";
 const older = "https://old.example.test/shared/base-config.schema.json";
 const root = "https://schemas.example.test/app/v1/app-config.schema.json";
