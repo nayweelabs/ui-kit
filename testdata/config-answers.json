@@ -9,14 +9,14 @@
    "want": {"question": {"detail": "Replace this app's config /home/ada/.config/example/config.yaml with the text sent, whole?", "typeName": true}}
   },
   {
-   "name": "a refusal at two lines and one with no line",
+   "name": "a refusal with two places in one problem and one with no line",
    "status": 400,
    "body": {"apiVersion": "naywee/example/app/v3", "kind": "Error", "source": {"name": "example", "app": "example", "version": "1.0.0", "contract": "v3"}, "data": null, "errors": [
     {"apiVersion": "elderlygate/contracts/problem/v1", "kind": "Problem", "type": "refused", "reason": "out_of_range", "detail": "port: 99999 is out of range", "at": [{"line": 5, "path": "port"}]},
-    {"apiVersion": "elderlygate/contracts/problem/v1", "kind": "Problem", "type": "refused", "reason": "unknown_key", "detail": "colour: no such key", "at": [{"line": 2, "path": "colour"}, {"line": 9}]},
+    {"apiVersion": "elderlygate/contracts/problem/v1", "kind": "Problem", "type": "refused", "reason": "unknown_key", "detail": "colour: no such key", "at": [{"line": 2, "path": "colour"}, {"line": 4}]},
     {"apiVersion": "elderlygate/contracts/problem/v1", "kind": "Problem", "type": "refused", "detail": "the app's check failed"}
    ]},
-   "want": {"errors": [{"line": 5, "detail": "port: 99999 is out of range"}, {"line": 2, "detail": "colour: no such key"}, {"line": 0, "detail": "the app's check failed"}]}
+   "want": {"errors": [{"line": 5, "detail": "port: 99999 is out of range"}, {"line": 2, "detail": "colour: no such key"}, {"line": 4, "detail": "colour: no such key"}, {"line": 0, "detail": "the app's check failed"}]}
   },
   {
    "name": "a file changed since it was read",
