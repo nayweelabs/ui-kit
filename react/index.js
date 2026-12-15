@@ -789,7 +789,8 @@ function yamlHere(text, caret, bundle) {
     const said = facts(schemaAt(bundle, path));
     const space = before.endsWith(":") ? " " : "";
     return unique([...said.values, ...said.examples]).filter((v) => v === null || typeof v !== "object").map((v) => stringify(v).trimEnd())
-      .filter(fits).map((label) => ({ label, insert: space + label, description: "" }));
+      // A multi-line value is a block scalar, which cannot be put in at the caret on one line.
+      .filter((label) => !label.includes("\n") && fits(label)).map((label) => ({ label, insert: space + label, description: "" }));
   };
   let path = null;
   let suggestions = [];

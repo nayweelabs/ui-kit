@@ -223,7 +223,7 @@ const older = "https://old.example.test/shared/base-config.schema.json";
 const root = "https://schemas.example.test/app/v1/app-config.schema.json";
 const baseSchema = { $id: base, type: "object", required: ["port"],
   properties: { port: { type: "integer", description: "Port the server listens on.", examples: [7790] }, confirm: { $ref: "#/$defs/confirm" }, hosts: { type: "array", items: { enum: ["alpha.example", "beta.example"] } } },
-  $defs: { confirm: { type: "object", description: "How each change asks.", properties: { move: { $ref: "#/$defs/style", description: "How a move asks." }, delete: { $ref: "#/$defs/style" } } },
+  $defs: { confirm: { type: "object", description: "How each change asks.", properties: { move: { $ref: "#/$defs/style", description: "How a move asks." }, delete: { $ref: "#/$defs/style", examples: ["name", "first line\nsecond line"] } } },
     style: { type: "string", enum: ["name", "yes-no", "never"] } } };
 const bundle = { file: "config", schema: root + "#/$defs/file", schemas: {
   [root]: { $id: root, $defs: { file: { type: "object", allOf: [{ $ref: older }], required: ["theme"], unevaluatedProperties: false,
@@ -330,6 +330,13 @@ test("at a value the suggestions are its allowed values and examples, and pickin
   assert.equal(area.selectionStart, "theme: dark".length);
   await type(area, "port: ");
   assert.deepEqual(hints(m), ["7790"]);
+  m.done();
+});
+
+test("a multi-line example is never a suggestion, as it cannot be written on the caret's line", async () => {
+  schemaApp(() => fileCheck());
+  const m = await edit("confirm:\n  delete:");
+  assert.deepEqual(hints(m), ["name", "yes-no", "never"]);
   m.done();
 });
 
