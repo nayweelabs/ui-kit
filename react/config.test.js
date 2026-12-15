@@ -370,6 +370,7 @@ const formRoot = "https://schemas.example.test/form/v1/form-config.schema.json";
 const formBundle = { file: "config", schema: formRoot, schemas: { [formRoot]: { $id: formRoot, type: "object", properties: {
   name: { type: "string", title: "Name", description: "Shown in the top bar." },
   port: { type: "integer", title: "Port" },
+  ratio: { type: "number", title: "Ratio" },
   theme: { title: "Theme", enum: ["light", "dark"] },
   accent: { type: "string", title: "Accent", pattern: "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$" },
   ink: { type: "string", title: "Ink", format: "color" },
@@ -429,6 +430,18 @@ test("clearing a number field takes its key out of the text", async () => {
   await type(fieldOf(m, "Port").querySelector("input"), "");
   await toYaml(m);
   assert.equal(m.box.querySelector("textarea").value, "name: Alpha\n");
+  m.done();
+});
+
+test("a number field writes a number, with the fraction digits as typed", async () => {
+  const m = await formEdit("name: Alpha\n");
+  const ratio = () => fieldOf(m, "Ratio").querySelector("input");
+  await type(ratio(), "1.");
+  assert.equal(ratio().value, "1.", "a number still being typed stays as typed");
+  await type(ratio(), "1.50");
+  assert.equal(ratio().value, "1.50");
+  await toYaml(m);
+  assert.equal(m.box.querySelector("textarea").value, "name: Alpha\nratio: 1.50\n");
   m.done();
 });
 

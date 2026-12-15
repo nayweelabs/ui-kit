@@ -847,11 +847,13 @@ function blank(list) {
   return { section: {}, list: [], switch: false, choice: said.values[0], colour: "", text: "" }[kindOf(list, said, null)];
 }
 
-// typed is a text field's value: undefined for an emptied number field, whose key then goes, a number where the schema takes one and it reads back the same, else the text; the server's check judges it.
+// typed is a text field's value: undefined for an emptied number field, whose key then goes, a number where the schema takes one and the text reads as one, else the text; the server's check judges it.
 function typed(said, t) {
   if (!said.types.some((x) => x === "integer" || x === "number")) return t;
-  if (t.trim() === "") return undefined;
-  return String(Number(t)) === t ? Number(t) : t;
+  const n = t.trim();
+  if (n === "") return undefined;
+  // "1." is still being typed, so only a text that ends in a digit is a number.
+  return Number.isFinite(Number(n)) && /\d$/.test(n) ? Number(n) : t;
 }
 
 // room makes every parent of path a mapping, or a list for a number key, so a field can be written there; "confirm:" with no value, or a scalar, holds none.
@@ -871,13 +873,15 @@ function ConfigForm({ id, text, bundle, onText }) {
     write(next);
     onText(String(next));
   };
-  const put = (path, value) => change((d) => {
+  const put = (path, value, digits = 0) => change((d) => {
     room(d, path);
-    const node = d.getIn(path, true);
-    if (!isScalar(node)) return d.setIn(path, value);
+    let node = d.getIn(path, true);
+    if (!isScalar(node)) d.setIn(path, (node = d.createNode(value)));
     // An empty text can only be written quoted, a style its first letters should not keep.
     if (node.value === "") node.type = undefined;
     node.value = value;
+    // A number keeps the fraction digits typed, so "1.0" stays and "1.05" can be typed.
+    node.minFractionDigits = digits;
   });
   const remove = (path) => change((d) => d.deleteIn(path));
   const add = (path, item) => change((d) => {
@@ -899,7 +903,8 @@ function ConfigForm({ id, text, bundle, onText }) {
     const title = (!numbered && titleOf(list)) || label;
     const hint = said.description && said.description !== title ? h("span", { className: "ui-hint", id: fid + "-hint" }, said.description) : null;
     const described = hint ? fid + "-hint" : undefined;
-    const value = isScalar(node) && node.value !== null && node.value !== undefined ? String(node.value) : "";
+    // A number shows as written, so its typed fraction digits stay in the field.
+    const value = isScalar(node) && node.value !== null && node.value !== undefined ? String(typeof node.value === "number" && node.source ? node.source : node.value) : "";
     const field = (...control) => h("div", { key: fid, className: "ui-field" }, h("label", { htmlFor: fid }, title), ...control, hint);
     if (kind === "section") {
       const written = isMap(node) ? node.items.filter((p) => isScalar(p.key)).map((p) => String(p.key.value)) : [];
@@ -929,7 +934,7 @@ function ConfigForm({ id, text, bundle, onText }) {
     }
     const input = h("div", { className: "ui-input" }, h("input", { id: fid, type: "text", value, "aria-describedby": described, spellCheck: false, autoComplete: "off", onChange: (e) => {
       const v = typed(said, e.target.value);
-      return v === undefined ? remove(path) : put(path, v);
+      return v === undefined ? remove(path) : put(path, v, typeof v === "number" ? (e.target.value.trim().match(/\.(\d+)$/) || ["", ""])[1].length : 0);
     } }));
     if (kind === "colour") {
       const short = /^#[0-9a-f]{3}$/i.test(value) ? "#" + [...value.slice(1)].map((c) => c + c).join("") : value;
