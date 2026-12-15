@@ -1,7 +1,7 @@
 // Thin React wrappers over the kit's classes. Plain ES modules with createElement, so consumers need no build step;
 // types are in index.d.ts. Each wrapper draws the same markup as the Go partial of the same name; kit.css does the rest.
 import { Component, createElement as h, Fragment, useEffect, useId, useRef, useState } from "react";
-import { isMap, isScalar, isSeq, LineCounter, parseDocument, stringify } from "yaml";
+import { isMap, isScalar, isSeq, LineCounter, parseDocument, Scalar, stringify } from "yaml";
 
 const cx = (...names) => names.filter(Boolean).join(" ");
 const tone = (t) => (t ? t : undefined);
@@ -850,7 +850,7 @@ function blank(list) {
 // asTyped writes a number the field put in as the user typed it ("1e3", "1.50"); yaml would write it as its own, and it is never used to read.
 const asTyped = { identify: (v) => typeof v === "number", default: true, tag: "tag:yaml.org,2002:float", format: "AS-TYPED", test: /(?!)/, resolve: Number, stringify: ({ source }) => source };
 
-// typed is a text field's value: undefined for an emptied number field, whose key then goes; where the schema takes a number, a YAML number as a Scalar that keeps
+// typed is a text field's value: undefined for an emptied number field, which is then not set; where the schema takes a number, a YAML number as a Scalar that keeps
 // the text typed, else a number where the text reads as one; else the text. The server's check judges it.
 function typed(said, t) {
   if (!said.types.some((x) => x === "integer" || x === "number")) return t;
@@ -891,7 +891,7 @@ function ConfigForm({ id, text, bundle, onText }) {
   };
   const put = (path, value) => change((d) => {
     room(d, path);
-    // A Scalar is a number as typed, written from its source.
+    // A Scalar is a value as typed, written from its source: a YAML number, or an emptied list item.
     const [v, source] = isScalar(value) ? [value.value, value.source] : [value];
     let node = d.getIn(path, true);
     if (!isScalar(node)) d.setIn(path, (node = d.createNode(v)));
@@ -953,7 +953,9 @@ function ConfigForm({ id, text, bundle, onText }) {
     }
     const input = h("div", { className: "ui-input" }, h("input", { id: fid, type: "text", value, "aria-describedby": described, spellCheck: false, autoComplete: "off", onChange: (e) => {
       const v = typed(said, e.target.value);
-      return v === undefined ? remove(path) : put(path, v);
+      if (v !== undefined) return put(path, v);
+      // An emptied key is not set; an emptied list item stays, empty, so the items after it keep their place.
+      return typeof path[path.length - 1] === "number" ? put(path, Object.assign(new Scalar(null), { source: "" })) : remove(path);
     } }));
     if (kind === "colour") {
       const short = /^#[0-9a-f]{3}$/i.test(value) ? "#" + [...value.slice(1)].map((c) => c + c).join("") : value;

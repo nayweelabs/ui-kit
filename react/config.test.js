@@ -434,6 +434,19 @@ test("clearing a number field takes its key out of the text", async () => {
   m.done();
 });
 
+test("clearing a number in a list keeps the item, empty", async () => {
+  const numbers = structuredClone(formBundle);
+  numbers.schemas[formRoot].properties.hosts.items = { type: "integer" };
+  schemaApp(() => fileCheck(), numbers);
+  const m = await edit("hosts:\n  - 1\n  - 2\n");
+  await toForm(m);
+  await type(fieldOf(m, "Item 1").querySelector("input"), "");
+  assert.equal(fieldOf(m, "Item 2").querySelector("input").value, "2");
+  await toYaml(m);
+  assert.equal(m.box.querySelector("textarea").value, "hosts:\n  - \n  - 2\n");
+  m.done();
+});
+
 test("a number field writes a YAML number as typed", async () => {
   for (const [field, typedText] of [["Ratio", "1.50"], ["Ratio", "1e3"], ["Port", "0x10"]]) {
     const m = await formEdit("name: Alpha\n");
