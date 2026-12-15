@@ -279,6 +279,23 @@ test("after a pause in typing the text is checked; its problems mark their lines
   m.done();
 });
 
+test("typing within the pause sends one check, and a late answer for an older text never turns Save off", async () => {
+  schemaApp((text) => (text.includes("nope") ? new Promise((r) => setTimeout(() => r(fileCheck({ line: 1, path: "/port", detail: "port must be a whole number" })), 600)) : fileCheck()));
+  const m = await edit("port: 1\n");
+  await type(m.box.querySelector("textarea"), "port: nope\n");
+  await rest();
+  assert.deepEqual(schemas.sent.filter((r) => r.method === "POST").map((r) => r.body), [JSON.stringify({ text: "port: nope\n" })]);
+  await type(m.box.querySelector("textarea"), "port: 7790\n");
+  await rest();
+  await settle();
+  await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+  await settle();
+  assert.equal(schemas.sent.filter((r) => r.method === "POST").length, 2);
+  assert.equal(saveButton(m).disabled, false, "the clean answer for the text as it is wins");
+  assert.equal(m.box.querySelector("#config-file-problems"), null);
+  m.done();
+});
+
 test("a check that fails never turns Save off", async () => {
   schemaApp(() => [500, { kind: "Error", data: null, errors: [{ type: "failed", detail: "broken" }] }]);
   const m = await edit("port: nope\n");
