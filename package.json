@@ -20,8 +20,7 @@
     "yaml": "^2.0.0"
   },
   "peerDependenciesMeta": {
-    "react": { "optional": true },
-    "yaml": { "optional": true }
+    "react": { "optional": true }
   },
   "devDependencies": {
     "@types/react": "^19.0.0",
