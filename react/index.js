@@ -938,7 +938,9 @@ function ConfigForm({ id, text, bundle, onText }) {
     } }));
     if (kind === "colour") {
       const short = /^#[0-9a-f]{3}$/i.test(value) ? "#" + [...value.slice(1)].map((c) => c + c).join("") : value;
-      return field(h("div", { className: "ui-check" }, h("input", { type: "color", value: hexColour.test(short) ? short : "#000000", "aria-label": title + " colour", onChange: (e) => put(path, e.target.value) }), input));
+      // A picker always holds a colour, so one it cannot show (none set) is drawn empty rather than as black.
+      const shown = hexColour.test(short);
+      return field(h("div", { className: "ui-check" }, h("input", { type: "color", className: "ui-config-colour", "data-empty": shown ? undefined : "", value: shown ? short : "#000000", "aria-label": title + " colour", onChange: (e) => put(path, e.target.value) }), input));
     }
     return field(input);
   };

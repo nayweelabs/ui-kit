@@ -399,7 +399,8 @@ test("with a schema the Form view draws a field of each kind, labelled and hinte
   assert.deepEqual([...fieldOf(m, "Theme").querySelectorAll("option")].map((o) => o.textContent), ["Not set", "light", "dark"]);
   assert.equal(fieldOf(m, "Theme").querySelector("select").selectedOptions[0].textContent, "dark");
   assert.equal(fieldOf(m, "Accent").querySelector("input[type=color]").value, "#3a6ea5", "a hex pattern makes a colour field");
-  assert.equal(fieldOf(m, "Ink").querySelector("input[type=color]").value, "#000000", "format color makes one too");
+  assert.equal(fieldOf(m, "Ink").querySelector("input[type=color]").hasAttribute("data-empty"), true, "format color makes one too, drawn empty while unset");
+  assert.equal(fieldOf(m, "Accent").querySelector("input[type=color]").hasAttribute("data-empty"), false);
   assert.equal(fieldOf(m, "Open at start").querySelector("[role=switch]").getAttribute("aria-checked"), "true");
   const sections = [...m.box.querySelectorAll("#config-file-form fieldset")];
   assert.deepEqual(sections.map((f) => f.querySelector("legend").textContent), ["Confirm", "Hosts"]);
