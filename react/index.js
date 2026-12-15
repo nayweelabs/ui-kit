@@ -882,13 +882,16 @@ function ConfigForm({ id, text, bundle, onText }) {
     if (!seq.items.length) seq.flow = false;
     seq.items.push(d.createNode(item));
   });
-  const place = (path, label) => {
+  // titleOf is the title the schemas give a place, if any.
+  const titleOf = (list) => list.map(({ s }) => s.title).find((v) => typeof v === "string");
+  // place draws the field at path; a numbered label (a list item's) wins over the schema's title, so items differ.
+  const place = (path, label, numbered) => {
     const list = schemaAt(bundle, path);
     const said = facts(list);
     const node = path.length ? doc.getIn(path, true) : doc.contents;
     const kind = kindOf(list, said, node);
     const fid = id + "-at-" + path.join("-").replace(/[^\w-]/g, "_");
-    const title = list.map(({ s }) => s.title).find((v) => typeof v === "string") || label;
+    const title = (!numbered && titleOf(list)) || label;
     const hint = said.description && said.description !== title ? h("span", { className: "ui-hint", id: fid + "-hint" }, said.description) : null;
     const described = hint ? fid + "-hint" : undefined;
     const value = isScalar(node) && node.value !== null && node.value !== undefined ? String(node.value) : "";
@@ -902,7 +905,7 @@ function ConfigForm({ id, text, bundle, onText }) {
     if (kind === "list") {
       const items = isSeq(node) ? node.items : [];
       return h("fieldset", { key: fid, className: "ui-card", id: fid, "aria-describedby": described }, h("legend", { className: "ui-label" }, title), hint,
-        items.map((_, i) => place([...path, i], title + " " + (i + 1))),
+        items.map((_, i) => place([...path, i], (titleOf(schemaAt(bundle, [...path, i])) || "Item") + " " + (i + 1), true)),
         h("div", null, h(Button, { label: "+ add", variant: "quiet", size: "sm", "aria-label": "Add to " + title, onClick: () => add(path, blank(schemaAt(bundle, [...path, items.length]))) })));
     }
     if (kind === "switch") {

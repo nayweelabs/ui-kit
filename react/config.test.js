@@ -404,7 +404,7 @@ test("with a schema the Form view draws a field of each kind, labelled and hinte
   assert.deepEqual(sections.map((f) => f.querySelector("legend").textContent), ["Confirm", "Hosts"]);
   assert.equal(sections[0].querySelector(".ui-hint").textContent, "How each change asks.");
   assert.equal(fieldOf(m, "Move").querySelector("select").selectedOptions[0].textContent, "yes-no");
-  assert.equal(fieldOf(m, "Hosts 1").querySelector("input").value, "alpha.example");
+  assert.equal(fieldOf(m, "Item 1").querySelector("input").value, "alpha.example");
   assert.equal(sections[1].querySelector("button").textContent, "+ add");
   m.done();
 });
@@ -417,10 +417,20 @@ test("editing fields writes the YAML text and keeps its comments and order", asy
   const move = fieldOf(m, "Move").querySelector("select");
   await act(async () => { move.value = "0"; move.dispatchEvent(new window.Event("change", { bubbles: true })); });
   await act(async () => [...m.box.querySelectorAll("#config-file-form fieldset")][1].querySelector("button").click());
-  await type(fieldOf(m, "Hosts 2").querySelector("input"), "beta.example");
+  await type(fieldOf(m, "Item 2").querySelector("input"), "beta.example");
   await toYaml(m);
   assert.equal(m.box.querySelector("textarea").value,
     "# invented settings\nname: Beta # shown name\ntheme: dark\naccent: \"#3a6ea5\"\nopen: false\nconfirm:\n  move: name\nhosts:\n  - alpha.example\n  - beta.example\nport: 7790\n");
+  m.done();
+});
+
+test("list items are numbered, under the items' own title when they have one", async () => {
+  const titled = structuredClone(formBundle);
+  titled.schemas[formRoot].properties.hosts.items.title = "Host";
+  schemaApp(() => fileCheck(), titled);
+  const m = await edit("hosts:\n  - alpha.example\n  - beta.example\n");
+  await toForm(m);
+  assert.deepEqual([...m.box.querySelectorAll("#config-file-at-hosts label")].map((l) => l.textContent), ["Host 1", "Host 2"]);
   m.done();
 });
 
