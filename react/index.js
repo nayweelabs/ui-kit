@@ -1023,10 +1023,11 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
   // A text yaml cannot read has no fields to draw, so the switch says where and stays on YAML.
   const switchTo = (to) => {
     const wrong = to === "form" && parseDocument(text).errors[0];
-    if (wrong) return setUnread({ text, line: (wrong.linePos && wrong.linePos[0].line) || 0 });
-    setUnread(null);
-    setView(to);
+    setUnread(wrong ? { text, line: (wrong.linePos && wrong.linePos[0].line) || 0 } : null);
+    setView(wrong ? "yaml" : to);
   };
+  // Reload or a save answer can put such a text in while Form shows, so Form falls back to YAML the same way.
+  if (view === "form" && parseDocument(text).errors.length) switchTo("form");
   const viewButton = (to, label) => h("button", { type: "button", "aria-pressed": String(view === to), "aria-controls": id + (to === "form" ? "-form" : "-text"), onClick: () => switchTo(to) }, label);
   const problems = checked && checked.text === text ? checked.problems : [];
   const blocked = problems.length > 0;

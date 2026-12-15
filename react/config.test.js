@@ -461,6 +461,22 @@ test("a text yaml cannot read stays in YAML, and the switch says which line to m
   m.done();
 });
 
+test("a text yaml cannot read that comes in while Form shows falls back to YAML with the note", async () => {
+  const broken = "name: [Alpha\n";
+  schemaApp(() => fileCheck(), formBundle);
+  const sent = door([200, loaded], [200, { kind: "ConfigFile", data: { ...file, text: broken }, errors: [] }]);
+  const m = await mount(h(ConfigEditor, {}));
+  await settle();
+  await toForm(m);
+  await act(async () => [...m.box.querySelectorAll(".ui-config-acts button")].find((b) => b.textContent === "Reload").click());
+  await settle();
+  assert.equal(sent.length, 2);
+  assert.equal(m.box.querySelector("#config-file-form"), null);
+  assert.equal(m.box.querySelector("textarea").value, broken);
+  assert.match(m.box.querySelector(".ui-box[data-tone=warn]").textContent, /^The form cannot show this text: /);
+  m.done();
+});
+
 test("an app with no schema route has no Form switch", async () => {
   schemas.reset();
   const m = await edit("name: Alpha\n");
