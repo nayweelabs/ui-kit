@@ -912,7 +912,7 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
     setText(text.slice(0, here.from) + s.insert + text.slice(caret));
     setCaret(moveTo.current);
   };
-  const described = [errors.length ? id + "-errors" : "", blocked ? id + "-problems" : ""].filter(Boolean).join(" ") || undefined;
+  const described = [errors.length ? id + "-errors" : "", blocked ? id + "-problems" : "", here && here.note ? id + "-here" : ""].filter(Boolean).join(" ") || undefined;
   const lineList = (list) => list.map((e, i) => h("li", { key: i }, e.line ? h(Fragment, null, h("button", { className: "ui-config-at", type: "button", onClick: () => jump(e.line) }, "Line " + e.line), " ") : null, e.detail));
   return h("section", { className: "ui-config", "aria-label": "Config file" }, head,
     h("p", { className: "ui-config-note" }, "Secret values show as ", h("code", null, file.hidden), ". Leave one as it is and its value is kept; type over it to change it."),
@@ -925,9 +925,9 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
           "aria-invalid": errors.length || blocked ? "true" : undefined, "aria-describedby": described, value: text, ref: area,
           onChange: (e) => { setText(e.target.value); track(e); }, onSelect: bundle ? track : undefined, onKeyUp: bundle ? track : undefined, onClick: bundle ? track : undefined,
           onScroll: (e) => { gutter.current.scrollTop = e.target.scrollTop; } })),
-      here && here.note ? h("p", { className: "ui-config-here", "aria-live": "polite" }, h("code", null, here.note.path), here.note.types.length ? " · " + here.note.types.join(" or ") : null,
+      here && here.note ? h("p", { className: "ui-config-here", id: id + "-here" }, h("code", null, here.note.path), here.note.types.length ? " · " + here.note.types.join(" or ") : null,
         here.note.description ? " · " + here.note.description : null, here.note.values.length ? [" · one of ", here.note.values.map((v, i) => h(Fragment, { key: i }, i ? ", " : null, h("code", null, v)))] : null) : null,
-      here && here.suggestions.length ? h("ul", { className: "ui-config-hints", "aria-label": "Suggestions" }, here.suggestions.map((sg) => h("li", { key: sg.label },
+      here && here.suggestions.length ? h("ul", { className: "ui-config-hints", "aria-label": here.suggestions.length + (here.suggestions.length === 1 ? " suggestion" : " suggestions") }, here.suggestions.map((sg) => h("li", { key: sg.label },
         h("button", { className: "ui-config-hint", type: "button", title: sg.description || undefined, onClick: () => pick(sg) }, h("code", null, sg.label), sg.description ? h("span", null, sg.description) : null)))) : null,
       blocked ? h("ul", { className: "ui-config-errors", id: id + "-problems", role: "status", "aria-label": "Problems" }, lineList(problems)) : null,
       errors.length ? h("ul", { className: "ui-config-errors", id: id + "-errors", role: "alert", "aria-label": "Not saved" }, lineList(errors)) : null,
