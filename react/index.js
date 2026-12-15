@@ -856,13 +856,20 @@ function typed(said, t) {
   return Number.isFinite(Number(n)) && /\d$/.test(n) ? Number(n) : t;
 }
 
-// room makes every parent of path a block mapping, or a block list for a number key, so a field can be written there: "confirm:" with no value, or a scalar, holds none,
+// unset is a place with nothing written ("confirm:" with no value), the only one the form fills; any other value of the wrong shape stays as written.
+const unset = (node) => !node || (isScalar(node) && node.value === null);
+
+// room makes every unset parent of path a block mapping, or a block list for a number key, keeping its comment, so a field can be written there;
 // and yaml keeps the flow style of an empty {} or [] (a new list item is written so), which would write its first field as "- { name: x }".
 function room(d, path) {
   path.slice(0, -1).forEach((_, i) => {
     const at = path.slice(0, i + 1);
-    const fits = typeof path[i + 1] === "number" ? isSeq : isMap;
-    if (!fits(d.getIn(at, true))) d.setIn(at, d.createNode(typeof path[i + 1] === "number" ? [] : {}));
+    const was = d.getIn(at, true);
+    if (unset(was)) {
+      const made = d.createNode(typeof path[i + 1] === "number" ? [] : {});
+      made.commentBefore = [was?.commentBefore, was?.comment].filter(Boolean).join("\n") || undefined;
+      d.setIn(at, made);
+    }
     const node = d.getIn(at, true);
     if (!node.items.length) node.flow = false;
   });
@@ -907,17 +914,21 @@ function ConfigForm({ id, text, bundle, onText }) {
     // A number shows as written, so its typed fraction digits stay in the field.
     const value = isScalar(node) && node.value !== null && node.value !== undefined ? String(typeof node.value === "number" && node.source ? node.source : node.value) : "";
     const field = (...control) => h("div", { key: fid, className: "ui-field" }, h("label", { htmlFor: fid }, title), ...control, hint);
+    // A section or list written as another shape is not the form's to overwrite, so it is shown with no fields, as a choice shows a value it does not know.
+    const asWritten = (fits) => (unset(node) || fits(node) ? null : h("span", { className: "ui-hint" }, "As written in YAML; edit it there."));
     if (kind === "section") {
+      const kept = asWritten(isMap);
       const written = isMap(node) ? node.items.filter((p) => isScalar(p.key)).map((p) => String(p.key.value)) : [];
       const keys = [...said.names, ...written.filter((k) => !said.names.includes(k) && schemaAt(bundle, [...path, k]).length)];
-      const fields = keys.map((k) => place([...path, k], k));
+      const fields = kept || keys.map((k) => place([...path, k], k));
       return path.length ? h("fieldset", { key: fid, className: "ui-card", id: fid, "aria-describedby": described }, h("legend", { className: "ui-label" }, title), hint, fields) : fields;
     }
     if (kind === "list") {
+      const kept = asWritten(isSeq);
       const items = isSeq(node) ? node.items : [];
       return h("fieldset", { key: fid, className: "ui-card", id: fid, "aria-describedby": described }, h("legend", { className: "ui-label" }, title), hint,
-        items.map((_, i) => place([...path, i], (titleOf(schemaAt(bundle, [...path, i])) || "Item") + " " + (i + 1), true)),
-        h("div", null, h(Button, { label: "+ add", variant: "quiet", size: "sm", "aria-label": "Add to " + title, onClick: () => add(path, blank(schemaAt(bundle, [...path, items.length]))) })));
+        kept || items.map((_, i) => place([...path, i], (titleOf(schemaAt(bundle, [...path, i])) || "Item") + " " + (i + 1), true)),
+        kept ? null : h("div", null, h(Button, { label: "+ add", variant: "quiet", size: "sm", "aria-label": "Add to " + title, onClick: () => add(path, blank(schemaAt(bundle, [...path, items.length]))) })));
     }
     if (kind === "switch") {
       const on = isScalar(node) && node.value === true;

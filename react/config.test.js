@@ -470,13 +470,26 @@ test("list items are numbered, under the items' own title when they have one", a
   m.done();
 });
 
-test("a field under a parent written empty, or as a scalar, makes the parent a mapping", async () => {
-  for (const text of ["confirm:\n", "confirm: yes\n"]) {
+test("a field under a parent written empty makes the parent a mapping and keeps its comment", async () => {
+  for (const [text, want] of [["confirm:\n", "confirm:\n  move: name\n"], ["confirm: # note\n", "confirm:\n  # note\n  move: name\n"]]) {
     const m = await formEdit(text);
     const move = fieldOf(m, "Move").querySelector("select");
     await act(async () => { move.value = "0"; move.dispatchEvent(new window.Event("change", { bubbles: true })); });
     await toYaml(m);
-    assert.equal(m.box.querySelector("textarea").value, "confirm:\n  move: name\n");
+    assert.equal(m.box.querySelector("textarea").value, want);
+    m.done();
+  }
+});
+
+test("a section written as a list or a scalar is shown as written, with no fields", async () => {
+  for (const text of ["confirm: [a, b]\n", "confirm:\n  - stage\n", "confirm: yes # keep?\n"]) {
+    const m = await formEdit(text);
+    const section = m.box.querySelector("#config-file-at-confirm");
+    assert.equal(section.querySelector("legend").textContent, "Confirm");
+    assert.equal(section.querySelector("select, input"), null, text);
+    assert.equal(section.querySelector(".ui-hint:last-child").textContent, "As written in YAML; edit it there.");
+    await toYaml(m);
+    assert.equal(m.box.querySelector("textarea").value, text);
     m.done();
   }
 });
