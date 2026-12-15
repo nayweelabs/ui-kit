@@ -1,6 +1,7 @@
 // Thin React wrappers over the kit's classes. Plain ES modules with createElement, so consumers need no build step;
 // types are in index.d.ts. Each wrapper draws the same markup as the Go partial of the same name; kit.css does the rest.
 import { Component, createElement as h, Fragment, useEffect, useId, useRef, useState } from "react";
+import { isMap, isScalar, isSeq, LineCounter, parseDocument, Scalar, stringify } from "yaml";
 
 const cx = (...names) => names.filter(Boolean).join(" ");
 const tone = (t) => (t ? t : undefined);
@@ -628,8 +629,12 @@ export function License({ show = {}, list = {}, version, switches, add, actions 
     features.length ? h(LicenseFeatures, { features, counts, switches, commands: cli.data }) : null);
 }
 
-// lineErrors are a refused save's problems as the Config file section lists them: each one's detail at the line of its first place, 0 when it names none.
-const lineErrors = (errors) => errors.map((p) => ({ line: (p.at && p.at[0] && p.at[0].line) || 0, detail: p.detail || p.message || "" }));
+// lineErrors are a refused save's problems as the Config file section lists them: each place of each problem with that problem's own detail, line 0 for a place with none.
+const lineErrors = (errors) => errors.flatMap((p) => {
+  const detail = p.detail || p.message || "";
+  const places = Array.isArray(p.at) && p.at.length ? p.at : [null];
+  return places.map((a) => ({ line: (a && a.line) || 0, detail }));
+});
 
 // readConfig reads the config file from mankit's GET /api/config: { file }, its data, or { problem }, the detail of what failed, which points to config apply.
 async function readConfig() {
@@ -644,17 +649,342 @@ async function readConfig() {
   return { problem: problemOf(res, answer) };
 }
 
+// schemaRoute is mankit's schema route for the config file: GET gives its FileSchema, POST …/check a text's FileCheck (mankit/v4 file-schema and file-check).
+const schemaRoute = "/api/schemas/config";
+// checkPause is how long typing rests before the text is checked, so the server is not asked at every key.
+const checkPause = 300;
+
+// readSchema reads the config file's schema bundle ({ file, schema, schemas }), or null when it fails, as on an older app with no such route, so the editor stays as it was.
+async function readSchema() {
+  try {
+    const res = await fetch(schemaRoute, { credentials: "same-origin", headers: { Accept: "application/json" } });
+    const answer = res.ok ? await res.json() : null;
+    const data = answer && answer.kind === "FileSchema" && answer.data;
+    return data && typeof data.schema === "string" && data.schemas && typeof data.schemas === "object" ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+// checkText asks the server for text's problems ([{ line, detail }]), or null when the check fails, so a failed check never turns Save off. It changes nothing, so it never asks.
+async function checkText(text) {
+  try {
+    const res = await fetch(schemaRoute + "/check", { method: "POST", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+    const answer = res.ok ? await res.json() : null;
+    const data = answer && answer.kind === "FileCheck" && answer.data;
+    return data && Array.isArray(data.problems) ? data.problems.map((p) => ({ line: p.line || 0, detail: p.detail || "" })) : null;
+  } catch {
+    return null;
+  }
+}
+
+const own = (o, k) => !!o && typeof o === "object" && Object.hasOwn(o, k);
+const unique = (values) => [...new Map(values.map((v) => [JSON.stringify(v), v])).values()];
+
+// schemaAt lists every schema of the bundle that speaks about path, following $ref by $id and JSON pointer and taking in allOf, anyOf, oneOf and if's branches.
+// It only finds what to show (G-STACK-7): which branch fits, and whether the text is valid, are the server's to say.
+function schemaAt(bundle, path) {
+  const idOf = (ref, base) => {
+    try {
+      return new URL(ref, base).href;
+    } catch {
+      return ref;
+    }
+  };
+  // A file may sit under more than one address in the bundle, so a $ref's address is looked up as written first, then as resolved against the schema it is in.
+  const resolve = (ref, base) => {
+    const cut = ref.indexOf("#");
+    const doc = cut < 0 ? ref : ref.slice(0, cut);
+    const id = !doc ? base : own(bundle.schemas, doc) ? doc : idOf(doc, base);
+    let s = own(bundle.schemas, id) ? bundle.schemas[id] : undefined;
+    for (const part of cut < 0 ? [] : ref.slice(cut + 1).split("/").slice(1)) {
+      const key = decodeURIComponent(part).replace(/~1/g, "/").replace(/~0/g, "~");
+      s = own(s, key) ? s[key] : undefined;
+    }
+    return s && typeof s === "object" ? { s, base: id } : null;
+  };
+  const flat = (s, base, out, seen) => {
+    if (!s || typeof s !== "object" || seen.has(s)) return out;
+    seen.add(s);
+    if (typeof s.$id === "string") base = idOf(s.$id.split("#")[0], base);
+    out.push({ s, base });
+    const to = typeof s.$ref === "string" && resolve(s.$ref, base);
+    if (to) flat(to.s, to.base, out, seen);
+    for (const k of ["allOf", "anyOf", "oneOf"]) if (Array.isArray(s[k])) s[k].forEach((b) => flat(b, base, out, seen));
+    flat(s.then, base, out, seen);
+    flat(s.else, base, out, seen);
+    return out;
+  };
+  const under = ({ s }, key) => {
+    if (typeof key === "number") return [(Array.isArray(s.prefixItems) && s.prefixItems[key]) || s.items];
+    const hits = own(s.properties, key) ? [s.properties[key]] : [];
+    for (const [re, sub] of Object.entries(s.patternProperties || {})) {
+      try {
+        if (new RegExp(re, "u").test(key)) hits.push(sub);
+      } catch {
+        // A pattern this browser cannot read matches nothing; the server's check still judges the key.
+      }
+    }
+    return hits.length ? hits : [s.additionalProperties, s.unevaluatedProperties];
+  };
+  const root = resolve(bundle.schema, undefined);
+  let list = root ? flat(root.s, root.base, [], new Set()) : [];
+  for (const key of path) {
+    const seen = new Set();
+    list = list.flatMap((at) => under(at, key).flatMap((sub) => flat(sub, at.base, [], seen)));
+  }
+  return list;
+}
+
+// facts is what the schemas of one place say, merged: its description, types, allowed values, examples and property names, required first.
+function facts(list) {
+  const text = (k) => list.map(({ s }) => s[k]).find((v) => typeof v === "string") || "";
+  const required = new Set(list.flatMap(({ s }) => (Array.isArray(s.required) ? s.required : [])));
+  const names = [...new Set(list.flatMap(({ s }) => (s.properties && typeof s.properties === "object" ? Object.keys(s.properties) : [])))];
+  return {
+    description: text("description") || text("title"),
+    types: [...new Set(list.flatMap(({ s }) => [].concat(s.type || [])))],
+    values: unique(list.flatMap(({ s }) => [...(Array.isArray(s.enum) ? s.enum : []), ...(own(s, "const") ? [s.const] : [])])),
+    examples: unique(list.flatMap(({ s }) => (Array.isArray(s.examples) ? s.examples : []))),
+    names: [...names.filter((n) => required.has(n)), ...names.filter((n) => !required.has(n))],
+    required,
+  };
+}
+
+// yamlHere gives the caret's note and suggestions (put in from `from`); a line still being typed has no node yet, so its place comes from indentation.
+function yamlHere(text, caret, bundle) {
+  const lines = new LineCounter();
+  const doc = parseDocument(text, { lineCounter: lines });
+  const entries = [];
+  const walk = (node, path) => {
+    if (isMap(node)) {
+      node.items.forEach((pair) => {
+        if (!isScalar(pair.key) || !pair.key.range) return;
+        const key = String(pair.key.value);
+        entries.push({ path: [...path, key], at: pair.key.range[0], end: pair.key.range[1], node: pair.key });
+        walk(pair.value, [...path, key]);
+      });
+    } else if (isSeq(node)) {
+      node.items.forEach((item, i) => {
+        if (item && item.range) entries.push({ path: [...path, i], at: item.range[0], item: true });
+        walk(item, [...path, i]);
+      });
+    }
+  };
+  walk(doc.contents, []);
+  const start = text.lastIndexOf("\n", caret - 1) + 1;
+  const stop = text.indexOf("\n", caret) < 0 ? text.length : text.indexOf("\n", caret);
+  const before = text.slice(start, caret);
+  const typed = before.match(/[^\s:,[\]{}]*$/)[0];
+  const word = typed === "-" ? "" : typed;
+  const from = caret - word.length;
+  const fits = (label) => label.toLowerCase().startsWith(word.toLowerCase());
+  const onLine = entries.filter((e) => e.at >= start && e.at <= caret);
+  const here = onLine[onLine.length - 1];
+  const keysOf = (path) => {
+    const node = path.length ? doc.getIn(path, true) : doc.contents;
+    return new Set(isMap(node) ? node.items.filter((p) => isScalar(p.key) && p.key.range && (p.key.range[0] < start || p.key.range[0] > stop)).map((p) => String(p.key.value)) : []);
+  };
+  const keys = (path) => {
+    const said = facts(schemaAt(bundle, path));
+    const written = keysOf(path);
+    return said.names.filter((n) => !written.has(n) && fits(n)).map((n) => ({ label: n, insert: n + ": ", description: facts(schemaAt(bundle, [...path, n])).description }));
+  };
+  const values = (path) => {
+    const said = facts(schemaAt(bundle, path));
+    const space = before.endsWith(":") ? " " : "";
+    return unique([...said.values, ...said.examples]).filter((v) => v === null || typeof v !== "object").map((v) => stringify(v).trimEnd())
+      // A multi-line value is a block scalar, which cannot be put in at the caret on one line.
+      .filter((label) => !label.includes("\n") && fits(label)).map((label) => ({ label, insert: space + label, description: "" }));
+  };
+  let path = null;
+  let suggestions = [];
+  if (here && !here.item && text.slice(here.end, caret).includes(":")) {
+    path = here.path;
+    suggestions = values(path);
+  } else if (here && here.item) {
+    path = here.path;
+    suggestions = [...values(path), ...keys(path)];
+  } else if (!text.slice(start, stop).includes(":")) {
+    const indent = before.match(/^\s*/)[0].length;
+    const col = (e) => lines.linePos(e.at).col - 1 - (e.item ? 1 : 0);
+    const parent = entries.filter((e) => e.at < start && col(e) < indent).pop();
+    suggestions = keys(parent ? parent.path : []);
+  } else if (here) {
+    path = here.path;
+  }
+  const said = path && facts(schemaAt(bundle, path));
+  const note = said && (said.description || said.types.length || said.values.length) ? { path: path.join("."), types: said.types, description: said.description, values: said.values.map((v) => stringify(v).trimEnd()) } : null;
+  return { note, suggestions, from };
+}
+
+// hexColour is the one colour spelling a colour picker can show and write.
+const hexColour = /^#[0-9a-f]{6}$/i;
+// isColour is a colour place: format "color", or a pattern that takes "#a0b1c2" but neither "#zzzzzz" nor "a0b1c2", as schemas write hex colours.
+function isColour(list) {
+  return list.some(({ s }) => {
+    if (s.format === "color") return true;
+    if (typeof s.pattern !== "string") return false;
+    try {
+      const re = new RegExp(s.pattern, "u");
+      return re.test("#a0b1c2") && !re.test("#zzzzzz") && !re.test("a0b1c2");
+    } catch {
+      // A pattern this browser cannot read makes no colour field; the text field still writes the value.
+      return false;
+    }
+  });
+}
+
+// kindOf is how the form draws a place: from what its schemas say, else from what the text holds there.
+function kindOf(list, said, node) {
+  const has = (t) => said.types.includes(t);
+  if (said.values.length) return "choice";
+  if (has("object") || said.names.length || (!said.types.length && isMap(node))) return "section";
+  if (has("array") || (!said.types.length && isSeq(node))) return "list";
+  if (has("boolean")) return "switch";
+  return isColour(list) ? "colour" : "text";
+}
+
+// blank is a new list item's first value, so the item draws as its kind at once.
+function blank(list) {
+  const said = facts(list);
+  return { section: {}, list: [], switch: false, choice: said.values[0], colour: "", text: "" }[kindOf(list, said, null)];
+}
+
+// asTyped writes a number the field put in as the user typed it ("1e3", "1.50"); yaml would write it as its own, and it is never used to read.
+const asTyped = { identify: (v) => typeof v === "number", default: true, tag: "tag:yaml.org,2002:float", format: "AS-TYPED", test: /(?!)/, resolve: Number, stringify: ({ source }) => source };
+
+// typed is a text field's value: undefined for an emptied number field, which is then not set; where the schema takes a number, a YAML number as a Scalar that keeps
+// the text typed, else a number where the text reads as one; else the text. The server's check judges it.
+function typed(said, t) {
+  if (!said.types.some((x) => x === "integer" || x === "number")) return t;
+  const n = t.trim();
+  if (n === "") return undefined;
+  const read = parseDocument(n).contents;
+  if (isScalar(read) && Number.isFinite(read.value) && (said.types.includes("number") || Number.isInteger(read.value))) return read;
+  // "1." is still being typed, so only a text that ends in a digit is a number.
+  return Number.isFinite(Number(n)) && /\d$/.test(n) ? Number(n) : t;
+}
+
+// unset is a place with nothing written ("confirm:" with no value), the only one the form fills; any other value of the wrong shape stays as written.
+const unset = (node) => !node || (isScalar(node) && node.value === null);
+
+// room makes every unset parent of path a block mapping, or a block list for a number key, keeping its comment, so a field can be written there;
+// and yaml keeps the flow style of an empty {} or [] (a new list item is written so), which would write its first field as "- { name: x }".
+function room(d, path) {
+  path.slice(0, -1).forEach((_, i) => {
+    const at = path.slice(0, i + 1);
+    const was = d.getIn(at, true);
+    if (unset(was)) {
+      const made = d.createNode(typeof path[i + 1] === "number" ? [] : {});
+      made.commentBefore = [was?.commentBefore, was?.comment].filter(Boolean).join("\n") || undefined;
+      d.setIn(at, made);
+    }
+    const node = d.getIn(at, true);
+    if (!node.items.length) node.flow = false;
+  });
+}
+
+// ConfigForm draws the text as fields from its schema; every change goes into the text through yaml's Document, so comments and order stay.
+function ConfigForm({ id, text, bundle, onText }) {
+  const doc = parseDocument(text);
+  const change = (write) => {
+    const next = parseDocument(text, { customTags: [asTyped] });
+    write(next);
+    onText(String(next));
+  };
+  const put = (path, value) => change((d) => {
+    room(d, path);
+    // A Scalar is a value as typed, written from its source: a YAML number, or an emptied list item.
+    const [v, source] = isScalar(value) ? [value.value, value.source] : [value];
+    let node = d.getIn(path, true);
+    if (!isScalar(node)) d.setIn(path, (node = d.createNode(v)));
+    // An empty text can only be written quoted, a style its first letters should not keep.
+    if (node.value === "") node.type = undefined;
+    node.value = v;
+    if (source !== undefined) Object.assign(node, { source, format: asTyped.format });
+  });
+  const remove = (path) => change((d) => d.deleteIn(path));
+  const add = (path, item) => change((d) => {
+    room(d, [...path, 0]);
+    d.getIn(path, true).items.push(d.createNode(item));
+  });
+  // titleOf is the title the schemas give a place, if any.
+  const titleOf = (list) => list.map(({ s }) => s.title).find((v) => typeof v === "string");
+  // place draws the field at path; a numbered label (a list item's) wins over the schema's title, so items differ.
+  const place = (path, label, numbered) => {
+    const list = schemaAt(bundle, path);
+    const said = facts(list);
+    const node = path.length ? doc.getIn(path, true) : doc.contents;
+    const kind = kindOf(list, said, node);
+    const fid = id + "-at-" + path.join("-").replace(/[^\w-]/g, "_");
+    const title = (!numbered && titleOf(list)) || label;
+    // facts falls back to the title for a description, which is no hint under the label that says it.
+    const hint = said.description && ![title, titleOf(list)].includes(said.description) ? h("span", { className: "ui-hint", id: fid + "-hint" }, said.description) : null;
+    const described = hint ? fid + "-hint" : undefined;
+    // A number shows as written, so "1e3" or "1.50" stays in the field as typed.
+    const value = isScalar(node) && node.value !== null && node.value !== undefined ? String(typeof node.value === "number" && node.source ? node.source : node.value) : "";
+    const field = (...control) => h("div", { key: fid, className: "ui-field" }, h("label", { htmlFor: fid }, title), ...control, hint);
+    // A section or list written as another shape is not the form's to overwrite, so it is shown with no fields, as a choice shows a value it does not know.
+    const asWritten = (fits) => (unset(node) || fits(node) ? null : h("span", { className: "ui-hint" }, "As written in YAML; edit it there."));
+    if (kind === "section") {
+      const kept = asWritten(isMap);
+      const written = isMap(node) ? node.items.filter((p) => isScalar(p.key)).map((p) => String(p.key.value)) : [];
+      const keys = [...said.names, ...written.filter((k) => !said.names.includes(k) && schemaAt(bundle, [...path, k]).length)];
+      const fields = kept || keys.map((k) => place([...path, k], k));
+      return path.length ? h("fieldset", { key: fid, className: "ui-card", id: fid, "aria-describedby": described }, h("legend", { className: "ui-label" }, title), hint, fields) : fields;
+    }
+    if (kind === "list") {
+      const kept = asWritten(isSeq);
+      const items = isSeq(node) ? node.items : [];
+      return h("fieldset", { key: fid, className: "ui-card", id: fid, "aria-describedby": described }, h("legend", { className: "ui-label" }, title), hint,
+        kept || items.map((_, i) => place([...path, i], (titleOf(schemaAt(bundle, [...path, i])) || "Item") + " " + (i + 1), true)),
+        kept ? null : h("div", null, h(Button, { label: "+ add", variant: "quiet", size: "sm", "aria-label": "Add to " + title, onClick: () => add(path, blank(schemaAt(bundle, [...path, items.length]))) })));
+    }
+    if (kind === "switch") {
+      const on = isScalar(node) && node.value === true;
+      return field(h("button", { className: "ui-license-switch", type: "button", role: "switch", id: fid, "aria-checked": String(on), "aria-describedby": described, onClick: () => put(path, !on) }));
+    }
+    if (kind === "choice") {
+      const at = isScalar(node) ? said.values.findIndex((v) => v === node.value) : -1;
+      const other = node && at < 0;
+      return field(h("select", { className: "ui-select", id: fid, "aria-describedby": described, value: other ? "other" : at < 0 ? "" : String(at),
+        onChange: (e) => (e.target.value === "" ? remove(path) : put(path, said.values[Number(e.target.value)])) },
+      h("option", { value: "" }, "Not set"),
+      // A value the schema does not list stays shown as written; the server's check says what is wrong with it.
+      other ? h("option", { value: "other", disabled: true }, isScalar(node) ? value : "as written in YAML") : null,
+      said.values.map((v, i) => h("option", { key: i, value: String(i) }, stringify(v).trimEnd()))));
+    }
+    const input = h("div", { className: "ui-input" }, h("input", { id: fid, type: "text", value, "aria-describedby": described, spellCheck: false, autoComplete: "off", onChange: (e) => {
+      const v = typed(said, e.target.value);
+      if (v !== undefined) return put(path, v);
+      // An emptied key is not set; an emptied list item stays, empty, so the items after it keep their place.
+      return typeof path[path.length - 1] === "number" ? put(path, Object.assign(new Scalar(null), { source: "" })) : remove(path);
+    } }));
+    if (kind === "colour") {
+      const short = /^#[0-9a-f]{3}$/i.test(value) ? "#" + [...value.slice(1)].map((c) => c + c).join("") : value;
+      // A picker always holds a colour, so one it cannot show (none set) is drawn empty rather than as black.
+      const shown = hexColour.test(short);
+      return field(h("div", { className: "ui-check" }, h("input", { type: "color", className: "ui-config-colour", "data-empty": shown ? undefined : "", value: shown ? short : "#000000", "aria-label": title + " colour", onChange: (e) => put(path, e.target.value) }), input));
+    }
+    return field(input);
+  };
+  return h("div", { className: "ui-section", id: id + "-form", role: "group", "aria-label": "config.yaml as a form" }, place([], ""));
+}
+
 // ConfigEditor is the Config file section of a Settings page, as "ui/config-editor" draws it: the app's config.yaml from mankit's config door in a text area with line numbers.
 // It reads GET /api/config itself unless file (its data) or problem (the detail of its failure) is given. Save sends PUT /api/config with {text, version} through serve's gate, the way a switch posts:
 // the Question asks in the kit's Dialog, never remembered; a refusal (400) lists each problem at its at[].line and marks the line number; 409 changed (the file moved on, or a yes that came too late)
 // shows its detail with Save again and Reload; any other problem shows its detail. A saved file is drawn from the answer and handed to onSaved. Reload reads the file again, asking first when the text was edited.
 // errors and changed (its detail) draw a refused save, as the Go partial's cases do. file, problem, errors and changed are read once, when the section mounts.
 // When GET /api/commands says config apply is CLI only (commands, when given, is that answer's data), Save is disabled and a line says to run it in a terminal with the app's command; the text stays readable.
+// With the app's schema (GET /api/schemas/config) the server checks the text, as the browser validates nothing; no schema or a failed check leaves the section as before.
+// The schema also draws the text as a form (Form/YAML switch); both views edit the one text, so unsaved changes stay when switching.
 export function ConfigEditor({ id = "config-file", file: given, problem: failed, errors: refused = [], changed: stale = "", onSaved, commands }) {
   const [file, setFile] = useState(given || null);
   const [problem, setProblem] = useState(failed || "");
   const [text, setText] = useState(given ? given.text : "");
-  const [errors, setErrors] = useState(refused);
+  const [refusal, setRefusal] = useState({ text: given ? given.text : "", errors: refused });
   const [changed, setChanged] = useState(stale);
   const [dropping, setDropping] = useState(false);
   const gate = useGate(id + "-ask");
@@ -662,11 +992,36 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
   const applyOnly = cli.commands.includes("config apply");
   const area = useRef(null);
   const gutter = useRef(null);
+  const [bundle, setBundle] = useState(null);
+  const [checked, setChecked] = useState(null);
+  const [caret, setCaret] = useState(null);
+  const [view, setView] = useState("yaml");
+  const [unread, setUnread] = useState(null);
+  const checks = useRef(0);
+  const moveTo = useRef(null);
+  useEffect(() => {
+    readSchema().then(setBundle);
+  }, []);
+  useEffect(() => {
+    if (!bundle || !file) return;
+    const n = ++checks.current;
+    const wait = setTimeout(async () => {
+      const problems = await checkText(text);
+      if (n === checks.current) setChecked(problems && { text, problems });
+    }, checkPause);
+    return () => clearTimeout(wait);
+  }, [bundle, file, text]);
+  useEffect(() => {
+    if (moveTo.current === null || !area.current) return;
+    area.current.focus();
+    area.current.setSelectionRange(...moveTo.current);
+    moveTo.current = null;
+  }, [text, view]);
   const show = (got) => {
     setFile(got.file || null);
     setProblem(got.problem || "");
     setText(got.file ? got.file.text : "");
-    setErrors([]);
+    setRefusal({ text: "", errors: [] });
     setChanged("");
   };
   const read = async () => show(await readConfig());
@@ -682,16 +1037,17 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
   }
   const save = (e) => {
     e.preventDefault();
-    if (gate.busy || applyOnly) return;
+    if (gate.busy || applyOnly || blocked) return;
     // Save again leaves with its box, so the focus goes to the text rather than to nowhere.
-    if (changed) area.current.focus();
-    setErrors([]);
+    if (changed && area.current) area.current.focus();
+    setRefusal({ text: "", errors: [] });
     setChanged("");
+    const sentText = text;
     gate.send({ key: "save", cliOnly: () => cli.refuse("config apply"), url: "/api/config", method: "PUT", body: JSON.stringify({ text, version: file.version }), label: "Save the config file", name: "config.yaml",
       refused: (got) => {
         if (got.status === 409 && got.errors[0] && got.errors[0].reason === "changed") return setChanged(got.problem) || true;
         if (got.status !== 400 || !got.errors.length) return false;
-        return setErrors(lineErrors(got.errors)) || true;
+        return setRefusal({ text: sentText, errors: lineErrors(got.errors) }) || true;
       },
       done: (saved) => {
         show({ file: saved });
@@ -701,27 +1057,68 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
   const jump = (n) => {
     const rows = text.split("\n");
     const start = rows.slice(0, n - 1).reduce((at, r) => at + r.length + 1, 0);
+    moveTo.current = [start, start + (rows[n - 1] || "").length];
+    // A line is shown only in YAML; the effect selects it once the text area is drawn.
+    if (view !== "yaml") return setView("yaml");
     area.current.focus();
-    area.current.setSelectionRange(start, start + (rows[n - 1] || "").length);
+    area.current.setSelectionRange(...moveTo.current);
+    moveTo.current = null;
   };
+  // A text yaml cannot read has no fields to draw, so the switch says where yaml stopped (the fault is there or before) and stays on YAML.
+  const switchTo = (to) => {
+    const wrong = to === "form" && parseDocument(text).errors[0];
+    setUnread(wrong ? { text, line: (wrong.linePos && wrong.linePos[0].line) || 0 } : null);
+    setView(wrong ? "yaml" : to);
+  };
+  // Reload or a save answer can put such a text in while Form shows, so Form falls back to YAML the same way.
+  if (view === "form" && parseDocument(text).errors.length) switchTo("form");
+  const viewButton = (to, label) => h("button", { type: "button", "aria-pressed": String(view === to), "aria-controls": id + (to === "form" ? "-form" : "-text"), onClick: () => switchTo(to) }, label);
+  // A refusal belongs to the text that was sent, so it goes as soon as the text differs.
+  const errors = refusal.text === text ? refusal.errors : [];
+  const problems = checked && checked.text === text ? checked.problems : [];
+  const blocked = problems.length > 0;
   const at = {};
-  errors.forEach((e) => { if (e.line) at[e.line] = at[e.line] ? at[e.line] + "; " + e.detail : e.detail; });
+  [...errors, ...problems].forEach((e) => { if (e.line) at[e.line] = at[e.line] ? at[e.line] + "; " + e.detail : e.detail; });
   const busy = gate.busy ? "true" : undefined;
+  const track = (e) => setCaret(e.target.selectionStart);
+  let here = null;
+  try {
+    here = bundle && view === "yaml" && caret !== null ? yamlHere(text, caret, bundle) : null;
+  } catch {
+    // The note and suggestions are help only, so a schema they cannot read leaves the editor as without one.
+  }
+  const pick = (s) => {
+    const after = here.from + s.insert.length;
+    moveTo.current = [after, after];
+    setText(text.slice(0, here.from) + s.insert + text.slice(caret));
+    setCaret(after);
+  };
+  const described = [errors.length ? id + "-errors" : "", blocked ? id + "-problems" : "", here && here.note ? id + "-here" : ""].filter(Boolean).join(" ") || undefined;
+  const lineList = (list) => list.map((e, i) => h("li", { key: i }, e.line ? h(Fragment, null, h("button", { className: "ui-config-at", type: "button", onClick: () => jump(e.line) }, "Line " + e.line), " ") : null, e.detail));
   return h("section", { className: "ui-config", "aria-label": "Config file" }, head,
     h("p", { className: "ui-config-note" }, "Secret values show as ", h("code", null, file.hidden), ". Leave one as it is and its value is kept; type over it to change it."),
     h("form", { className: "ui-config-form", method: "dialog", autoComplete: "off", "aria-label": "Edit the config file", "aria-busy": busy, onSubmit: save },
       h("noscript", null, h("p", { className: "ui-config-note" }, "Saving the config file needs JavaScript.")),
       h("input", { type: "hidden", name: "version", value: file.version }),
-      h("div", { className: "ui-config-edit" },
+      // The block keeps the switch as wide as its buttons, as the form's grid would stretch it.
+      bundle ? h("div", null, h("div", { className: "ui-seg", role: "group", "aria-label": "Edit as" }, viewButton("form", "Form"), viewButton("yaml", "YAML"))) : null,
+      unread && unread.text === text ? h("div", { className: "ui-box", "data-tone": "warn", role: "status" },
+        "The form cannot show this text: ", unread.line ? "YAML stops reading at line " + unread.line : "it is not valid YAML", ". Mend it here, then switch to Form.") : null,
+      view === "form" ? h(ConfigForm, { id, text, bundle, onText: setText }) : h("div", { className: "ui-config-edit" },
         h("ol", { className: "ui-config-lines", "aria-hidden": "true", ref: gutter }, text.split("\n").map((_, i) => h("li", { key: i, "data-tone": at[i + 1] ? "bad" : undefined, title: at[i + 1] }, String(i + 1)))),
         h("textarea", { className: "ui-config-text", id: id + "-text", name: "text", rows: 16, wrap: "off", spellCheck: false, autoComplete: "off", autoCapitalize: "off", "aria-label": "config.yaml",
-          "aria-invalid": errors.length ? "true" : undefined, "aria-describedby": errors.length ? id + "-errors" : undefined, value: text, ref: area,
-          onChange: (e) => setText(e.target.value), onScroll: (e) => { gutter.current.scrollTop = e.target.scrollTop; } })),
-      errors.length ? h("ul", { className: "ui-config-errors", id: id + "-errors", role: "alert", "aria-label": "Not saved" }, errors.map((e, i) => h("li", { key: i },
-        e.line ? h(Fragment, null, h("button", { className: "ui-config-at", type: "button", onClick: () => jump(e.line) }, "Line " + e.line), " ") : null, e.detail))) : null,
+          "aria-invalid": errors.length || blocked ? "true" : undefined, "aria-describedby": described, value: text, ref: area,
+          onChange: (e) => { setText(e.target.value); track(e); }, onSelect: bundle ? track : undefined, onKeyUp: bundle ? track : undefined, onClick: bundle ? track : undefined,
+          onScroll: (e) => { gutter.current.scrollTop = e.target.scrollTop; } })),
+      here && here.note ? h("p", { className: "ui-config-here", id: id + "-here" }, h("code", null, here.note.path), here.note.types.length ? " · " + here.note.types.join(" or ") : null,
+        here.note.description ? " · " + here.note.description : null, here.note.values.length ? [" · one of ", here.note.values.map((v, i) => h(Fragment, { key: i }, i ? ", " : null, h("code", null, v)))] : null) : null,
+      here && here.suggestions.length ? h("ul", { className: "ui-config-hints", "aria-label": here.suggestions.length + (here.suggestions.length === 1 ? " suggestion" : " suggestions") }, here.suggestions.map((sg, i) => h("li", { key: i },
+        h("button", { className: "ui-config-hint", type: "button", title: sg.description || undefined, onClick: () => pick(sg) }, h("code", null, sg.label), sg.description ? h("span", null, sg.description) : null)))) : null,
+      blocked ? h("ul", { className: "ui-config-errors", id: id + "-problems", role: "status", "aria-label": "Problems" }, lineList(problems)) : null,
+      errors.length ? h("ul", { className: "ui-config-errors", id: id + "-errors", role: "alert", "aria-label": "Not saved" }, lineList(errors)) : null,
       changed ? h("div", { className: "ui-box ui-config-changed", "data-tone": "warn", role: "alert" }, h("span", null, changed),
-        h("div", { className: "ui-config-again" }, h("button", { className: "ui-btn", type: "submit" }, "Save again"), h("button", { className: "ui-btn", type: "button", onClick: reload }, "Reload"))) : null,
-      h("div", { className: "ui-config-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": busy, disabled: applyOnly || undefined, "aria-describedby": applyOnly ? id + "-cli" : undefined }, "Save"), reloadButton),
+        h("div", { className: "ui-config-again" }, h("button", { className: "ui-btn", type: "submit", disabled: blocked || undefined }, "Save again"), h("button", { className: "ui-btn", type: "button", onClick: reload }, "Reload"))) : null,
+      h("div", { className: "ui-config-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": busy, disabled: applyOnly || blocked || undefined, "aria-describedby": applyOnly ? id + "-cli" : blocked ? id + "-problems" : undefined }, "Save"), reloadButton),
       applyOnly ? h(CliOnly, { id: id + "-cli", cli, cmd: "config apply" }) : null,
       said(gate.problem)),
     gate.dialog,

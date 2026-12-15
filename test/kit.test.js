@@ -793,7 +793,7 @@ test("the next Save takes the last refusal away before it draws its own", async 
   const p = page("http://localhost/settings", [section], { post: () => answers.shift() });
   p.fire("submit", form);
   await tick();
-  assert.equal(refusal(form).errors.length, 3);
+  assert.equal(refusal(form).errors.length, 4);
   assert.equal(form.querySelector(".ui-config-errors").getAttribute("id"), "config-file-errors");
   assert.equal(form.querySelector("textarea").getAttribute("aria-describedby"), "config-file-errors");
   assert.ok(form.children.indexOf(form.querySelector(".ui-config-errors")) < form.children.indexOf(form.querySelector(".ui-config-acts")), "the list sits before the buttons, as the partial draws it");

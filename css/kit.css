@@ -467,7 +467,17 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-config-at{padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:600;text-decoration:underline;cursor:pointer}
 .ui-config-at:focus-visible{outline:2px solid var(--ui-ring);outline-offset:2px}
 .ui-config-acts,.ui-config-again{display:flex;flex-wrap:wrap;gap:8px}
+.ui-config-here{margin:0;font-size:var(--ui-text-xs);color:var(--ui-muted);line-height:1.5}
+.ui-config-here code{font-family:var(--ui-font-data);color:var(--ui-ink)}
+.ui-config-hints{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.ui-config-hint{display:inline-flex;align-items:baseline;gap:6px;padding:2px 8px;border:1px solid var(--ui-rule-strong);border-radius:var(--ui-radius-sm);background:var(--ui-surface);color:var(--ui-ink);font:inherit;font-size:var(--ui-text-xs);cursor:pointer}
+.ui-config-hint code{font-family:var(--ui-font-data)}
+.ui-config-hint span{color:var(--ui-muted)}
+.ui-config-hint:hover{border-color:var(--ui-ink)}
+.ui-config-hint:focus-visible{outline:2px solid var(--ui-ring);outline-offset:2px}
 .ui-config-changed{grid-template-columns:minmax(0,1fr)}
+.ui-config-colour[data-empty]::-webkit-color-swatch{border:1px dashed var(--ui-rule-strong);background:var(--ui-surface)!important}
+.ui-config-colour[data-empty]::-moz-color-swatch{border:1px dashed var(--ui-rule-strong);background:var(--ui-surface)!important}
 .ui-cli-only{margin:0;font-size:var(--ui-text-xs);color:var(--ui-muted);line-height:1.5}
 .ui-cli-only code{font-family:var(--ui-font-data);color:var(--ui-ink)}
 .ui-license-features .ui-cli-only{padding:10px 14px 0}
