@@ -462,11 +462,11 @@ test("switching views keeps the unsaved text, and the server's problems show in 
   m.done();
 });
 
-test("a text yaml cannot read stays in YAML, and the switch says which line to mend", async () => {
+test("a text yaml cannot read stays in YAML, and the switch says where yaml stops reading", async () => {
   const m = await formEdit("name: [Alpha\ntheme: dark\n");
   assert.equal(m.box.querySelector("#config-file-form"), null);
   assert.equal(m.box.querySelector(".ui-seg button:last-child").getAttribute("aria-pressed"), "true");
-  assert.match(m.box.querySelector(".ui-box[data-tone=warn]").textContent, /^The form cannot show this text: line \d+ is not valid YAML\. Mend it here, then switch to Form\.$/);
+  assert.match(m.box.querySelector(".ui-box[data-tone=warn]").textContent, /^The form cannot show this text: YAML stops reading at line 2\. Mend it here, then switch to Form\.$/);
   assert.equal(m.box.querySelector("textarea").value, "name: [Alpha\ntheme: dark\n");
   m.done();
 });

@@ -1023,7 +1023,7 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
     area.current.setSelectionRange(...moveTo.current);
     moveTo.current = null;
   };
-  // A text yaml cannot read has no fields to draw, so the switch says where and stays on YAML.
+  // A text yaml cannot read has no fields to draw, so the switch says where yaml stopped (the fault is there or before) and stays on YAML.
   const switchTo = (to) => {
     const wrong = to === "form" && parseDocument(text).errors[0];
     setUnread(wrong ? { text, line: (wrong.linePos && wrong.linePos[0].line) || 0 } : null);
@@ -1060,7 +1060,7 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
       // The block keeps the switch as wide as its buttons, as the form's grid would stretch it.
       bundle ? h("div", null, h("div", { className: "ui-seg", role: "group", "aria-label": "Edit as" }, viewButton("form", "Form"), viewButton("yaml", "YAML"))) : null,
       unread && unread.text === text ? h("div", { className: "ui-box", "data-tone": "warn", role: "status" },
-        "The form cannot show this text: ", unread.line ? "line " + unread.line + " is not valid YAML" : "it is not valid YAML", ". Mend it here, then switch to Form.") : null,
+        "The form cannot show this text: ", unread.line ? "YAML stops reading at line " + unread.line : "it is not valid YAML", ". Mend it here, then switch to Form.") : null,
       view === "form" ? h(ConfigForm, { id, text, bundle, onText: setText }) : h("div", { className: "ui-config-edit" },
         h("ol", { className: "ui-config-lines", "aria-hidden": "true", ref: gutter }, text.split("\n").map((_, i) => h("li", { key: i, "data-tone": at[i + 1] ? "bad" : undefined, title: at[i + 1] }, String(i + 1)))),
         h("textarea", { className: "ui-config-text", id: id + "-text", name: "text", rows: 16, wrap: "off", spellCheck: false, autoComplete: "off", autoCapitalize: "off", "aria-label": "config.yaml",
