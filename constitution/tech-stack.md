@@ -14,7 +14,7 @@ Only what is this project's own. The org rules hold as written, except the overr
 
 - `tokens/tokens.json` is the one source of every token. `cmd/ui-kit-tokens` writes `css/tokens.css` from it; package `tokens` gives Go programs the same values.
 - `[data-theme]` works on `:root` and on any element, so light and dark can show side by side.
-- Each part is one partial, one set of classes and one wrapper, with the same markup.
+- Each part is one React wrapper and one set of classes. Go partials stay only for the parts control-room uses until its web UI is React; a new part has no partial.
 - `preview/cases.go` lists every part in every state. The preview draws the cases; the golden tests in `testdata/golden/` check them.
 - Go apps mount `kit.Assets()` at `/ui-kit/` and parse their templates into `kit.Templates()`. Vite apps install the package from a release tag and import `css/kit.css` and `react`.
 
