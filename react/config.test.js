@@ -424,6 +424,17 @@ test("editing fields writes the YAML text and keeps its comments and order", asy
   m.done();
 });
 
+test("a field under a parent written empty, or as a scalar, makes the parent a mapping", async () => {
+  for (const text of ["confirm:\n", "confirm: yes\n"]) {
+    const m = await formEdit(text);
+    const move = fieldOf(m, "Move").querySelector("select");
+    await act(async () => { move.value = "0"; move.dispatchEvent(new window.Event("change", { bubbles: true })); });
+    await toYaml(m);
+    assert.equal(m.box.querySelector("textarea").value, "confirm:\n  move: name\n");
+    m.done();
+  }
+});
+
 test("switching views keeps the unsaved text, and the server's problems show in both", async () => {
   schemaApp(() => fileCheck({ line: 2, path: "/name", detail: "name is too long" }), formBundle);
   const m = await edit(formText);

@@ -850,6 +850,15 @@ function blank(list) {
 // typed is a text field's value: a number where the schema takes one and it reads back the same, else the text; the server's check judges it.
 const typed = (said, t) => (said.types.some((x) => x === "integer" || x === "number") && t.trim() !== "" && String(Number(t)) === t ? Number(t) : t);
 
+// room makes every parent of path a mapping, or a list for a number key, so a field can be written there; "confirm:" with no value, or a scalar, holds none.
+function room(d, path) {
+  path.slice(0, -1).forEach((_, i) => {
+    const at = path.slice(0, i + 1);
+    const fits = typeof path[i + 1] === "number" ? isSeq : isMap;
+    if (!fits(d.getIn(at, true))) d.setIn(at, d.createNode(typeof path[i + 1] === "number" ? [] : {}));
+  });
+}
+
 // ConfigForm draws the text as fields from its schema; every change goes into the text through yaml's Document, so comments and order stay.
 function ConfigForm({ id, text, bundle, onText }) {
   const doc = parseDocument(text);
@@ -859,6 +868,7 @@ function ConfigForm({ id, text, bundle, onText }) {
     onText(String(next));
   };
   const put = (path, value) => change((d) => {
+    room(d, path);
     const node = d.getIn(path, true);
     if (!isScalar(node)) return d.setIn(path, value);
     // An empty text can only be written quoted, a style its first letters should not keep.
