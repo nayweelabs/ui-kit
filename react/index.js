@@ -856,12 +856,15 @@ function typed(said, t) {
   return Number.isFinite(Number(n)) && /\d$/.test(n) ? Number(n) : t;
 }
 
-// room makes every parent of path a mapping, or a list for a number key, so a field can be written there; "confirm:" with no value, or a scalar, holds none.
+// room makes every parent of path a block mapping, or a block list for a number key, so a field can be written there: "confirm:" with no value, or a scalar, holds none,
+// and yaml keeps the flow style of an empty {} or [] (a new list item is written so), which would write its first field as "- { name: x }".
 function room(d, path) {
   path.slice(0, -1).forEach((_, i) => {
     const at = path.slice(0, i + 1);
     const fits = typeof path[i + 1] === "number" ? isSeq : isMap;
     if (!fits(d.getIn(at, true))) d.setIn(at, d.createNode(typeof path[i + 1] === "number" ? [] : {}));
+    const node = d.getIn(at, true);
+    if (!node.items.length) node.flow = false;
   });
 }
 
@@ -885,11 +888,8 @@ function ConfigForm({ id, text, bundle, onText }) {
   });
   const remove = (path) => change((d) => d.deleteIn(path));
   const add = (path, item) => change((d) => {
-    const seq = d.getIn(path, true);
-    if (!isSeq(seq)) return d.setIn(path, d.createNode([item]));
-    // An empty list is written [], and yaml keeps a list's flow style, so the first item turns it into a block list.
-    if (!seq.items.length) seq.flow = false;
-    seq.items.push(d.createNode(item));
+    room(d, [...path, 0]);
+    d.getIn(path, true).items.push(d.createNode(item));
   });
   // titleOf is the title the schemas give a place, if any.
   const titleOf = (list) => list.map(({ s }) => s.title).find((v) => typeof v === "string");

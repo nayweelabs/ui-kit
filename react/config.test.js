@@ -445,6 +445,19 @@ test("a number field writes a number, with the fraction digits as typed", async 
   m.done();
 });
 
+test("a new item of a list of sections is written in block style", async () => {
+  const sections = structuredClone(formBundle);
+  sections.schemas[formRoot].properties.hosts.items = { type: "object", properties: { address: { type: "string", title: "Address" } } };
+  schemaApp(() => fileCheck(), sections);
+  const m = await edit("hosts: []\n");
+  await toForm(m);
+  await act(async () => m.box.querySelector("#config-file-at-hosts button").click());
+  await type(fieldOf(m, "Address").querySelector("input"), "alpha.example");
+  await toYaml(m);
+  assert.equal(m.box.querySelector("textarea").value, "hosts:\n  - address: alpha.example\n");
+  m.done();
+});
+
 test("list items are numbered, under the items' own title when they have one", async () => {
   const titled = structuredClone(formBundle);
   titled.schemas[formRoot].properties.hosts.items.title = "Host";
