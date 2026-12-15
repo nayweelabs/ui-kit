@@ -557,3 +557,19 @@ test("an app with no schema route has no Form switch", async () => {
   assert.equal(m.box.querySelector(".ui-seg"), null);
   m.done();
 });
+
+test("a refused save's line problems go as soon as the text differs from the text that was sent", async () => {
+  const lined = answers.find((c) => c.want.errors && c.want.errors.some((e) => e.line));
+  door([lined.status, lined.body]);
+  const m = await mount(h(ConfigEditor, { file }));
+  const form = m.box.querySelector("form");
+  await press(form, form.querySelector("button[type=submit]"));
+  await settle();
+  assert.ok(m.box.querySelector(".ui-config-lines li[data-tone=bad]"), "the refusal is drawn");
+  const area = m.box.querySelector("textarea");
+  await type(area, file.text + "x");
+  assert.equal(m.box.querySelectorAll(".ui-config-lines li[data-tone=bad]").length, 0, "no line stays marked");
+  assert.equal(m.box.querySelectorAll(".ui-config-errors").length, 0);
+  assert.equal(area.getAttribute("aria-invalid"), null);
+  m.done();
+});
