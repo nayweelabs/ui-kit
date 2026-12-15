@@ -278,8 +278,9 @@ test("after a pause in typing the text is checked; its problems mark their lines
   m.done();
 });
 
-test("typing within the pause sends one check, and a late answer for an older text never turns Save off", async () => {
-  schemaApp((text) => (text.includes("nope") ? new Promise((r) => setTimeout(() => r(fileCheck({ line: 1, path: "/port", detail: "port must be a whole number" })), 600)) : fileCheck()));
+test("typing within the pause sends one check, and a late clean answer for an older text never hides the problems of the text as it is", async () => {
+  const problem = { line: 1, path: "/port", detail: "port must be a whole number" };
+  schemaApp((text) => (text.includes("nope") ? new Promise((r) => setTimeout(() => r(fileCheck()), 600)) : fileCheck(problem)));
   const m = await edit("port: 1\n");
   await type(m.box.querySelector("textarea"), "port: nope\n");
   await rest();
@@ -287,11 +288,12 @@ test("typing within the pause sends one check, and a late answer for an older te
   await type(m.box.querySelector("textarea"), "port: 7790\n");
   await rest();
   await settle();
+  assert.equal(saveButton(m).disabled, true, "the newer text's problem answered at once");
   await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
   await settle();
   assert.equal(schemas.sent.filter((r) => r.method === "POST").length, 2);
-  assert.equal(saveButton(m).disabled, false, "the clean answer for the text as it is wins");
-  assert.equal(m.box.querySelector("#config-file-problems"), null);
+  assert.equal(saveButton(m).disabled, true, "the late clean answer for the older text is dropped");
+  assert.deepEqual([...m.box.querySelectorAll("#config-file-problems li")].map((li) => li.textContent), ["Line 1 port must be a whole number"]);
   m.done();
 });
 
