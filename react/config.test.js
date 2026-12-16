@@ -261,7 +261,7 @@ const schemaApp = (check, given = bundle) => {
 const fileCheck = (...problems) => [200, { kind: "DocumentCheck", data: { apiVersion: "example/app/config/v1", kind: "Config", problems }, errors: [] }];
 const rest = () => act(async () => { await new Promise((r) => setTimeout(r, 350)); });
 const saveButton = (m) => m.box.querySelector(".ui-config-acts button[type=submit]");
-const hints = (m) => [...m.box.querySelectorAll(".ui-config-hints button")].map((b) => b.querySelector("code").textContent);
+const hints = (m) => [...m.box.querySelectorAll(".ui-config-hint code")].map((c) => c.textContent);
 const edit = async (text) => {
   door();
   const m = await mount(h(ConfigEditor, { file: { ...file, text: "" } }));
@@ -360,7 +360,7 @@ test("at a value the suggestions are its allowed values and examples, and pickin
   schemaApp(() => fileCheck());
   const m = await edit("theme:");
   assert.deepEqual(hints(m), ["light", "dark"]);
-  await act(async () => [...m.box.querySelectorAll(".ui-config-hint")].find((b) => b.textContent === "dark").click());
+  await act(async () => [...m.box.querySelectorAll(".ui-config-hint")].find((b) => b.querySelector("code").textContent === "dark").click());
   const area = m.box.querySelector("textarea");
   assert.equal(area.value, "theme: dark");
   assert.equal(document.activeElement, area);

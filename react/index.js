@@ -859,15 +859,19 @@ function yamlHere(text, caret, bundle, appValues) {
   const keys = (path) => {
     const said = facts(at(path));
     const written = keysOf(path);
-    return said.names.filter((n) => !written.has(n) && fits(n)).map((n) => ({ label: n, insert: n + ": ", description: facts(at([...path, n])).description }));
+    return said.names.filter((n) => !written.has(n) && fits(n)).map((n) => {
+      const its = facts(at([...path, n]));
+      return { label: n, insert: n + ": ", description: its.description, type: its.types.join(" or ") };
+    });
   };
   const values = (path) => {
     const said = facts(at(path));
     const space = before.endsWith(":") ? " " : "";
     const app = (!said.values.length && appValues && appValues(path)) || [];
-    return [...app.filter((o) => fits(o.value) || fits(o.label || "")).map((o) => ({ label: o.label || o.value, insert: space + o.value, description: o.doc || "", swatch: o.swatch })), ...unique([...said.values, ...said.examples]).filter((v) => v === null || typeof v !== "object").map((v) => stringify(v).trimEnd())
+    const type = said.types.join(" or ");
+    return [...app.filter((o) => fits(o.value) || fits(o.label || "")).map((o) => ({ label: o.label || o.value, insert: space + o.value, description: o.doc || "", swatch: o.swatch, type })), ...unique([...said.values, ...said.examples]).filter((v) => v === null || typeof v !== "object").map((v) => stringify(v).trimEnd())
       // A multi-line value is a block scalar, which cannot be put in at the caret on one line.
-      .filter((label) => !label.includes("\n") && fits(label)).map((label) => ({ label, insert: space + label, description: "" }))];
+      .filter((label) => !label.includes("\n") && fits(label)).map((label) => ({ label, insert: space + label, description: "", type }))];
   };
   let path = null;
   let suggestions = [];
@@ -887,7 +891,58 @@ function yamlHere(text, caret, bundle, appValues) {
   }
   const said = path && facts(at(path));
   const note = said && (said.description || said.types.length || said.values.length) ? { path: path.join("."), types: said.types, description: said.description, values: said.values.map((v) => stringify(v).trimEnd()) } : null;
-  return { note, suggestions, from };
+  return { note, suggestions, from, word };
+}
+
+// yamlKeyAt is what a pointer resting on a key shows: the key, its types, the schema's description and its first example; null off a key or where the schema says nothing.
+function yamlKeyAt(text, offset, bundle) {
+  const doc = parseDocument(text);
+  let found = null;
+  const walk = (node, path) => {
+    if (isMap(node)) {
+      node.items.forEach((pair) => {
+        if (!isScalar(pair.key) || !pair.key.range) return;
+        const at = [...path, String(pair.key.value)];
+        if (offset >= pair.key.range[0] && offset < pair.key.range[1]) found = at;
+        walk(pair.value, at);
+      });
+    } else if (isSeq(node)) node.items.forEach((item, i) => walk(item, [...path, i]));
+  };
+  walk(doc.contents, []);
+  if (!found) return null;
+  const said = facts(schemaAt(bundle, found, valueOf(doc)));
+  if (!said.description && !said.types.length) return null;
+  return { key: String(found[found.length - 1]), types: said.types, description: said.description, example: said.examples.length ? stringify(said.examples[0]).trimEnd() : "" };
+}
+
+// badOf is which of a line's tokens an error underlines: its value, else its key, else what the line holds; never its spaces, punctuation or comment.
+function badOf(tokens) {
+  const colon = tokens.findIndex((t) => t.kind === "punct" && t.text === ":");
+  const words = (from, to, kinds) => tokens.map((t, i) => (i >= from && i < to && kinds.includes(t.kind) ? i : -1)).filter((i) => i >= 0);
+  const value = colon < 0 ? [] : words(colon + 1, tokens.length, ["string", "number", "literal", "text"]);
+  if (value.length) return new Set(value);
+  return new Set(colon < 0 ? words(0, tokens.length, ["key", "string", "number", "literal", "text"]) : words(0, colon, ["key"]));
+}
+
+// changesOf counts the lines changed between two texts: of the larger side, those not in the longest common run of lines, so an edited line is one change.
+function changesOf(was, now) {
+  const a = was.split("\n");
+  const b = now.split("\n");
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const x = a.slice(head, a.length - tail);
+  const y = b.slice(head, b.length - tail);
+  // A long middle is counted by its larger side, as the common run of it would cost too much to find.
+  if (x.length * y.length > 250000) return Math.max(x.length, y.length);
+  let row = new Array(y.length + 1).fill(0);
+  for (const line of x) {
+    const next = [0];
+    for (let j = 0; j < y.length; j++) next.push(line === y[j] ? row[j] + 1 : Math.max(row[j + 1], next[j]));
+    row = next;
+  }
+  return Math.max(x.length, y.length) - row[y.length];
 }
 
 // hexColour is the one colour spelling a colour picker can show and write.
@@ -1130,6 +1185,12 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   const [caret, setCaret] = useState(null);
   const [view, setView] = useState("yaml");
   const [unread, setUnread] = useState(null);
+  // active is the suggestion Enter or Tab would put in; closed is the suggestions put away by Escape until the caret moves; hover is the text under the pointer.
+  const [active, setActive] = useState(0);
+  const [closed, setClosed] = useState(false);
+  const [hover, setHover] = useState(null);
+  // scroll is the text's last scroll, kept so a scroll draws the popups again at their lines.
+  const [scroll, setScroll] = useState({ top: 0, left: 0 });
   const checks = useRef(0);
   const moveTo = useRef(null);
   const route = useMemo(() => byKind(schemas, kind)(text), [schemas, kind, text]);
@@ -1236,7 +1297,12 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   const lines = text.split("\n");
   const rows = foldRows(lines, folds);
   const shown = viewText(rows);
-  const track = (e) => setCaret(e.target.selectionStart);
+  const track = (e) => {
+    if (e.target.selectionStart === caret) return;
+    setCaret(e.target.selectionStart);
+    setActive(0);
+    setClosed(false);
+  };
   // caret is in the shown text; the schema's help reads the whole text at the same place.
   const textCaret = caret === null ? null : textOffset(text, folds, Math.min(caret, shown.length));
   let here = null;
@@ -1245,12 +1311,24 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   } catch {
     // The note and suggestions are help only, so a schema they cannot read leaves the editor as without one.
   }
+  // A suggestion that is already what was typed offers nothing, and would take Enter from the new line.
+  const offers = here ? here.suggestions.filter((sg) => sg.insert.trim() !== here.word) : [];
+  const open = live && !closed && offers.length > 0;
+  const chosen = open ? Math.min(active, offers.length - 1) : 0;
   const pick = (s) => {
     // The caret's line is shown, so a suggestion moves the caret by the same amount in both texts.
     const after = caret - (textCaret - here.from) + s.insert.length;
     moveTo.current = [after, after];
     setText(text.slice(0, here.from) + s.insert + text.slice(textCaret));
     setCaret(after);
+    setActive(0);
+  };
+  // cancel puts back the text the editor was given or last saved, asking nothing.
+  const cancel = () => {
+    setText(base);
+    setFolds(new Set());
+    setRefusal({ text: "", errors: [] });
+    setChanged("");
   };
   const edit = (next) => {
     const got = foldedEdit(text, folds, next);
@@ -1265,7 +1343,23 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
     return next;
   };
   // keys: Ctrl or Cmd with / comments the lines out or back in, with Alt and [ folds the block the caret is in, and with Alt and ] opens the fold on the caret's line.
+  // With the suggestions open, the arrows choose one, Enter or Tab puts it in and Escape puts the list away (and nothing else).
   const keys = (e) => {
+    if (open && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        return setActive((chosen + (e.key === "ArrowDown" ? 1 : offers.length - 1)) % offers.length);
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        return pick(offers[chosen]);
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        return setClosed(true);
+      }
+    }
     if (!(e.ctrlKey || e.metaKey)) return;
     const box = e.currentTarget;
     if (e.key === "/" && !e.altKey) {
@@ -1287,7 +1381,47 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   const scrolled = (e) => {
     for (const r of [gutter, marks, lit]) if (r.current) r.current.scrollTop = e.target.scrollTop;
     if (lit.current) lit.current.scrollLeft = e.target.scrollLeft;
+    setScroll({ top: e.target.scrollTop, left: e.target.scrollLeft });
   };
+  // metrics is the size of one letter and line and the text's padding, read from the page; with no layout (a test's DOM) they are the kit's at 12px.
+  const metrics = () => {
+    const box = area.current;
+    const one = box && box.parentNode.querySelector(".ui-config-measure");
+    const style = box && box.ownerDocument.defaultView.getComputedStyle(box);
+    return { ch: (one && one.offsetWidth / 10) || 7.2, lh: (one && one.offsetHeight) || 19.2, top: parseFloat(style && style.paddingTop) || 8, left: parseFloat(style && style.paddingLeft) || 10, x: (box && box.offsetLeft) || 0,
+      scrollTop: box ? box.scrollTop : scroll.top, scrollLeft: box ? box.scrollLeft : scroll.left };
+  };
+  // spot is where a place in the shown text is drawn, under its line (or over it), for a popup to stand there.
+  const spot = (row, col, over) => {
+    const m = metrics();
+    const y = m.top + row * m.lh - m.scrollTop;
+    return { left: Math.max(0, m.x + m.left + col * m.ch - m.scrollLeft) + "px", ...(over ? { bottom: "calc(100% - " + y + "px)" } : { top: y + m.lh + "px" }) };
+  };
+  // pointed: the pointer over the text names a row and column of the shown text, kept only when they change.
+  const pointed = (e) => {
+    const m = metrics();
+    const r = e.currentTarget.getBoundingClientRect();
+    const row = Math.floor((e.clientY - r.top - m.top + e.currentTarget.scrollTop) / m.lh);
+    const col = Math.floor((e.clientX - r.left - m.left + e.currentTarget.scrollLeft) / m.ch);
+    const ok = row >= 0 && row < rows.length && col >= 0 && col < rows[row].text.length;
+    const next = ok ? { row, col } : null;
+    if ((next && hover && next.row === hover.row && next.col === hover.col) || (!next && !hover)) return;
+    setHover(next);
+  };
+  const viewStart = (row) => rows.slice(0, row).reduce((n, r) => n + r.text.length + 1, 0);
+  let tip = null;
+  try {
+    tip = live && hover && bundle ? yamlKeyAt(text, textOffset(text, folds, viewStart(hover.row) + hover.col), bundle) : null;
+  } catch {
+    // A tip is help only.
+  }
+  const caretRow = caret === null ? -1 : rowAtViewOffset(shown, Math.min(caret, shown.length));
+  // The error popup stands over the line the pointer rests on, else over the caret's line.
+  const wrongRow = live ? [hover ? hover.row : -1, caretRow].find((r) => r >= 0 && r < rows.length && at[rows[r].line + 1]) : undefined;
+  const errorCount = errors.length + problems.length;
+  const checkedNow = bundle && checked && checked.text === text;
+  const edits = live && dirty ? changesOf(base, text) : 0;
+  const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
   const described = [errors.length ? id + "-errors" : "", blocked ? id + "-problems" : "", here && here.note ? id + "-here" : ""].filter(Boolean).join(" ") || undefined;
   const lineList = (list) => list.map((e, i) => h("li", { key: i }, e.line ? h(Fragment, null, h("button", { className: "ui-config-at", type: "button", onClick: () => jump(e.line) }, "Line " + e.line), " ") : null, e.detail));
   return h("section", { className: "ui-config", "aria-label": title }, editorHead(title, path),
@@ -1305,24 +1439,45 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
           "aria-label": (r.fold === "closed" ? "Show the " + r.hidden + (r.hidden === 1 ? " line" : " lines") + " under line " : "Fold the block at line ") + (r.line + 1),
           title: r.fold === "closed" ? "Show the " + r.hidden + " lines under this" : "Fold this block", onClick: () => fold(r.line, r.fold === "open") }, r.fold === "closed" ? "\u25b8" : "\u25be")))),
         // The colours are drawn under a text area whose own letters are clear, so typing, selecting and undo stay the browser's.
-        live && h("pre", { className: "ui-config-hl", "aria-hidden": "true", ref: lit }, highlightYaml(shown).map((tokens, i) => h(Fragment, { key: i }, i ? "\n" : null,
-          tokens.map((t, j) => (t.kind === "plain" ? t.text : h("span", { key: j, className: "ui-yh-" + t.kind }, t.text))),
-          rows[i].fold === "closed" ? h("span", { className: "ui-yh-fold" }, " \u22ef " + rows[i].hidden + (rows[i].hidden === 1 ? " line" : " lines")) : null))),
+        // The measure is one run of ten letters, for the popups to find a place in the text.
+        live && h("span", { className: "ui-config-measure", "aria-hidden": "true" }, "0000000000"),
+        // A line with an error has its value (else its key) underlined.
+        live && h("pre", { className: "ui-config-hl", "aria-hidden": "true", ref: lit }, highlightYaml(shown).map((tokens, i) => {
+          const bad = at[rows[i].line + 1] ? badOf(tokens) : null;
+          return h(Fragment, { key: i }, i ? "\n" : null,
+            tokens.map((t, j) => (t.kind === "plain" ? t.text : h("span", { key: j, className: "ui-yh-" + t.kind + (bad && bad.has(j) ? " ui-yh-bad" : "") }, t.text))),
+            rows[i].fold === "closed" ? h("span", { className: "ui-yh-fold" }, " \u22ef " + rows[i].hidden + (rows[i].hidden === 1 ? " line" : " lines")) : null);
+        })),
         h("textarea", { className: "ui-config-text", id: id + "-text", name: "text", rows: 16, wrap: "off", spellCheck: false, autoComplete: "off", autoCapitalize: "off", "aria-label": name,
           "aria-invalid": errors.length || blocked ? "true" : undefined, "aria-describedby": described, "aria-keyshortcuts": live ? "Control+/ Meta+/ Control+Alt+[ Control+Alt+]" : undefined, value: shown, ref: area,
+          "aria-autocomplete": live && bundle ? "list" : undefined, "aria-controls": open ? id + "-hints" : undefined, "aria-activedescendant": open ? id + "-hint-" + chosen : undefined,
           onChange: (e) => { edit(e.target.value); track(e); }, onKeyDown: keys, onSelect: bundle ? track : undefined, onKeyUp: bundle ? track : undefined, onClick: bundle ? track : undefined,
-          onScroll: scrolled })),
-      here && here.note ? h("p", { className: "ui-config-here", id: id + "-here" }, h("code", null, here.note.path), here.note.types.length ? " · " + here.note.types.join(" or ") : null,
+          onFocus: live ? () => setClosed(false) : undefined, onBlur: live ? () => setClosed(true) : undefined,
+          onMouseMove: live && bundle ? pointed : undefined, onMouseLeave: live ? () => setHover(null) : undefined, onScroll: scrolled }),
+        // The suggestions stand under the word being typed; a press on one keeps the caret in the text.
+        open ? h("div", { className: "ui-config-pop", style: spot(caretRow, Math.max(0, caret - (shown.lastIndexOf("\n", caret - 1) + 1) - here.word.length)) },
+          h("ul", { className: "ui-config-hints", id: id + "-hints", role: "listbox", "aria-label": plural(offers.length, "suggestion") }, offers.map((sg, i) => h("li", { key: i, id: id + "-hint-" + i, className: "ui-config-hint", role: "option",
+            "aria-selected": String(i === chosen), title: sg.description || undefined, onMouseDown: (e) => e.preventDefault(), onClick: () => pick(sg) },
+            sg.swatch ? swatchOf(sg.swatch) : null, h("code", null, sg.label), sg.type ? h("span", { className: "ui-config-type" }, sg.type) : null))),
+          offers[chosen].description ? h("p", { className: "ui-config-doc" }, offers[chosen].description) : null) : null,
+        tip ? h("div", { className: "ui-config-tip", id: id + "-tip", role: "tooltip", style: spot(hover.row, hover.col) }, h("div", null, h("code", null, tip.key), tip.types.length ? h("span", { className: "ui-config-type" }, tip.types.join(" or ")) : null),
+          tip.description ? h("p", null, tip.description) : null, tip.example ? h("p", null, "Example: ", h("code", null, tip.example)) : null) : null,
+        // The error is read from the lists under the editor; the popup shows it where the line is.
+        wrongRow !== undefined ? h("div", { className: "ui-config-tip", "data-tone": "bad", "aria-hidden": "true", style: spot(wrongRow, rows[wrongRow].text.match(/^\s*/)[0].length, true) }, at[rows[wrongRow].line + 1]) : null),
+      // The caret's place in the schema is read out with the text area; the pointer's popup shows it.
+      here && here.note ? h("p", { className: "ui-config-here ui-sr", id: id + "-here" }, h("code", null, here.note.path), here.note.types.length ? " · " + here.note.types.join(" or ") : null,
         here.note.description ? " · " + here.note.description : null, here.note.values.length ? [" · one of ", here.note.values.map((v, i) => h(Fragment, { key: i }, i ? ", " : null, h("code", null, v)))] : null) : null,
-      here && here.suggestions.length ? h("ul", { className: "ui-config-hints", "aria-label": here.suggestions.length + (here.suggestions.length === 1 ? " suggestion" : " suggestions") }, here.suggestions.map((sg, i) => h("li", { key: i },
-        h("button", { className: "ui-config-hint", type: "button", title: sg.description || undefined, onClick: () => pick(sg) }, sg.swatch ? swatchOf(sg.swatch) : null, h("code", null, sg.label), sg.description ? h("span", null, sg.description) : null)))) : null,
       blocked ? h("ul", { className: "ui-config-errors", id: id + "-problems", role: "status", "aria-label": "Problems" }, lineList(problems)) : null,
       errors.length ? h("ul", { className: "ui-config-errors", id: id + "-errors", role: "alert", "aria-label": "Not saved" }, lineList(errors)) : null,
       changed ? h("div", { className: "ui-box ui-config-changed", "data-tone": "warn", role: "alert" }, h("span", null, changed),
         h("div", { className: "ui-config-again" }, h("button", { className: "ui-btn", type: "submit", disabled: blocked || undefined }, "Save again"), h("button", { className: "ui-btn", type: "button", onClick: reload }, "Reload"))) : null,
       checkRefused ? h("div", { className: "ui-box", "data-tone": "warn", role: "status" }, checkRefused) : null,
-      h("div", { className: "ui-config-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": busyMark, disabled: !onSave || saveOff || blocked || undefined, "aria-describedby": saveOff || (blocked ? id + "-problems" : undefined) }, "Save"),
-        h("button", { className: "ui-btn", type: "button", disabled: !onReload || undefined, onClick: reload }, "Reload")),
+      h("div", { className: "ui-config-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": busyMark, disabled: !onSave || saveOff || blocked || (live && errors.length > 0) || undefined, "aria-describedby": saveOff || (blocked ? id + "-problems" : undefined) }, "Save"),
+        h("button", { className: "ui-btn", type: "button", disabled: !onReload || undefined, onClick: reload }, "Reload"),
+        live ? h("button", { className: "ui-btn", type: "button", disabled: !dirty || undefined, onClick: cancel }, "Cancel") : null,
+        // The foot says what Save would do: wait for the errors to be fixed, or write the changes.
+        live && errorCount ? h("span", { className: "ui-config-state" }, h("span", { className: "ui-pill", "data-tone": "bad" }, plural(errorCount, "error")), "Save waits until it is fixed") : null,
+        live && !errorCount && dirty ? h("span", { className: "ui-config-state" }, (checkedNow && !checkRefused ? "no errors · " : "") + plural(edits, "change")) : null),
       after,
       said(problem)),
     children,

@@ -27,6 +27,7 @@ const type = (el, value) => act(async () => {
 });
 
 // bedSchema and pathSchema are invented DocumentSchema answers (contracts' mankit/v4 document-schema), one per document kind.
+const key = (area, init) => act(async () => area.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })));
 const garden = "example/garden/v1";
 const documentSchema = (kind, properties) => {
   const id = `https://schemas.example/garden/v1/${kind.toLowerCase()}.schema.json`;
@@ -348,9 +349,8 @@ test("the Form offers the app's values in the field, and shows the swatch of the
   m.done();
 });
 
-const folding = "look:\n  shade: dark\n  bold: true\ntitle: Plan\n";
-const key = (area, init) => act(async () => area.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })));
 
+const folding = "look:\n  shade: dark\n  bold: true\ntitle: Plan\n";
 test("a block folds from its gutter button, and an edit of the folded text keeps the lines folded away", async () => {
   app(notFound);
   const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: folding }));
@@ -424,5 +424,111 @@ test("onDirty tells the app whether the text differs from the one given or saved
   await press(m.box.querySelector("form"), saveButton(m));
   await settle();
   assert.deepEqual(heard, [false, true, false, true, false], "a saved text is no longer an edit");
+  m.done();
+});
+
+test("the suggestions are a list at the caret: the arrows choose one, Enter or Tab puts it in, Escape closes only the list, and the chosen one's doc is at its foot", async () => {
+  schemaApp(plans);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText, values: appValues }));
+  const area = m.box.querySelector("textarea");
+  const options = () => [...m.box.querySelectorAll(".ui-config-pop [role=option]")];
+  const chosen = () => m.box.querySelector(".ui-config-pop [aria-selected=true] code").textContent;
+  await type(area, planText.replace("colour: sky\n", "colour:"));
+  assert.equal(m.box.querySelector(".ui-config-pop [role=listbox]").id, area.getAttribute("aria-controls"));
+  assert.equal(area.getAttribute("aria-activedescendant"), options()[0].id);
+  assert.equal(m.box.querySelector(".ui-config-doc").textContent, "a pale blue");
+  assert.deepEqual(options().map((o) => o.querySelector(".ui-config-type").textContent), ["string", "string"], "each says its type at the right");
+  await key(area, { key: "ArrowDown" });
+  assert.equal(chosen(), "Moss");
+  assert.equal(m.box.querySelector(".ui-config-doc") === null, true, "a value with no doc has no foot");
+  await key(area, { key: "ArrowDown" });
+  assert.equal(chosen(), "sky", "the arrows go round");
+  await key(area, { key: "ArrowUp" });
+  await key(area, { key: "Enter" });
+  assert.equal(area.value, planText.replace("colour: sky\n", "colour: moss"));
+  assert.equal(m.box.querySelector(".ui-config-pop") === null, true, "a value as written offers nothing");
+  await type(area, planText.replace("  colour: sky\n", "  "));
+  assert.deepEqual(options().map((o) => [o.querySelector("code").textContent, (o.querySelector(".ui-config-type") || {}).textContent]), [["size", undefined], ["bold", "boolean"], ["colour", "string"]], "a choice with no type names none");
+  let heard = 0;
+  const outside = () => heard++;
+  document.addEventListener("keydown", outside);
+  await key(area, { key: "Escape" });
+  document.removeEventListener("keydown", outside);
+  assert.equal(m.box.querySelector(".ui-config-pop") === null, true);
+  assert.equal(heard, 0, "Escape closes the list and nothing else");
+  await act(async () => {
+    area.setSelectionRange(area.value.length - 1, area.value.length - 1);
+    area.dispatchEvent(new window.KeyboardEvent("keyup", { bubbles: true }));
+  });
+  await act(async () => {
+    area.setSelectionRange(area.value.length, area.value.length);
+    area.dispatchEvent(new window.KeyboardEvent("keyup", { bubbles: true }));
+  });
+  await key(area, { key: "Tab" });
+  assert.equal(area.value, planText.replace("  colour: sky\n", "  size: "), "a moved caret opens the list again, and Tab puts one in");
+  m.done();
+});
+
+// a key with a description and an example, for the pointer's popup.
+const signSchema = documentSchema("Bed", { apiVersion: { type: "string" }, kind: { type: "string" }, plant: { type: "string", description: "What grows in the bed.", examples: ["fern"] } });
+
+test("the pointer on a key shows its name, type, description and example in a popup", async () => {
+  schemaApp({ [`${garden}:Bed`]: signSchema });
+  const m = await mount(h(YamlEditor, { title: "Bed", name: "bed.yaml", text: bed }));
+  await settle();
+  const area = m.box.querySelector("textarea");
+  // With no layout the editor counts 7.2px a letter and 19.2px a line, inside 8px and 10px of padding.
+  const point = (row, col) => act(async () => area.dispatchEvent(new window.MouseEvent("mousemove", { bubbles: true, clientX: 10 + col * 7.2 + 1, clientY: 8 + row * 19.2 + 4 })));
+  await point(2, 1);
+  const tip = m.box.querySelector(".ui-config-tip[role=tooltip]");
+  assert.equal(tip.querySelector("code").textContent, "plant");
+  assert.equal(tip.querySelector(".ui-config-type").textContent, "string");
+  assert.deepEqual([...tip.querySelectorAll("p")].map((p) => p.textContent), ["What grows in the bed.", "Example: fern"]);
+  await point(1, 1);
+  assert.equal(m.box.querySelector(".ui-config-tip code").textContent, "kind", "the popup follows the pointer");
+  await point(2, 9);
+  assert.equal(m.box.querySelector(".ui-config-tip") === null, true, "a value is no key");
+  await point(2, 1);
+  await point(2, 30);
+  assert.equal(m.box.querySelector(".ui-config-tip") === null, true, "past the line's end is no key");
+  m.done();
+});
+
+test("an error underlines its value and shows in a popup on its line; the foot counts errors or changes, and Cancel puts the given text back", async () => {
+  schemaApp({ [`${garden}:Bed`]: bedSchema }, (text) => (text.includes("rose") ? [{ line: 3, path: "/plant", detail: "plant must be fern or moss" }] : []));
+  const heard = [];
+  const m = await mount(h(YamlEditor, { title: "Bed", name: "bed.yaml", text: bed, onSave: () => {}, onDirty: (d) => heard.push(d) }));
+  await settle();
+  const area = m.box.querySelector("textarea");
+  const cancel = () => [...m.box.querySelectorAll(".ui-config-acts button")].find((b) => b.textContent === "Cancel");
+  const state = () => m.box.querySelector(".ui-config-state");
+  assert.equal(cancel().disabled, true);
+  assert.equal(state() === null, true, "an unchanged text says nothing");
+  await type(area, bed.replace("fern", "rose"));
+  await rest();
+  await settle();
+  assert.deepEqual([...m.box.querySelectorAll(".ui-yh-bad")].map((s) => s.textContent), ["rose"]);
+  assert.equal(state().textContent, "1 errorSave waits until it is fixed");
+  assert.equal(state().querySelector(".ui-pill").getAttribute("data-tone"), "bad");
+  assert.equal(saveButton(m).disabled, true);
+  assert.equal(m.box.querySelector(".ui-config-tip[data-tone=bad]") === null, true, "the popup waits for the pointer or the caret");
+  await act(async () => area.dispatchEvent(new window.MouseEvent("mousemove", { bubbles: true, clientX: 30, clientY: 8 + 2 * 19.2 + 4 })));
+  assert.equal(m.box.querySelector(".ui-config-tip[data-tone=bad]").textContent, "plant must be fern or moss");
+  await act(async () => area.dispatchEvent(new window.MouseEvent("mouseleave", { bubbles: false })));
+  await act(async () => {
+    area.setSelectionRange(bed.length - 3, bed.length - 3);
+    area.dispatchEvent(new window.KeyboardEvent("keyup", { bubbles: true }));
+  });
+  assert.equal(m.box.querySelector(".ui-config-tip[data-tone=bad]").textContent, "plant must be fern or moss", "the caret on the line shows it too");
+  await type(area, bed.replace("fern", "moss") + "# mine\n");
+  await rest();
+  await settle();
+  assert.equal(state().textContent, "no errors · 2 changes");
+  assert.equal(saveButton(m).disabled, false);
+  await act(async () => cancel().click());
+  assert.equal(area.value, bed);
+  assert.equal(state() === null, true);
+  assert.equal(cancel().disabled, true);
+  assert.deepEqual(heard, [false, true, false], "Cancel ends the edit");
   m.done();
 });
