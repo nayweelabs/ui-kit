@@ -443,7 +443,8 @@ test("with a schema the Form view draws a field of each kind, labelled and hinte
   assert.equal(sections[0].querySelector(".ui-hint").textContent, "How each change asks.");
   assert.equal(fieldOf(m, "Move").querySelector("[aria-checked=true]").textContent, "yes-no");
   assert.equal(fieldOf(m, "Item 1").querySelector("input").value, "alpha.example");
-  assert.equal(sections[1].querySelector("button").textContent, "+ add");
+  assert.equal(sections[1].querySelector(".ui-form-add button").textContent, "+ add a host", "the add names the item from the key, in the singular");
+  assert.equal(sections[1].querySelector(".ui-form-key").textContent, "hosts · 1", "a list's key says how many it holds");
   m.done();
 });
 
@@ -502,7 +503,7 @@ test("a new item of a list of sections is written in block style", async () => {
   schemaApp(() => fileCheck(), sections);
   const m = await edit("hosts: []\n");
   await toForm(m);
-  await act(async () => m.box.querySelector("#config-file-at-hosts button").click());
+  await act(async () => m.box.querySelector("#config-file-at-hosts .ui-form-add button").click());
   await type(fieldOf(m, "Address").querySelector("input"), "alpha.example");
   await toYaml(m);
   assert.equal(m.box.querySelector("textarea").value, "hosts:\n  - address: alpha.example\n");

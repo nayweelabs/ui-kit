@@ -337,15 +337,46 @@ test("the app's values are suggested in YAML with their swatch and doc, only whe
   m.done();
 });
 
-test("the Form offers the app's values in the field, and shows the swatch of the one written", async () => {
+test("the Form offers the app's values in a combobox with their swatches and docs: typing narrows them, the arrows choose and Enter puts one in", async () => {
   schemaApp(plans);
   const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText, values: appValues }));
   await showForm(m);
-  const input = fieldOf(m, "Colour").querySelector("input");
-  assert.deepEqual([...m.box.querySelectorAll(`#${input.getAttribute("list")} option`)].map((o) => o.value), ["sky", "moss"]);
+  const input = () => fieldOf(m, "Colour").querySelector("input");
+  const options = () => [...m.box.querySelectorAll(`#${input().getAttribute("aria-controls")} [role=option]`)];
+  assert.equal(input().getAttribute("role"), "combobox");
+  assert.equal(input().getAttribute("aria-expanded"), "false");
   assert.equal(fieldOf(m, "Colour").querySelector(".ui-input .ui-form-swatch").style.background, "rgb(138, 180, 216)");
-  await type(input, "rose");
+  await act(async () => fieldOf(m, "Colour").querySelector(".ui-combo-open").click());
+  assert.equal(input().getAttribute("aria-expanded"), "true");
+  assert.deepEqual(options().map((o) => o.querySelector("code").textContent), ["sky", "moss"]);
+  assert.equal(options()[0].querySelector(".ui-combo-doc").textContent, "a pale blue");
+  assert.equal(options()[1].querySelector(".ui-form-swatch").style.background, "rgb(107, 143, 94)");
+  await type(input(), "m");
+  assert.deepEqual(options().map((o) => o.querySelector("code").textContent), ["moss"], "typing narrows the values");
+  await key(input(), { key: "Enter" });
+  assert.equal(input().value, "moss");
+  assert.equal(input().getAttribute("aria-expanded"), "false");
+  await key(input(), { key: "ArrowDown" });
+  await key(input(), { key: "ArrowDown" });
+  assert.equal(input().getAttribute("aria-activedescendant"), options()[1].id);
+  await key(input(), { key: "Escape" });
+  assert.equal(input().getAttribute("aria-expanded"), "false");
+  await type(input(), "rose");
   assert.equal(fieldOf(m, "Colour").querySelector(".ui-form-swatch"), null, "a value the app does not give has no swatch");
+  await act(async () => m.box.querySelector(".ui-seg button:last-child").click());
+  assert.equal(textOf(m), planText.replace("sky", "rose"));
+  m.done();
+});
+
+test("a map's and a list's key says how many they hold, and their add names the item from the schema's title or the key in the singular", async () => {
+  schemaApp(plans);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText + "styles:\n  a:\n    fill: moss\n  b:\n    fill: sky\nsteps:\n  - name: dig\n" }));
+  await showForm(m);
+  assert.equal(m.box.querySelector("#document-at-styles > .ui-form-key").textContent, "styles · 2");
+  assert.equal(m.box.querySelector("#document-at-steps > .ui-form-key").textContent, "steps · 1");
+  assert.equal(buttonNamed(m, "Add a key to Styles").textContent, "+ add a style");
+  assert.equal(buttonNamed(m, "Add to Steps").textContent, "+ add a step");
+  assert.equal(m.box.querySelector("#document-at-look > .ui-form-key").textContent, "look", "a section of fixed keys has no count");
   m.done();
 });
 
