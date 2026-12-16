@@ -31,6 +31,6 @@
     "yaml": "^2.9.1"
   },
   "scripts": {
-    "test": "node --test react/index.test.js react/confirm.test.js react/license.test.js react/config.test.js react/cli-only.test.js test/kit.test.js && tsc -p react"
+    "test": "node --test react/index.test.js react/confirm.test.js react/license.test.js react/config.test.js react/yaml-editor.test.js react/cli-only.test.js test/kit.test.js && tsc -p react"
   }
 }
