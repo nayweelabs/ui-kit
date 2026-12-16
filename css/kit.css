@@ -471,7 +471,7 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-config-folds button:hover{color:var(--ui-accent)}
 .ui-config-hl{position:absolute;inset:0 0 0 5em;margin:0;padding:8px 10px calc(8px + 4em);overflow:hidden;font:inherit;line-height:inherit;tab-size:2;white-space:pre;color:var(--ui-ink);pointer-events:none}
 .ui-yh-key{color:var(--ui-accent)}
-.ui-yh-string{color:var(--ui-good)}
+.ui-yh-string,.ui-yh-text{color:var(--ui-good)}
 .ui-yh-number{color:var(--ui-warn)}
 .ui-yh-literal{color:var(--ui-info)}
 .ui-yh-comment{color:var(--ui-muted);font-style:italic}
@@ -488,7 +488,7 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-config-lines{border-radius:var(--ui-radius-md) 0 0 var(--ui-radius-md)}
 .ui-config-measure{position:absolute;visibility:hidden;white-space:pre}
 .ui-yh-bad{text-decoration:underline wavy var(--ui-bad);text-decoration-skip-ink:none;text-underline-offset:3px}
-.ui-config-pop,.ui-config-tip{position:absolute;z-index:3;box-sizing:border-box;border:1px solid var(--ui-rule-strong);border-radius:var(--ui-radius-md);background:var(--ui-surface);box-shadow:var(--ui-shadow-pop);color:var(--ui-ink);font-size:var(--ui-text-xs);line-height:1.5}
+.ui-config-pop,.ui-config-tip{position:absolute;z-index:3;box-sizing:border-box;border:1px solid var(--ui-rule-strong);border-radius:var(--ui-radius-md);background:var(--ui-surface);box-shadow:var(--ui-shadow-pop);color:var(--ui-ink);font-family:var(--ui-font);font-size:var(--ui-text-xs);line-height:1.5}
 .ui-config-pop{min-width:220px;max-width:340px;overflow:hidden}
 .ui-config-hints{display:grid;max-height:12.5em;margin:0;padding:4px;list-style:none;overflow:auto}
 .ui-config-hint{display:flex;align-items:center;gap:8px;padding:3px 8px;border-radius:var(--ui-radius-sm);cursor:pointer}
