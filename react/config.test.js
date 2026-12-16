@@ -262,6 +262,8 @@ const fileCheck = (...problems) => [200, { kind: "DocumentCheck", data: { apiVer
 const rest = () => act(async () => { await new Promise((r) => setTimeout(r, 350)); });
 const saveButton = (m) => m.box.querySelector(".ui-config-acts button[type=submit]");
 const hints = (m) => [...m.box.querySelectorAll(".ui-config-hint code")].map((c) => c.textContent);
+// ask presses Ctrl+Space, which opens the suggestions where no word is typed yet.
+const ask = (m) => act(async () => m.box.querySelector("textarea").dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: " ", code: "Space", ctrlKey: true })));
 const edit = async (text) => {
   door();
   const m = await mount(h(ConfigEditor, { file: { ...file, text: "" } }));
@@ -347,9 +349,12 @@ test("a check that fails never turns Save off", async () => {
 test("on a new line the suggestions are the keys not yet written there, required first, from both schemas", async () => {
   schemaApp(() => fileCheck());
   const m = await edit("port: 7790\n");
+  assert.deepEqual(hints(m), [], "a new line opens no list until a word is typed or Ctrl+Space asks");
+  await ask(m);
   assert.deepEqual(hints(m), ["theme", "confirm", "hosts"]);
   assert.equal(m.box.querySelector(".ui-config-hint").getAttribute("title"), "Colour scheme of the pages.");
   await type(m.box.querySelector("textarea"), "port: 7790\nconfirm:\n  ");
+  await ask(m);
   assert.deepEqual(hints(m), ["move", "delete"], "under a key the suggestions are that key's own, through its $ref");
   await type(m.box.querySelector("textarea"), "port: 7790\nconfirm:\n  move: name\n  d");
   assert.deepEqual(hints(m), ["delete"], "a typed start narrows them");
@@ -359,6 +364,7 @@ test("on a new line the suggestions are the keys not yet written there, required
 test("at a value the suggestions are its allowed values and examples, and picking one writes it at the caret", async () => {
   schemaApp(() => fileCheck());
   const m = await edit("theme:");
+  await ask(m);
   assert.deepEqual(hints(m), ["light", "dark"]);
   await act(async () => [...m.box.querySelectorAll(".ui-config-hint")].find((b) => b.querySelector("code").textContent === "dark").click());
   const area = m.box.querySelector("textarea");
@@ -366,6 +372,7 @@ test("at a value the suggestions are its allowed values and examples, and pickin
   assert.equal(document.activeElement, area);
   assert.equal(area.selectionStart, "theme: dark".length);
   await type(area, "port: ");
+  await ask(m);
   assert.deepEqual(hints(m), ["7790"]);
   m.done();
 });
@@ -373,6 +380,7 @@ test("at a value the suggestions are its allowed values and examples, and pickin
 test("a multi-line example is never a suggestion, as it cannot be written on the caret's line", async () => {
   schemaApp(() => fileCheck());
   const m = await edit("confirm:\n  delete:");
+  await ask(m);
   assert.deepEqual(hints(m), ["name", "yes-no", "never"]);
   m.done();
 });

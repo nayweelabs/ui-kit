@@ -28,6 +28,8 @@ const type = (el, value) => act(async () => {
 
 // bedSchema and pathSchema are invented DocumentSchema answers (contracts' mankit/v4 document-schema), one per document kind.
 const key = (area, init) => act(async () => area.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })));
+// ask presses Ctrl+Space, which opens the suggestions where no word is typed yet.
+const ask = (area) => key(area, { key: " ", code: "Space", ctrlKey: true });
 const garden = "example/garden/v1";
 const documentSchema = (kind, properties) => {
   const id = `https://schemas.example/garden/v1/${kind.toLowerCase()}.schema.json`;
@@ -244,11 +246,25 @@ test("the Form takes only the if/then/else branch that holds for the value, nest
   m.done();
 });
 
+test("a place not written holds no if that needs a key: a new empty document shows no then-fields, and a missing spec takes the else", async () => {
+  schemaApp(pieces);
+  let m = await mount(h(YamlEditor, { title: "Piece", name: "piece.yaml", text: "", kind: `${garden}:Plot` }));
+  await showForm(m);
+  assert.deepEqual(labels(m), ["apiVersion", "Kind", "Shape", "Width"], "no kind written takes neither kind's then, and no shape takes the else");
+  m.done();
+  for (const text of [`apiVersion: ${garden}\nkind: Plot\n`, `apiVersion: ${garden}\nkind: Plot\nspec:\n`]) {
+    m = await mount(h(YamlEditor, { title: "Piece", name: "piece.yaml", text }));
+    await showForm(m);
+    assert.deepEqual(labels(m), ["apiVersion", "Kind", "Shape", "Width", "Rows"], JSON.stringify(text) + ": a spec not written has no shape, so it takes the else");
+    m.done();
+  }
+});
+
 test("the YAML view suggests only the keys of the branch that holds", async () => {
   schemaApp(pieces);
   const text = `apiVersion: ${garden}\nkind: Plot\nspec:\n  shape: round\n`;
   const m = await mount(h(YamlEditor, { title: "Piece", name: "piece.yaml", text }));
-  await type(m.box.querySelector("textarea"), text + "  ");
+  await type(m.box.querySelector("textarea"), text + "  r");
   assert.deepEqual([...m.box.querySelectorAll(".ui-config-hint code")].map((c) => c.textContent), ["radius", "rows"]);
   m.done();
 });
@@ -296,11 +312,24 @@ test("a choice of up to five values is a segmented choice, a longer one a select
   assert.equal(shade.getAttribute("aria-labelledby"), fieldOf(m, "Shade").querySelector("label").id);
   assert.equal(fieldOf(m, "Size").querySelectorAll("select option").length, 8, "Not set and the seven sizes");
   assert.equal(fieldOf(m, "Bold").querySelector("[role=switch]").getAttribute("aria-checked"), "false");
+  const radios = () => [...fieldOf(m, "Shade").querySelectorAll("[role=radio]")];
+  assert.deepEqual(radios().map((b) => b.tabIndex), [-1, 0, -1], "one tab stop, on the chosen value");
   await act(async () => shade.querySelector("[data-value=dark]").click());
   assert.equal(fieldOf(m, "Shade").querySelector("[aria-checked=true]").textContent, "dark");
   await act(async () => fieldOf(m, "Shade").querySelector("[data-value=dark]").click());
+  assert.equal(fieldOf(m, "Shade").querySelector("[aria-checked=true]").textContent, "dark", "the chosen value chosen again stays chosen");
+  radios()[2].focus();
+  await key(radios()[2], { key: "ArrowRight" });
+  assert.equal(fieldOf(m, "Shade").querySelector("[aria-checked=true]").textContent, "light", "the arrows choose the next value, round the end");
+  assert.equal(document.activeElement, radios()[0]);
+  await key(radios()[0], { key: "ArrowUp" });
+  assert.equal(fieldOf(m, "Shade").querySelector("[aria-checked=true]").textContent, "dark");
+  await act(async () => buttonNamed(m, "Clear Shade").click());
+  assert.equal(fieldOf(m, "Shade").querySelector("[aria-checked=true]") === null, true);
+  assert.equal(buttonNamed(m, "Clear Shade") === null, true, "an unset choice has nothing to clear");
+  assert.deepEqual(radios().map((b) => b.tabIndex), [0, -1, -1], "with none chosen the first is the tab stop");
   await act(async () => m.box.querySelector(".ui-seg button:last-child").click());
-  assert.equal(textOf(m), `apiVersion: ${garden}\nkind: Plan\nlook:\n  colour: sky\n`, "the chosen value chosen again is unset");
+  assert.equal(textOf(m), `apiVersion: ${garden}\nkind: Plan\nlook:\n  colour: sky\n`, "Clear unsets the value");
   m.done();
 });
 
@@ -308,6 +337,9 @@ test("a map asks the key to add and writes it, and a list of sections adds a num
   schemaApp(plans);
   const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText }));
   await showForm(m);
+  await act(async () => buttonNamed(m, "Add a key to Styles").click());
+  await key(m.box.querySelector('input[aria-label="Key to add to Styles"]'), { key: "Escape" });
+  assert.equal(m.box.querySelector(".ui-form-adding") === null, true, "Escape puts the key away");
   await act(async () => buttonNamed(m, "Add a key to Styles").click());
   const add = () => [...m.box.querySelectorAll(".ui-form-adding button")].find((b) => b.textContent === "Add");
   assert.equal(add().disabled, true, "no key, nothing to add");
@@ -327,12 +359,14 @@ test("the app's values are suggested in YAML with their swatch and doc, only whe
   const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText, values: appValues }));
   const area = m.box.querySelector("textarea");
   await type(area, planText.replace("colour: sky\n", "colour:"));
+  await ask(area);
   const hints = () => [...m.box.querySelectorAll(".ui-config-hint")];
   assert.deepEqual(hints().map((b) => [b.querySelector("code").textContent, b.title]), [["sky", "a pale blue"], ["Moss", ""]]);
   assert.equal(hints()[0].querySelector(".ui-form-swatch").style.background, "rgb(138, 180, 216)");
   await act(async () => hints()[1].click());
   assert.equal(area.value, planText.replace("colour: sky\n", "colour: moss"));
   await type(area, `apiVersion: ${garden}\nkind: Plan\nlook:\n  shade:`);
+  await ask(area);
   assert.deepEqual(hints().map((b) => b.querySelector("code").textContent), ["light", "mid", "dark"], "the schema's values win");
   m.done();
 });
@@ -361,6 +395,10 @@ test("the Form offers the app's values in a combobox with their swatches and doc
   assert.equal(input().getAttribute("aria-activedescendant"), options()[1].id);
   await key(input(), { key: "Escape" });
   assert.equal(input().getAttribute("aria-expanded"), "false");
+  assert.equal(input().getAttribute("aria-controls"), null, "a closed list is named by no control");
+  const enter = new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  await act(async () => input().dispatchEvent(enter));
+  assert.equal(enter.defaultPrevented, true, "Enter with the list closed does not Save");
   await type(input(), "rose");
   assert.equal(fieldOf(m, "Colour").querySelector(".ui-form-swatch"), null, "a value the app does not give has no swatch");
   await act(async () => m.box.querySelector(".ui-seg button:last-child").click());
@@ -465,6 +503,8 @@ test("the suggestions are a list at the caret: the arrows choose one, Enter or T
   const options = () => [...m.box.querySelectorAll(".ui-config-pop [role=option]")];
   const chosen = () => m.box.querySelector(".ui-config-pop [aria-selected=true] code").textContent;
   await type(area, planText.replace("colour: sky\n", "colour:"));
+  assert.equal(m.box.querySelector(".ui-config-pop") === null, true, "no word typed, no list");
+  await ask(area);
   assert.equal(m.box.querySelector(".ui-config-pop [role=listbox]").id, area.getAttribute("aria-controls"));
   assert.equal(area.getAttribute("aria-activedescendant"), options()[0].id);
   assert.equal(m.box.querySelector(".ui-config-doc").textContent, "a pale blue");
@@ -479,6 +519,7 @@ test("the suggestions are a list at the caret: the arrows choose one, Enter or T
   assert.equal(area.value, planText.replace("colour: sky\n", "colour: moss"));
   assert.equal(m.box.querySelector(".ui-config-pop") === null, true, "a value as written offers nothing");
   await type(area, planText.replace("  colour: sky\n", "  "));
+  await ask(area);
   assert.deepEqual(options().map((o) => [o.querySelector("code").textContent, (o.querySelector(".ui-config-type") || {}).textContent]), [["size", undefined], ["bold", "boolean"], ["colour", "string"]], "a choice with no type names none");
   let heard = 0;
   const outside = () => heard++;
@@ -487,6 +528,7 @@ test("the suggestions are a list at the caret: the arrows choose one, Enter or T
   document.removeEventListener("keydown", outside);
   assert.equal(m.box.querySelector(".ui-config-pop") === null, true);
   assert.equal(heard, 0, "Escape closes the list and nothing else");
+  await act(async () => area.focus());
   await act(async () => {
     area.setSelectionRange(area.value.length - 1, area.value.length - 1);
     area.dispatchEvent(new window.KeyboardEvent("keyup", { bubbles: true }));
@@ -495,8 +537,16 @@ test("the suggestions are a list at the caret: the arrows choose one, Enter or T
     area.setSelectionRange(area.value.length, area.value.length);
     area.dispatchEvent(new window.KeyboardEvent("keyup", { bubbles: true }));
   });
+  assert.equal(m.box.querySelector(".ui-config-pop") === null, true, "focus and caret moves open no list");
+  for (const name of ["Enter", "Tab"]) {
+    const press = new window.KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
+    await act(async () => area.dispatchEvent(press));
+    assert.equal(press.defaultPrevented, false, "with no list " + name + " is the text area's own");
+  }
+  await type(area, planText.replace("  colour: sky\n", "  s"));
+  assert.deepEqual(options().map((o) => o.querySelector("code").textContent), ["size"]);
   await key(area, { key: "Tab" });
-  assert.equal(area.value, planText.replace("  colour: sky\n", "  size: "), "a moved caret opens the list again, and Tab puts one in");
+  assert.equal(area.value, planText.replace("  colour: sky\n", "  size: "), "a typed word opens the list, and Tab puts one in");
   m.done();
 });
 
@@ -522,6 +572,14 @@ test("the pointer on a key shows its name, type, description and example in a po
   await point(2, 1);
   await point(2, 30);
   assert.equal(m.box.querySelector(".ui-config-tip") === null, true, "past the line's end is no key");
+  await act(async () => {
+    area.focus();
+    area.setSelectionRange(bed.indexOf("plant") + 5, bed.indexOf("plant") + 5);
+    area.dispatchEvent(new window.KeyboardEvent("keyup", { bubbles: true }));
+  });
+  assert.equal(m.box.querySelector(".ui-config-tip[role=tooltip] code").textContent, "plant", "the caret at a key shows the same help, for the keyboard");
+  await act(async () => area.blur());
+  assert.equal(m.box.querySelector(".ui-config-tip") === null, true, "and it goes with the focus");
   m.done();
 });
 
