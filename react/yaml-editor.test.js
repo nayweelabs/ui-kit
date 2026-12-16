@@ -1,6 +1,7 @@
 // Tests YamlEditor in a browser-like DOM (jsdom): it asks the app's schema and check routes by the text's header, and the app gives the text and writes it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 
 const dom = new JSDOM("<!doctype html><body></body>", { url: "http://localhost/" });
@@ -215,5 +216,213 @@ test("Save and Reload are off when the app gives no onSave or onReload, and busy
   await press(m.box.querySelector("form"), saveButton(m));
   await settle();
   assert.deepEqual(saves, []);
+  m.done();
+});
+
+// pieceSchema is an invented schema whose fields hang on if/then/else: a Fence has spec.from and spec.to, a Plot spec.rows, and a round spec a radius, else a width.
+const pieceId = "https://schemas.example/garden/v1/piece.schema.json";
+const pieceSchema = (kind) => ({ kind: "DocumentSchema", errors: [], data: { apiVersion: garden, kind, schema: pieceId,
+  schemas: { [pieceId]: JSON.parse(readFileSync(new URL("../testdata/branch-schema.json", import.meta.url), "utf8")) } } });
+const pieces = { [`${garden}:Fence`]: pieceSchema("Fence"), [`${garden}:Plot`]: pieceSchema("Plot") };
+const showForm = (m) => act(async () => m.box.querySelector(".ui-seg button:first-child").click());
+const labels = (m) => [...m.box.querySelectorAll(".ui-field label")].map((l) => l.textContent);
+
+test("the Form takes only the if/then/else branch that holds for the value, nested ones too, and follows the value as it changes", async () => {
+  schemaApp(pieces);
+  const text = `apiVersion: ${garden}\nkind: Plot\nspec:\n  shape: square\n`;
+  const m = await mount(h(YamlEditor, { title: "Piece", name: "piece.yaml", text }));
+  await showForm(m);
+  assert.deepEqual(labels(m), ["apiVersion", "Kind", "Shape", "Width", "Rows"]);
+  await act(async () => m.box.querySelector("[role=radio][data-value=round]").click());
+  assert.ok(labels(m).includes("Radius") && !labels(m).includes("Width"), "a round spec has a radius and no width");
+  await act(async () => m.box.querySelector("[role=radio][data-value=Fence]").click());
+  // A new kind is a new header, so its schema is read when the change rests.
+  await rest();
+  await settle();
+  assert.deepEqual(labels(m), ["apiVersion", "Kind", "Shape", "Radius", "From", "To"]);
+  m.done();
+});
+
+test("the YAML view suggests only the keys of the branch that holds", async () => {
+  schemaApp(pieces);
+  const text = `apiVersion: ${garden}\nkind: Plot\nspec:\n  shape: round\n`;
+  const m = await mount(h(YamlEditor, { title: "Piece", name: "piece.yaml", text }));
+  await type(m.box.querySelector("textarea"), text + "  ");
+  assert.deepEqual([...m.box.querySelectorAll(".ui-config-hint code")].map((c) => c.textContent), ["radius", "rows"]);
+  m.done();
+});
+
+// planSchema is an invented board document with a field of each look the plan draws: a section, a short and a long choice, a switch, a map, a list of sections and a free text.
+const planSchema = documentSchema("Plan", {
+  apiVersion: { type: "string" }, kind: { type: "string" },
+  look: { type: "object", title: "Look", properties: {
+    shade: { title: "Shade", enum: ["light", "mid", "dark"] },
+    size: { title: "Size", enum: ["xs", "s", "m", "l", "xl", "2xl", "3xl"] },
+    bold: { title: "Bold", type: "boolean" },
+    colour: { title: "Colour", type: "string" },
+  } },
+  styles: { type: "object", title: "Styles", additionalProperties: { type: "object", properties: { fill: { title: "Fill", type: "string" } } } },
+  steps: { type: "array", title: "Steps", items: { type: "object", title: "Step", properties: { name: { title: "Name", type: "string" } } } },
+});
+const planText = `apiVersion: ${garden}\nkind: Plan\nlook:\n  shade: mid\n  colour: sky\n`;
+const plans = { [`${garden}:Plan`]: planSchema };
+const fieldOf = (m, label) => [...m.box.querySelectorAll("#document-form label")].find((l) => l.textContent === label).parentElement;
+const textOf = (m) => m.box.querySelector("textarea").value;
+const buttonNamed = (m, label) => m.box.querySelector(`button[aria-label="${label}"]`);
+// appValues gives the app's colours with their swatches, and values for a choice the schema already lists, which must not be used.
+const appValues = (path) => ({ "look.colour": [{ value: "sky", swatch: "#8ab4d8", doc: "a pale blue" }, { value: "moss", label: "Moss", swatch: "#6b8f5e" }], "look.shade": [{ value: "pink" }] })[path.join(".")];
+
+test("the Form draws each section as a card headed by its title with the YAML key at the right, and each field with its key under the label", async () => {
+  schemaApp(plans);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText }));
+  await showForm(m);
+  const look = m.box.querySelector("#document-at-look");
+  assert.equal(look.tagName, "FIELDSET");
+  assert.ok(look.classList.contains("ui-card"));
+  assert.equal(look.querySelector("legend").textContent, "Look");
+  assert.equal(look.querySelector(":scope > .ui-form-key").textContent, "look");
+  assert.equal(fieldOf(m, "Shade").querySelector(".ui-form-key").textContent, "shade");
+  assert.equal(m.box.querySelector("#document-at- .ui-form-head").textContent, "plan.yaml", "the top's own fields are a card under the document's name");
+  m.done();
+});
+
+test("a choice of up to five values is a segmented choice, a longer one a select, and a boolean a switch", async () => {
+  schemaApp(plans);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText }));
+  await showForm(m);
+  const shade = fieldOf(m, "Shade").querySelector("[role=radiogroup]");
+  assert.deepEqual([...shade.querySelectorAll("[role=radio]")].map((b) => [b.textContent, b.getAttribute("aria-checked")]), [["light", "false"], ["mid", "true"], ["dark", "false"]]);
+  assert.equal(shade.getAttribute("aria-labelledby"), fieldOf(m, "Shade").querySelector("label").id);
+  assert.equal(fieldOf(m, "Size").querySelectorAll("select option").length, 8, "Not set and the seven sizes");
+  assert.equal(fieldOf(m, "Bold").querySelector("[role=switch]").getAttribute("aria-checked"), "false");
+  await act(async () => shade.querySelector("[data-value=dark]").click());
+  assert.equal(fieldOf(m, "Shade").querySelector("[aria-checked=true]").textContent, "dark");
+  await act(async () => fieldOf(m, "Shade").querySelector("[data-value=dark]").click());
+  await act(async () => m.box.querySelector(".ui-seg button:last-child").click());
+  assert.equal(textOf(m), `apiVersion: ${garden}\nkind: Plan\nlook:\n  colour: sky\n`, "the chosen value chosen again is unset");
+  m.done();
+});
+
+test("a map asks the key to add and writes it, and a list of sections adds a numbered item", async () => {
+  schemaApp(plans);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText }));
+  await showForm(m);
+  await act(async () => buttonNamed(m, "Add a key to Styles").click());
+  const add = () => [...m.box.querySelectorAll(".ui-form-adding button")].find((b) => b.textContent === "Add");
+  assert.equal(add().disabled, true, "no key, nothing to add");
+  await type(m.box.querySelector('input[aria-label="Key to add to Styles"]'), "accent");
+  await act(async () => add().click());
+  await type(fieldOf(m, "Fill").querySelector("input"), "moss");
+  assert.equal(m.box.querySelector("#document-at-styles-accent legend").textContent, "accent");
+  await act(async () => buttonNamed(m, "Add to Steps").click());
+  assert.equal(m.box.querySelector("#document-at-steps-0 legend").textContent, "Step 1");
+  await act(async () => m.box.querySelector(".ui-seg button:last-child").click());
+  assert.equal(textOf(m), planText + "styles:\n  accent:\n    fill: moss\nsteps:\n  - {}\n");
+  m.done();
+});
+
+test("the app's values are suggested in YAML with their swatch and doc, only where the schema lists none, and picking one writes it", async () => {
+  schemaApp(plans);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText, values: appValues }));
+  const area = m.box.querySelector("textarea");
+  await type(area, planText.replace("colour: sky\n", "colour:"));
+  const hints = () => [...m.box.querySelectorAll(".ui-config-hint")];
+  assert.deepEqual(hints().map((b) => [b.querySelector("code").textContent, b.title]), [["sky", "a pale blue"], ["Moss", ""]]);
+  assert.equal(hints()[0].querySelector(".ui-form-swatch").style.background, "rgb(138, 180, 216)");
+  await act(async () => hints()[1].click());
+  assert.equal(area.value, planText.replace("colour: sky\n", "colour: moss"));
+  await type(area, `apiVersion: ${garden}\nkind: Plan\nlook:\n  shade:`);
+  assert.deepEqual(hints().map((b) => b.querySelector("code").textContent), ["light", "mid", "dark"], "the schema's values win");
+  m.done();
+});
+
+test("the Form offers the app's values in the field, and shows the swatch of the one written", async () => {
+  schemaApp(plans);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText, values: appValues }));
+  await showForm(m);
+  const input = fieldOf(m, "Colour").querySelector("input");
+  assert.deepEqual([...m.box.querySelectorAll(`#${input.getAttribute("list")} option`)].map((o) => o.value), ["sky", "moss"]);
+  assert.equal(fieldOf(m, "Colour").querySelector(".ui-input .ui-form-swatch").style.background, "rgb(138, 180, 216)");
+  await type(input, "rose");
+  assert.equal(fieldOf(m, "Colour").querySelector(".ui-form-swatch"), null, "a value the app does not give has no swatch");
+  m.done();
+});
+
+const folding = "look:\n  shade: dark\n  bold: true\ntitle: Plan\n";
+const key = (area, init) => act(async () => area.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })));
+
+test("a block folds from its gutter button, and an edit of the folded text keeps the lines folded away", async () => {
+  app(notFound);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: folding }));
+  assert.deepEqual([...m.box.querySelectorAll(".ui-config-folds button")].map((b) => [b.getAttribute("aria-label"), b.tabIndex]), [["Fold the block at line 1", -1]]);
+  await act(async () => buttonNamed(m, "Fold the block at line 1").click());
+  assert.equal(textOf(m), "look:\ntitle: Plan\n");
+  assert.deepEqual([...m.box.querySelectorAll(".ui-config-lines li")].map((li) => li.textContent), ["1", "4", "5"]);
+  assert.equal(m.box.querySelector(".ui-yh-fold").textContent, " ⋯ 2 lines");
+  await type(m.box.querySelector("textarea"), "look:\ntitle: Plot\n");
+  await act(async () => buttonNamed(m, "Show the 2 lines under line 1").click());
+  assert.equal(textOf(m), folding.replace("Plan", "Plot"));
+  m.done();
+});
+
+test("Ctrl+Alt+[ folds the block the caret is in and Ctrl+Alt+] opens it; Ctrl+/ comments the caret's lines out and back in", async () => {
+  app(notFound);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: folding }));
+  const area = m.box.querySelector("textarea");
+  area.setSelectionRange(10, 10);
+  await key(area, { key: "[", code: "BracketLeft", ctrlKey: true, altKey: true });
+  assert.equal(area.value, "look:\ntitle: Plan\n");
+  assert.equal(area.selectionStart, 0, "the caret goes to the folded line");
+  await key(area, { key: "]", code: "BracketRight", metaKey: true, altKey: true });
+  assert.equal(area.value, folding);
+  area.setSelectionRange(10, 25);
+  await key(area, { key: "/", ctrlKey: true });
+  assert.equal(area.value, "look:\n  # shade: dark\n  # bold: true\ntitle: Plan\n");
+  await key(area, { key: "/", metaKey: true });
+  assert.equal(area.value, folding);
+  m.done();
+});
+
+test("the YAML view colours keys, values and comments", async () => {
+  app(notFound);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: "# a plan\nsize: 3\nname: \"Plan\"\nbold: true\n" }));
+  const kinds = (kind) => [...m.box.querySelectorAll(".ui-config-hl .ui-yh-" + kind)].map((s) => s.textContent);
+  assert.deepEqual(kinds("key"), ["size", "name", "bold"]);
+  assert.deepEqual(kinds("number"), ["3"]);
+  assert.deepEqual(kinds("string"), ["\"Plan\""]);
+  assert.deepEqual(kinds("literal"), ["true"]);
+  assert.deepEqual(kinds("comment"), ["# a plan"]);
+  assert.equal(m.box.querySelector(".ui-config-hl").textContent, m.box.querySelector("textarea").value, "the colours lie under the text, letter for letter");
+  m.done();
+});
+
+test("a problem's line opens the folds first, so the line can be selected", async () => {
+  app(notFound);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: folding, onSave: async () => ({ errors: [{ detail: "bold is off here", at: [{ line: 3 }] }] }) }));
+  await act(async () => buttonNamed(m, "Fold the block at line 1").click());
+  await press(m.box.querySelector("form"), saveButton(m));
+  await settle();
+  await act(async () => m.box.querySelector(".ui-config-at").click());
+  const area = m.box.querySelector("textarea");
+  assert.equal(area.value, folding);
+  assert.equal(area.value.slice(area.selectionStart, area.selectionEnd), "  bold: true");
+  m.done();
+});
+
+test("onDirty tells the app whether the text differs from the one given or saved", async () => {
+  app(notFound);
+  const heard = [];
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: folding, onDirty: (d) => heard.push(d), onSave: async (text) => ({ text }) }));
+  assert.deepEqual(heard, [false]);
+  const area = m.box.querySelector("textarea");
+  await type(area, folding + "# mine\n");
+  await type(area, folding + "# mine, more\n");
+  assert.deepEqual(heard, [false, true], "said once per change of state, not per key");
+  await type(area, folding);
+  assert.deepEqual(heard, [false, true, false]);
+  await type(area, folding + "# kept\n");
+  await press(m.box.querySelector("form"), saveButton(m));
+  await settle();
+  assert.deepEqual(heard, [false, true, false, true, false], "a saved text is no longer an edit");
   m.done();
 });

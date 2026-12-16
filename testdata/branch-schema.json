@@ -1,0 +1,35 @@
+{
+  "$id": "https://schemas.example/garden/v1/piece.schema.json",
+  "title": "Piece",
+  "type": "object",
+  "required": ["apiVersion", "kind"],
+  "properties": {
+    "apiVersion": { "type": "string" },
+    "kind": { "title": "Kind", "enum": ["Fence", "Plot"] },
+    "spec": { "$ref": "#/$defs/spec" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "Fence" } }, "required": ["kind"] },
+      "then": { "properties": { "spec": { "properties": { "from": { "title": "From", "type": "string" }, "to": { "title": "To", "type": "string" } } } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "Plot" } }, "required": ["kind"] },
+      "then": { "properties": { "spec": { "properties": { "rows": { "title": "Rows", "type": "integer" } } } } }
+    }
+  ],
+  "$defs": {
+    "spec": {
+      "title": "Spec",
+      "type": "object",
+      "properties": { "shape": { "title": "Shape", "enum": ["round", "square"] } },
+      "allOf": [
+        {
+          "if": { "properties": { "shape": { "const": "round" } }, "required": ["shape"] },
+          "then": { "properties": { "radius": { "title": "Radius", "type": "number" } } },
+          "else": { "properties": { "width": { "title": "Width", "type": "number" } } }
+        }
+      ]
+    }
+  }
+}

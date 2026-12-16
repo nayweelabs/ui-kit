@@ -432,8 +432,8 @@ test("with a schema the Form view draws a field of each kind, labelled and hinte
   assert.equal(fieldOf(m, "Name").querySelector("input").value, "Alpha");
   assert.equal(fieldOf(m, "Name").querySelector(".ui-hint").textContent, "Shown in the top bar.");
   assert.equal(fieldOf(m, "Port").querySelector("input").value, "");
-  assert.deepEqual([...fieldOf(m, "Theme").querySelectorAll("option")].map((o) => o.textContent), ["Not set", "light", "dark"]);
-  assert.equal(fieldOf(m, "Theme").querySelector("select").selectedOptions[0].textContent, "dark");
+  assert.deepEqual([...fieldOf(m, "Theme").querySelectorAll("[role=radio]")].map((o) => o.textContent), ["light", "dark"], "a few values are a segmented choice");
+  assert.equal(fieldOf(m, "Theme").querySelector("[aria-checked=true]").textContent, "dark");
   assert.equal(fieldOf(m, "Accent").querySelector("input[type=color]").value, "#3a6ea5", "a hex pattern makes a colour field");
   assert.equal(fieldOf(m, "Ink").querySelector("input[type=color]").hasAttribute("data-empty"), true, "format color makes one too, drawn empty while unset");
   assert.equal(fieldOf(m, "Accent").querySelector("input[type=color]").hasAttribute("data-empty"), false);
@@ -441,7 +441,7 @@ test("with a schema the Form view draws a field of each kind, labelled and hinte
   const sections = [...m.box.querySelectorAll("#config-file-form fieldset")];
   assert.deepEqual(sections.map((f) => f.querySelector("legend").textContent), ["Confirm", "Hosts"]);
   assert.equal(sections[0].querySelector(".ui-hint").textContent, "How each change asks.");
-  assert.equal(fieldOf(m, "Move").querySelector("select").selectedOptions[0].textContent, "yes-no");
+  assert.equal(fieldOf(m, "Move").querySelector("[aria-checked=true]").textContent, "yes-no");
   assert.equal(fieldOf(m, "Item 1").querySelector("input").value, "alpha.example");
   assert.equal(sections[1].querySelector("button").textContent, "+ add");
   m.done();
@@ -452,8 +452,7 @@ test("editing fields writes the YAML text and keeps its comments and order", asy
   await type(fieldOf(m, "Name").querySelector("input"), "Beta");
   await type(fieldOf(m, "Port").querySelector("input"), "7790");
   await act(async () => fieldOf(m, "Open at start").querySelector("[role=switch]").click());
-  const move = fieldOf(m, "Move").querySelector("select");
-  await act(async () => { move.value = "0"; move.dispatchEvent(new window.Event("change", { bubbles: true })); });
+  await act(async () => fieldOf(m, "Move").querySelector("[data-value=name]").click());
   await act(async () => [...m.box.querySelectorAll("#config-file-form fieldset")][1].querySelector("button").click());
   await type(fieldOf(m, "Item 2").querySelector("input"), "beta.example");
   await toYaml(m);
@@ -524,8 +523,7 @@ test("list items are numbered, under the items' own title when they have one", a
 test("a field under a parent written empty makes the parent a mapping and keeps its comment", async () => {
   for (const [text, want] of [["confirm:\n", "confirm:\n  move: name\n"], ["confirm: # note\n", "confirm:\n  # note\n  move: name\n"]]) {
     const m = await formEdit(text);
-    const move = fieldOf(m, "Move").querySelector("select");
-    await act(async () => { move.value = "0"; move.dispatchEvent(new window.Event("change", { bubbles: true })); });
+    await act(async () => fieldOf(m, "Move").querySelector("[data-value=name]").click());
     await toYaml(m);
     assert.equal(m.box.querySelector("textarea").value, want);
     m.done();
