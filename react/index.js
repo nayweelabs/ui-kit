@@ -745,9 +745,11 @@ function schemaAt(bundle, path, value) {
     if (own(s, "const") && !same(s.const, v)) return false;
     if (Array.isArray(s.enum) && !s.enum.some((e) => same(e, v))) return false;
     if (s.type && (v === undefined || ![].concat(s.type).some((t) => typeIs(t, v)))) return false;
-    if (typeIs("object", v)) {
-      if (Array.isArray(s.required) && !s.required.every((k) => Object.hasOwn(v, k))) return false;
-      if (s.properties && Object.entries(s.properties).some(([k, sub]) => Object.hasOwn(v, k) && !holds(sub, base, v[k]))) return false;
+    // A place not written (or an empty text) is read as an empty map here, so a required key it lacks takes the else, as it will once the section exists.
+    const o = v === undefined || v === null ? {} : v;
+    if (typeIs("object", o)) {
+      if (Array.isArray(s.required) && !s.required.every((k) => Object.hasOwn(o, k))) return false;
+      if (s.properties && Object.entries(s.properties).some(([k, sub]) => Object.hasOwn(o, k) && !holds(sub, base, o[k]))) return false;
     }
     if (typeof v === "string" && typeof s.pattern === "string") {
       try {
