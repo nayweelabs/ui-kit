@@ -106,15 +106,17 @@ export interface ConfigEditorProps extends CliOnlyProps { id?: string; kind?: st
 export interface SavePlace { line?: number; path?: string }
 /** One problem of a 400 (contracts' Problem): its detail and the places it names. */
 export interface SaveProblem { detail?: string; message?: string; at?: SavePlace[] }
-/** What the app's save or reload answers: the text as it is now, a 400's problems, a 409's detail, or any other problem's detail; nothing leaves the editor as it is. */
 /** One value the app offers for a place: value is written, label shows (default value), swatch is a CSS colour shown beside it, doc says what it means. */
 export interface Suggestion { value: string; label?: string; swatch?: string; doc?: string }
+/** What the app's save or reload answers: the text as it is now, a 400's problems, a 409's detail, or any other problem's detail; nothing leaves the editor as it is. */
 export type SaveAnswer = { text: string } | { errors: SaveProblem[] } | { changed: string } | { problem: string } | void;
 /** title heads the section, path shows where the text is kept, name names the text (its file name), what names the document in the texts (default name). The schema is read by kind when given, else by the text's header
  * (apiVersion and kind), from GET <schemas>?kind=<apiVersion>:<kind> (default /api/schemas), again when the header changes, and the text is checked through POST <schemas>/check, with ?kind= when kind is given,
  * so the server refuses a header that names another kind (shown as a note, Save stays on); with no schema it is a plain editor. text is read once, when the editor mounts; onReload's answer replaces it.
  * The editor never writes: onSave gets the text and the text it replaces; Save and Reload are off without them. busy marks a save the app has out. form: false keeps the Form view off.
- * values gives the app's suggestions for a place (its keys and list indexes from the document root) whose schema lists no values; the YAML view offers them and the Form's input lists them, with a swatch when one is given.
+ * The YAML view lists suggestions at the caret (the arrows choose, Enter or Tab puts one in, Escape closes the list), shows a key's type, description and example under the pointer, underlines each error on its line,
+ * counts the errors or changes at its foot, and has Cancel, which puts back the text it was given or last saved. The Form's maps and lists count their items, and their add names the item from the schema.
+ * values gives the app's suggestions for a place (its keys and list indexes from the document root) whose schema lists no values; the YAML view lists them and the Form's field is a combobox of them, with a swatch when one is given.
  * onDirty is told whether the text differs from the text the editor was given or last saved, each time that changes, so the app can ask before it closes the editor. */
 export interface YamlEditorProps { id?: string; title: string; path?: string; name: string; what?: string; text?: string; schemas?: string; kind?: string; form?: boolean;
   values?: (path: (string | number)[]) => Suggestion[] | undefined; onDirty?: (dirty: boolean) => void;
