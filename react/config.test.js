@@ -258,6 +258,19 @@ test("an app with no schema route keeps today's editor: no check is sent and Sav
   m.done();
 });
 
+test("the kind prop asks the schema and the check by that kind, version and all", async () => {
+  schemaApp(() => fileCheck());
+  door();
+  const m = await mount(h(ConfigEditor, { file: { ...file, text: "" }, kind: "example/app/config/v2:Config" }));
+  await settle();
+  await type(m.box.querySelector("textarea"), "theme: dark\n");
+  await rest();
+  await settle();
+  const kind = "?kind=" + encodeURIComponent("example/app/config/v2:Config");
+  assert.deepEqual(schemas.sent.map((r) => r.method + " " + r.url), ["GET /api/schemas" + kind, "POST /api/schemas/check" + kind]);
+  m.done();
+});
+
 test("after a pause in typing the text is checked; its problems mark their lines and turn Save off until a check finds none", async () => {
   schemaApp((text) => (text.includes("nope") ? fileCheck({ line: 2, path: "/port", detail: "port must be a whole number" }, { line: 0, path: "", detail: "theme is missing" }) : fileCheck()));
   const m = await edit("theme: dark\nport: nope\n");

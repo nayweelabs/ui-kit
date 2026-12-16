@@ -191,6 +191,18 @@ test("the kind the app gives is sent on the schema read and the check even when 
   m.done();
 });
 
+test("a save that throws, and a reload that answers a problem, show their detail", async () => {
+  app(notFound);
+  const m = await mount(h(YamlEditor, { title: "Bed", name: "bed.yaml", text: "plant: fern\n", onSave: async () => { throw new Error("the disk is full"); }, onReload: async () => ({ problem: "the bed cannot be read" }) }));
+  await press(m.box.querySelector("form"), saveButton(m));
+  await settle();
+  assert.equal(m.box.querySelector("[role=alert]").textContent, "the disk is full");
+  await act(async () => reloadButton(m).click());
+  await settle();
+  assert.equal(m.box.querySelector("[role=alert]").textContent, "the bed cannot be read");
+  m.done();
+});
+
 test("Save and Reload are off when the app gives no onSave or onReload, and busy marks a save the app has out and holds presses", async () => {
   app(notFound);
   let m = await mount(h(YamlEditor, { title: "Bed", name: "bed.yaml", text: "plant: fern\n" }));
