@@ -22,7 +22,7 @@ export const page = (
     <ConfigEditor />
     <ConfigEditor id="settings-config" file={{ path: "/home/ada/.config/example/config.yaml", text: "port: 7790\n", version: "", hidden: "<hidden>" }} errors={[{ line: 1, detail: "port: out of range" }, { detail: "the app's check failed" }]} changed="nothing was written: the config changed since it was read" onSaved={(f) => f.version} />
     <ConfigEditor problem="config.yaml line 4: the key port is written twice" />
-    <YamlEditor title="Bed" name="bed.yaml" text="plant: fern\n" kind="example.test/garden/v1:Bed" form={false} onSave={async (text, replaces) => (text === replaces ? undefined : { errors: [{ detail: "plant must be fern or moss", at: [{ line: 1 }] }] })} onReload={() => ({ text: "plant: moss\n" })} />
+    <YamlEditor title="Bed" name="bed.yaml" text="plant: fern\n" kind="example/garden/v1:Bed" form={false} onSave={async (text, replaces) => (text === replaces ? undefined : { errors: [{ detail: "plant must be fern or moss", at: [{ line: 1 }] }] })} onReload={() => ({ text: "plant: moss\n" })} />
     <LicenseFeatures switches />
     <LicenseFeatures switches={{ onSwitched: () => {} }} />
     {/* @ts-expect-error the switches post to mankit's feature routes, never an app address */}

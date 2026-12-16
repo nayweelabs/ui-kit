@@ -224,7 +224,7 @@ const baseSchema = { $id: base, type: "object", required: ["port"],
   properties: { port: { type: "integer", description: "Port the server listens on.", examples: [7790] }, confirm: { $ref: "#/$defs/confirm" }, hosts: { type: "array", items: { enum: ["alpha.example", "beta.example"] } } },
   $defs: { confirm: { type: "object", description: "How each change asks.", properties: { move: { $ref: "#/$defs/style", description: "How a move asks." }, delete: { $ref: "#/$defs/style", examples: ["name", "first line\nsecond line"] } } },
     style: { type: "string", enum: ["name", "yes-no", "never"] } } };
-const bundle = { apiVersion: "example.test/app/config/v1", kind: "Config", schema: root + "#/$defs/file", schemas: {
+const bundle = { apiVersion: "example/app/config/v1", kind: "Config", schema: root + "#/$defs/file", schemas: {
   [root]: { $id: root, $defs: { file: { type: "object", allOf: [{ $ref: older }], required: ["theme"], unevaluatedProperties: false,
     properties: { theme: { description: "Colour scheme of the pages.", enum: ["light", "dark"] } } } } },
   [base]: baseSchema,
@@ -235,7 +235,7 @@ const schemaApp = (check, given = bundle) => {
   schemas.reset();
   schemas.answer = (url, opts) => (opts.method === "POST" ? check(JSON.parse(opts.body).text) : [200, { kind: "DocumentSchema", data: given, errors: [] }]);
 };
-const fileCheck = (...problems) => [200, { kind: "DocumentCheck", data: { apiVersion: "example.test/app/config/v1", kind: "Config", problems }, errors: [] }];
+const fileCheck = (...problems) => [200, { kind: "DocumentCheck", data: { apiVersion: "example/app/config/v1", kind: "Config", problems }, errors: [] }];
 const rest = () => act(async () => { await new Promise((r) => setTimeout(r, 350)); });
 const saveButton = (m) => m.box.querySelector(".ui-config-acts button[type=submit]");
 const hints = (m) => [...m.box.querySelectorAll(".ui-config-hints button")].map((b) => b.querySelector("code").textContent);
@@ -367,7 +367,7 @@ test("the note says what the schema tells of the place at the caret: its path, t
 
 // formBundle is an invented DocumentSchema with one field of every kind the form draws.
 const formRoot = "https://schemas.example.test/form/v1/form-config.schema.json";
-const formBundle = { apiVersion: "example.test/app/config/v1", kind: "Config", schema: formRoot, schemas: { [formRoot]: { $id: formRoot, type: "object", properties: {
+const formBundle = { apiVersion: "example/app/config/v1", kind: "Config", schema: formRoot, schemas: { [formRoot]: { $id: formRoot, type: "object", properties: {
   name: { type: "string", title: "Name", description: "Shown in the top bar." },
   port: { type: "integer", title: "Port" },
   ratio: { type: "number", title: "Ratio" },

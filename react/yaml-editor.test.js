@@ -26,9 +26,9 @@ const type = (el, value) => act(async () => {
 });
 
 // bedSchema and pathSchema are invented DocumentSchema answers (contracts' mankit/v4 document-schema), one per document kind.
-const garden = "example.test/garden/v1";
+const garden = "example/garden/v1";
 const documentSchema = (kind, properties) => {
-  const id = `https://schemas.example.test/garden/v1/${kind.toLowerCase()}.schema.json`;
+  const id = `https://schemas.example/garden/v1/${kind.toLowerCase()}.schema.json`;
   return { kind: "DocumentSchema", errors: [], data: { apiVersion: garden, kind, schema: id, schemas: { [id]: { $id: id, type: "object", properties } } } };
 };
 const bedSchema = documentSchema("Bed", { apiVersion: { type: "string" }, kind: { type: "string" }, plant: { title: "Plant", enum: ["fern", "moss"] } });
