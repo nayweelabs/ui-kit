@@ -1,7 +1,8 @@
 // Thin React wrappers over the kit's classes. Plain ES modules with createElement, so consumers need no build step;
 // types are in index.d.ts. Each wrapper draws the same markup as the Go partial of the same name; kit.css does the rest.
-import { Component, createElement as h, Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Component, createElement as h, Fragment, memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import { isMap, isScalar, isSeq, LineCounter, parseDocument, Scalar, stringify } from "yaml";
+import { foldedEdit, foldRows, headerFor, highlightYaml, rowAtViewOffset, textOffset, toggleComment, viewOffsetOfLine, viewText } from "./yaml-text.js";
 
 const cx = (...names) => names.filter(Boolean).join(" ");
 const tone = (t) => (t ? t : undefined);
@@ -706,9 +707,15 @@ const byKind = (base, kind) => (text) => {
 const own = (o, k) => !!o && typeof o === "object" && Object.hasOwn(o, k);
 const unique = (values) => [...new Map(values.map((v) => [JSON.stringify(v), v])).values()];
 
-// schemaAt lists every schema of the bundle that speaks about path, following $ref by $id and JSON pointer and taking in allOf, anyOf, oneOf and if's branches.
-// It only finds what to show (G-STACK-7): which branch fits, and whether the text is valid, are the server's to say.
-function schemaAt(bundle, path) {
+// typeIs says whether v is of the JSON schema type t.
+const typeIs = (t, v) => ({ object: !!v && typeof v === "object" && !Array.isArray(v), array: Array.isArray(v), string: typeof v === "string", number: typeof v === "number",
+  integer: Number.isInteger(v), boolean: typeof v === "boolean", null: v === null })[t] ?? true;
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// schemaAt lists every schema of the bundle that speaks about path, following $ref by $id and JSON pointer and taking in allOf, anyOf and oneOf;
+// of an if it takes the then or the else that holds for the value at that place (value is the whole document's), so only the fields that apply are shown.
+// It only finds what to show (G-STACK-7): whether the text is valid is the server's to say.
+function schemaAt(bundle, path, value) {
   const idOf = (ref, base) => {
     try {
       return new URL(ref, base).href;
@@ -728,16 +735,43 @@ function schemaAt(bundle, path) {
     }
     return s && typeof s === "object" ? { s, base: id } : null;
   };
-  const flat = (s, base, out, seen) => {
+  // holds is whether v fits s, for the keywords an if is written with; one it does not know holds, and a place not written fits no const, enum or type.
+  const holds = (s, base, v) => {
+    if (typeof s === "boolean") return s;
+    if (!s || typeof s !== "object") return true;
+    if (typeof s.$id === "string") base = idOf(s.$id.split("#")[0], base);
+    const to = typeof s.$ref === "string" && resolve(s.$ref, base);
+    if (to && !holds(to.s, to.base, v)) return false;
+    if (own(s, "const") && !same(s.const, v)) return false;
+    if (Array.isArray(s.enum) && !s.enum.some((e) => same(e, v))) return false;
+    if (s.type && (v === undefined || ![].concat(s.type).some((t) => typeIs(t, v)))) return false;
+    // A place not written (or an empty text) is read as an empty map here, so a required key it lacks takes the else, as it will once the section exists.
+    const o = v === undefined || v === null ? {} : v;
+    if (typeIs("object", o)) {
+      if (Array.isArray(s.required) && !s.required.every((k) => Object.hasOwn(o, k))) return false;
+      if (s.properties && Object.entries(s.properties).some(([k, sub]) => Object.hasOwn(o, k) && !holds(sub, base, o[k]))) return false;
+    }
+    if (typeof v === "string" && typeof s.pattern === "string") {
+      try {
+        if (!new RegExp(s.pattern, "u").test(v)) return false;
+      } catch {
+        // A pattern this browser cannot read holds, as the server's check still judges the value.
+      }
+    }
+    if (Array.isArray(s.allOf) && !s.allOf.every((b) => holds(b, base, v))) return false;
+    if (Array.isArray(s.anyOf) && !s.anyOf.some((b) => holds(b, base, v))) return false;
+    if (Array.isArray(s.oneOf) && s.oneOf.filter((b) => holds(b, base, v)).length !== 1) return false;
+    return !(own(s, "not") && holds(s.not, base, v));
+  };
+  const flat = (s, base, out, seen, v) => {
     if (!s || typeof s !== "object" || seen.has(s)) return out;
     seen.add(s);
     if (typeof s.$id === "string") base = idOf(s.$id.split("#")[0], base);
     out.push({ s, base });
     const to = typeof s.$ref === "string" && resolve(s.$ref, base);
-    if (to) flat(to.s, to.base, out, seen);
-    for (const k of ["allOf", "anyOf", "oneOf"]) if (Array.isArray(s[k])) s[k].forEach((b) => flat(b, base, out, seen));
-    flat(s.then, base, out, seen);
-    flat(s.else, base, out, seen);
+    if (to) flat(to.s, to.base, out, seen, v);
+    for (const k of ["allOf", "anyOf", "oneOf"]) if (Array.isArray(s[k])) s[k].forEach((b) => flat(b, base, out, seen, v));
+    if (own(s, "if")) flat(holds(s.if, base, v) ? s.then : s.else, base, out, seen, v);
     return out;
   };
   const under = ({ s }, key) => {
@@ -753,10 +787,12 @@ function schemaAt(bundle, path) {
     return hits.length ? hits : [s.additionalProperties, s.unevaluatedProperties];
   };
   const root = resolve(bundle.schema, undefined);
-  let list = root ? flat(root.s, root.base, [], new Set()) : [];
+  let v = value;
+  let list = root ? flat(root.s, root.base, [], new Set(), v) : [];
   for (const key of path) {
     const seen = new Set();
-    list = list.flatMap((at) => under(at, key).flatMap((sub) => flat(sub, at.base, [], seen)));
+    v = v !== null && typeof v === "object" ? v[key] : undefined;
+    list = list.flatMap((at) => under(at, key).flatMap((sub) => flat(sub, at.base, [], seen, v)));
   }
   return list;
 }
@@ -776,10 +812,27 @@ function facts(list) {
   };
 }
 
-// yamlHere gives the caret's note and suggestions (put in from `from`); a line still being typed has no node yet, so its place comes from indentation.
-function yamlHere(text, caret, bundle) {
+// valueOf is the document's value for choosing an if's branch; a text yaml cannot turn into one (a broken alias) chooses as if empty.
+function valueOf(doc) {
+  try {
+    return doc.toJS();
+  } catch {
+    return undefined;
+  }
+}
+
+// readYaml is a text read once for the help that follows the caret and the pointer: its document, its lines and its value.
+function readYaml(text) {
   const lines = new LineCounter();
   const doc = parseDocument(text, { lineCounter: lines });
+  return { lines, doc, value: valueOf(doc) };
+}
+
+// yamlHere gives the caret's note and suggestions (put in from `from`); a line still being typed has no node yet, so its place comes from indentation.
+// appValues(path) gives the app's values for a place whose schema lists none.
+function yamlHere(text, caret, bundle, appValues, read = readYaml(text)) {
+  const { lines, doc, value } = read;
+  const at = (path) => schemaAt(bundle, path, value);
   const entries = [];
   const walk = (node, path) => {
     if (isMap(node)) {
@@ -811,16 +864,21 @@ function yamlHere(text, caret, bundle) {
     return new Set(isMap(node) ? node.items.filter((p) => isScalar(p.key) && p.key.range && (p.key.range[0] < start || p.key.range[0] > stop)).map((p) => String(p.key.value)) : []);
   };
   const keys = (path) => {
-    const said = facts(schemaAt(bundle, path));
+    const said = facts(at(path));
     const written = keysOf(path);
-    return said.names.filter((n) => !written.has(n) && fits(n)).map((n) => ({ label: n, insert: n + ": ", description: facts(schemaAt(bundle, [...path, n])).description }));
+    return said.names.filter((n) => !written.has(n) && fits(n)).map((n) => {
+      const its = facts(at([...path, n]));
+      return { label: n, insert: n + ": ", description: its.description, type: its.types.join(" or ") };
+    });
   };
   const values = (path) => {
-    const said = facts(schemaAt(bundle, path));
+    const said = facts(at(path));
     const space = before.endsWith(":") ? " " : "";
-    return unique([...said.values, ...said.examples]).filter((v) => v === null || typeof v !== "object").map((v) => stringify(v).trimEnd())
+    const app = (!said.values.length && appValues && appValues(path)) || [];
+    const type = said.types.join(" or ");
+    return [...app.filter((o) => fits(o.value) || fits(o.label || "")).map((o) => ({ label: o.label || o.value, insert: space + o.value, description: o.doc || "", swatch: o.swatch, type })), ...unique([...said.values, ...said.examples]).filter((v) => v === null || typeof v !== "object").map((v) => stringify(v).trimEnd())
       // A multi-line value is a block scalar, which cannot be put in at the caret on one line.
-      .filter((label) => !label.includes("\n") && fits(label)).map((label) => ({ label, insert: space + label, description: "" }));
+      .filter((label) => !label.includes("\n") && fits(label)).map((label) => ({ label, insert: space + label, description: "", type }))];
   };
   let path = null;
   let suggestions = [];
@@ -838,9 +896,90 @@ function yamlHere(text, caret, bundle) {
   } else if (here) {
     path = here.path;
   }
-  const said = path && facts(schemaAt(bundle, path));
+  const said = path && facts(at(path));
   const note = said && (said.description || said.types.length || said.values.length) ? { path: path.join("."), types: said.types, description: said.description, values: said.values.map((v) => stringify(v).trimEnd()) } : null;
-  return { note, suggestions, from };
+  return { note, suggestions, from, word };
+}
+
+// yamlKeyAt is what a pointer resting on a key (or the caret in or just after one, with reach 1) shows: the key, its types, the schema's description and its first example; null off a key or where the schema says nothing.
+function yamlKeyAt(text, offset, bundle, reach = 0, read = readYaml(text)) {
+  const { doc, value } = read;
+  let found = null;
+  const walk = (node, path) => {
+    if (isMap(node)) {
+      node.items.forEach((pair) => {
+        if (!isScalar(pair.key) || !pair.key.range) return;
+        const at = [...path, String(pair.key.value)];
+        if (offset >= pair.key.range[0] && offset < pair.key.range[1] + reach) found = at;
+        walk(pair.value, at);
+      });
+    } else if (isSeq(node)) node.items.forEach((item, i) => walk(item, [...path, i]));
+  };
+  walk(doc.contents, []);
+  if (!found) return null;
+  const said = facts(schemaAt(bundle, found, value));
+  if (!said.description && !said.types.length) return null;
+  return { key: String(found[found.length - 1]), types: said.types, description: said.description, example: said.examples.length ? stringify(said.examples[0]).trimEnd() : "" };
+}
+
+// A line's letters take cells of the text's mono font: a tab reaches the next stop of tabCells (the text's tab-size), a wide letter (CJK, emoji) takes two.
+const tabCells = 2;
+const wideLetter = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]|\p{Extended_Pictographic}/u;
+const cellsOf = (c, n) => (c === "\t" ? tabCells - (n % tabCells) : wideLetter.test(c) ? 2 : 1);
+// cellsTo is how many cells a line's first col letters take; colAt is the letter at a cell, -1 past the line's end.
+function cellsTo(line, col) {
+  let n = 0;
+  for (const c of line.slice(0, col)) n += cellsOf(c, n);
+  return n;
+}
+function colAt(line, cells) {
+  let n = 0;
+  let i = 0;
+  for (const c of line) {
+    const w = cellsOf(c, n);
+    if (cells < n + w) return i;
+    n += w;
+    i += c.length;
+  }
+  return -1;
+}
+
+// YamlLine is one coloured line, drawn again only when its letters, their colours, its error or its fold change.
+const YamlLine = memo(function YamlLine({ first, tokens, bad, fold }) {
+  const under = bad ? badOf(tokens) : null;
+  return h(Fragment, null, first ? null : "\n",
+    tokens.map((t, j) => (t.kind === "plain" ? t.text : h("span", { key: j, className: "ui-yh-" + t.kind + (under && under.has(j) ? " ui-yh-bad" : "") }, t.text))),
+    fold ? h("span", { className: "ui-yh-fold" }, fold) : null);
+}, (a, b) => a.sign === b.sign && a.first === b.first && a.bad === b.bad && a.fold === b.fold);
+
+// badOf is which of a line's tokens an error underlines: its value, else its key, else what the line holds; never its spaces, punctuation or comment.
+function badOf(tokens) {
+  const colon = tokens.findIndex((t) => t.kind === "punct" && t.text === ":");
+  const words = (from, to, kinds) => tokens.map((t, i) => (i >= from && i < to && kinds.includes(t.kind) ? i : -1)).filter((i) => i >= 0);
+  const value = colon < 0 ? [] : words(colon + 1, tokens.length, ["string", "number", "literal", "text"]);
+  if (value.length) return new Set(value);
+  return new Set(colon < 0 ? words(0, tokens.length, ["key", "string", "number", "literal", "text"]) : words(0, colon, ["key"]));
+}
+
+// changesOf counts the lines changed between two texts: of the larger side, those not in the longest common run of lines, so an edited line is one change.
+function changesOf(was, now) {
+  const a = was.split("\n");
+  const b = now.split("\n");
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const x = a.slice(head, a.length - tail);
+  const y = b.slice(head, b.length - tail);
+  // A long middle is counted by its larger side, as the common run of it would cost too much to find.
+  if (x.length * y.length > 250000) return Math.max(x.length, y.length);
+  let row = new Array(y.length + 1).fill(0);
+  for (const line of x) {
+    const next = [0];
+    for (let j = 0; j < y.length; j++) next.push(line === y[j] ? row[j] + 1 : Math.max(row[j + 1], next[j]));
+    row = next;
+  }
+  return Math.max(x.length, y.length) - row[y.length];
 }
 
 // hexColour is the one colour spelling a colour picker can show and write.
@@ -910,9 +1049,66 @@ function room(d, path) {
   });
 }
 
-// DocumentForm draws the text as fields from its schema; every change goes into the text through yaml's Document, so comments and order stay.
-function DocumentForm({ id, name, text, bundle, onText }) {
+// isMapOf is a section that takes keys the app names (patternProperties, or additionalProperties as a schema), so the form asks the key to add.
+const isMapOf = (list) => list.some(({ s }) => (s.patternProperties && typeof s.patternProperties === "object") || (s.additionalProperties && typeof s.additionalProperties === "object"));
+// segMost is the most values a choice shows side by side as a segmented control; more go in a select.
+const segMost = 5;
+// swatchOf draws a suggestion's colour.
+const swatchOf = (colour) => h("i", { className: "ui-form-swatch", "aria-hidden": "true", style: { background: colour } });
+// addOf is what a section's "+ add" says: the item named from its schema's title, else from the key in the singular when that is clear ("styles" a style), else nothing.
+function addOf(title, key) {
+  const one = typeof title === "string" && title ? title.toLowerCase() : typeof key === "string" && /[^su]s$/.test(key) && !/[^aeiou]is$/.test(key) ? (/ies$/.test(key) ? key.slice(0, -3) + "y" : /(x|ch|sh|ss)es$/.test(key) ? key.slice(0, -2) : key.slice(0, -1)) : "";
+  return one ? "+ add " + (/^[aeiou]/.test(one) ? "an " : "a ") + one : "+ add";
+}
+
+// Combo is a text field with the app's values in a list under it, each with its swatch and doc: typing narrows the list, the arrows choose, Enter puts the chosen in and Escape closes it.
+function Combo({ id, value, options, described, onValue }) {
+  const [open, setOpen] = useState(false);
+  const [all, setAll] = useState(false);
+  const [active, setActive] = useState(0);
+  const typed = value.toLowerCase();
+  const list = all ? options : options.filter((o) => (o.value + " " + (o.label || "")).toLowerCase().includes(typed));
+  const showing = open && list.length > 0;
+  const chosen = Math.min(active, list.length - 1);
+  const swatch = options.find((o) => o.value === value && o.swatch);
+  const take = (o) => {
+    onValue(o.value);
+    setOpen(false);
+  };
+  const keys = (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!showing) return (setOpen(true), setAll(true), setActive(0));
+      return setActive((chosen + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length);
+    }
+    // Enter with the list closed is not the editor's Save.
+    if (!showing) return void (e.key === "Enter" && e.preventDefault());
+    if (e.key === "Enter") {
+      e.preventDefault();
+      take(list[chosen]);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+    }
+  };
+  return h("div", { className: "ui-input ui-combo" }, swatch ? swatchOf(swatch.swatch) : null,
+    h("input", { id, type: "text", value, role: "combobox", "aria-expanded": String(showing), "aria-controls": showing ? id + "-values" : undefined, "aria-autocomplete": "list", "aria-activedescendant": showing ? id + "-value-" + chosen : undefined,
+      "aria-describedby": described, spellCheck: false, autoComplete: "off", onKeyDown: keys, onBlur: () => setOpen(false),
+      onChange: (e) => { onValue(e.target.value); setOpen(true); setAll(false); setActive(0); } }),
+    h("button", { className: "ui-combo-open", type: "button", tabIndex: -1, "aria-label": "Show the values", onMouseDown: (e) => e.preventDefault(), onClick: () => { setOpen(!showing); setAll(true); setActive(0); } }, "\u25be"),
+    showing ? h("ul", { className: "ui-combo-list", id: id + "-values", role: "listbox", "aria-label": "Values" }, list.map((o, i) => h("li", { key: i, id: id + "-value-" + i, role: "option", "aria-selected": String(i === chosen),
+      onMouseDown: (e) => e.preventDefault(), onClick: () => take(o) }, o.swatch ? swatchOf(o.swatch) : null, h("code", null, o.value), o.label && o.label !== o.value ? h("span", null, o.label) : null,
+    o.doc ? h("span", { className: "ui-combo-doc" }, o.doc) : null))) : null);
+}
+
+// DocumentForm draws the text as fields from its schema, each section a card headed by its title with its YAML key at the right; every change goes into the text through yaml's Document, so comments and order stay.
+// values(path) gives the app's suggestions for a place whose schema lists no values.
+function DocumentForm({ id, name, text, bundle, values, onText }) {
+  const [naming, setNaming] = useState({ at: "", key: "" });
   const doc = parseDocument(text);
+  const value = valueOf(doc);
+  const at = (path) => schemaAt(bundle, path, value);
   const change = (write) => {
     const next = parseDocument(text, { customTags: [asTyped] });
     write(next);
@@ -934,11 +1130,24 @@ function DocumentForm({ id, name, text, bundle, onText }) {
     room(d, [...path, 0]);
     d.getIn(path, true).items.push(d.createNode(item));
   });
+  const addKey = (path, key) => change((d) => {
+    room(d, [...path, key]);
+    d.setIn([...path, key], d.createNode(blank(at([...path, key]))));
+  });
   // titleOf is the title the schemas give a place, if any.
   const titleOf = (list) => list.map(({ s }) => s.title).find((v) => typeof v === "string");
+  // keyOf is the YAML key shown beside a title, small and mono; a list item has none.
+  // A map's or list's key says how many it holds ("rules · 30").
+  const keyOf = (path, numbered, count) => (!numbered && path.length ? h("code", { className: "ui-form-key" }, String(path[path.length - 1]), count === undefined ? null : " · " + count) : null);
+  // card is a section's card: the header (title, the YAML key at the right), its hint, then its rows.
+  const card = (fid, title, key, hint, described, ...rows) => h("fieldset", { key: fid, className: "ui-card ui-form-sec", id: fid, "aria-describedby": described },
+    h("legend", { className: "ui-form-head" }, title), key, hint, ...rows);
+  // The top's card is a group, not a fieldset, as it holds the document rather than one of its sections.
+  const top = (fid, title, hint, described, ...rows) => h("div", { key: fid, className: "ui-card ui-form-sec", id: fid, role: "group", "aria-labelledby": fid + "-head", "aria-describedby": described },
+    h("div", { className: "ui-form-head", id: fid + "-head" }, title), hint, ...rows);
   // place draws the field at path; a numbered label (a list item's) wins over the schema's title, so items differ.
   const place = (path, label, numbered) => {
-    const list = schemaAt(bundle, path);
+    const list = at(path);
     const said = facts(list);
     const node = path.length ? doc.getIn(path, true) : doc.contents;
     const kind = kindOf(list, said, node);
@@ -949,43 +1158,91 @@ function DocumentForm({ id, name, text, bundle, onText }) {
     const described = hint ? fid + "-hint" : undefined;
     // A number shows as written, so "1e3" or "1.50" stays in the field as typed.
     const value = isScalar(node) && node.value !== null && node.value !== undefined ? String(typeof node.value === "number" && node.source ? node.source : node.value) : "";
-    const field = (...control) => h("div", { key: fid, className: "ui-field" }, h("label", { htmlFor: fid }, title), ...control, hint);
+    const field = (...control) => h("div", { key: fid, className: "ui-field ui-form-row" }, h("label", { htmlFor: fid, id: fid + "-label" }, title), keyOf(path, numbered), ...control, hint);
     // A section or list written as another shape is not the form's to overwrite, so it is shown with no fields, as a choice shows a value it does not know.
     const asWritten = (fits) => (unset(node) || fits(node) ? null : h("span", { className: "ui-hint" }, "As written in YAML; edit it there."));
     if (kind === "section") {
       const kept = asWritten(isMap);
       const written = isMap(node) ? node.items.filter((p) => isScalar(p.key)).map((p) => String(p.key.value)) : [];
-      const keys = [...said.names, ...written.filter((k) => !said.names.includes(k) && schemaAt(bundle, [...path, k]).length)];
+      const keys = [...said.names, ...written.filter((k) => !said.names.includes(k) && at([...path, k]).length)];
       const fields = kept || keys.map((k) => place([...path, k], k));
-      return path.length ? h("fieldset", { key: fid, className: "ui-card", id: fid, "aria-describedby": described }, h("legend", { className: "ui-label" }, title), hint, fields) : fields;
+      const where = JSON.stringify(path);
+      const asking = naming.at === where;
+      const named = naming.key.trim();
+      const adding = kept || !isMapOf(list) ? null : asking
+        ? h("div", { className: "ui-form-adding" }, h("div", { className: "ui-input" }, h("input", { type: "text", value: naming.key, "aria-label": "Key to add to " + title, autoFocus: true, spellCheck: false, autoComplete: "off",
+          onChange: (e) => setNaming({ at: where, key: e.target.value }),
+          // Enter in the key adds it, as a form would; the editor's own form must not take it for Save.
+          // Escape puts the key away, as Cancel does.
+          onKeyDown: (e) => {
+            if (e.key === "Escape") return (e.preventDefault(), e.stopPropagation(), setNaming({ at: "", key: "" }));
+            if (e.key === "Enter") { e.preventDefault(); if (named && !written.includes(named)) { addKey(path, named); setNaming({ at: "", key: "" }); } }
+          } })),
+        h(Button, { label: "Add", size: "sm", disabled: !named || written.includes(named), onClick: () => { addKey(path, named); setNaming({ at: "", key: "" }); } }),
+        h(Button, { label: "Cancel", variant: "quiet", size: "sm", onClick: () => setNaming({ at: "", key: "" }) }))
+        : h("div", { className: "ui-form-add" }, h(Button, { label: addOf(list.map(({ s }) => s.additionalProperties && s.additionalProperties.title).find((v) => typeof v === "string"), path[path.length - 1]), variant: "quiet", size: "sm",
+          "aria-label": "Add a key to " + title, onClick: () => setNaming({ at: where, key: "" }) }));
+      if (!path.length) {
+        // The top's own fields are one card under the document's title, before its sections.
+        const loose = Array.isArray(fields) ? fields.filter((f) => f.type !== "fieldset") : [];
+        const cards = Array.isArray(fields) ? fields.filter((f) => f.type === "fieldset") : [fields];
+        return [loose.length || adding ? top(fid, titleOf(list) || name, hint, described, ...loose, adding) : null, ...cards];
+      }
+      return card(fid, title, keyOf(path, numbered, isMapOf(list) && !kept ? written.length : undefined), hint, described, fields, adding);
     }
     if (kind === "list") {
       const kept = asWritten(isSeq);
       const items = isSeq(node) ? node.items : [];
-      return h("fieldset", { key: fid, className: "ui-card", id: fid, "aria-describedby": described }, h("legend", { className: "ui-label" }, title), hint,
-        kept || items.map((_, i) => place([...path, i], (titleOf(schemaAt(bundle, [...path, i])) || "Item") + " " + (i + 1), true)),
-        kept ? null : h("div", null, h(Button, { label: "+ add", variant: "quiet", size: "sm", "aria-label": "Add to " + title, onClick: () => add(path, blank(schemaAt(bundle, [...path, items.length]))) })));
+      return card(fid, title, keyOf(path, numbered, kept ? undefined : items.length), hint, described,
+        kept || items.map((_, i) => place([...path, i], (titleOf(at([...path, i])) || "Item") + " " + (i + 1), true)),
+        kept ? null : h("div", { className: "ui-form-add" }, h(Button, { label: addOf(titleOf(at([...path, items.length])), path[path.length - 1]), variant: "quiet", size: "sm", "aria-label": "Add to " + title,
+          onClick: () => add(path, blank(at([...path, items.length]))) })));
     }
     if (kind === "switch") {
       const on = isScalar(node) && node.value === true;
       return field(h("button", { className: "ui-license-switch", type: "button", role: "switch", id: fid, "aria-checked": String(on), "aria-describedby": described, onClick: () => put(path, !on) }));
     }
     if (kind === "choice") {
-      const at = isScalar(node) ? said.values.findIndex((v) => v === node.value) : -1;
-      const other = node && at < 0;
-      return field(h("select", { className: "ui-select", id: fid, "aria-describedby": described, value: other ? "other" : at < 0 ? "" : String(at),
+      const chosen = isScalar(node) ? said.values.findIndex((v) => v === node.value) : -1;
+      const other = node && chosen < 0;
+      if (said.values.length <= segMost) {
+        // A few values side by side, a radio group: one tab stop (the chosen value, else the first), the arrows move and choose, and Clear unsets.
+        // A value the schema does not list shows as written.
+        const roam = (e) => {
+          const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+          if (!step) return;
+          e.preventDefault();
+          const all = [...e.currentTarget.querySelectorAll("[role=radio]:not([disabled])")];
+          const next = all[(all.indexOf(e.target) + step + all.length) % all.length];
+          next.focus();
+          next.click();
+        };
+        return field(h("div", { className: "ui-form-choice" }, h("div", { className: "ui-form-segs", role: "radiogroup", id: fid, "aria-labelledby": fid + "-label", "aria-describedby": described, onKeyDown: roam },
+          other ? h("button", { type: "button", role: "radio", "aria-checked": "true", disabled: true, title: "Not one of the schema's values" }, isScalar(node) ? value : "as written in YAML") : null,
+          said.values.map((v, i) => {
+            const shown = stringify(v).trimEnd();
+            return h("button", { key: i, type: "button", role: "radio", "aria-checked": String(i === chosen), tabIndex: i === Math.max(chosen, 0) ? 0 : -1, "data-value": shown,
+              onClick: () => (i === chosen ? undefined : put(path, v)) }, shown);
+          })),
+        node ? h(Button, { label: "Clear", variant: "quiet", size: "sm", "aria-label": "Clear " + title, onClick: () => remove(path) }) : null));
+      }
+      return field(h("select", { className: "ui-select", id: fid, "aria-describedby": described, value: other ? "other" : chosen < 0 ? "" : String(chosen),
         onChange: (e) => (e.target.value === "" ? remove(path) : put(path, said.values[Number(e.target.value)])) },
       h("option", { value: "" }, "Not set"),
       // A value the schema does not list stays shown as written; the server's check says what is wrong with it.
       other ? h("option", { value: "other", disabled: true }, isScalar(node) ? value : "as written in YAML") : null,
       said.values.map((v, i) => h("option", { key: i, value: String(i) }, stringify(v).trimEnd()))));
     }
-    const input = h("div", { className: "ui-input" }, h("input", { id: fid, type: "text", value, "aria-describedby": described, spellCheck: false, autoComplete: "off", onChange: (e) => {
-      const v = typed(said, e.target.value);
+    // The app's values for a place the schema lists none for are offered in the field, a colour's with its swatch.
+    const offered = (values && values(path)) || [];
+    const write = (text) => {
+      const v = typed(said, text);
       if (v !== undefined) return put(path, v);
       // An emptied key is not set; an emptied list item stays, empty, so the items after it keep their place.
       return typeof path[path.length - 1] === "number" ? put(path, Object.assign(new Scalar(null), { source: "" })) : remove(path);
-    } }));
+    };
+    const input = offered.length ? h(Combo, { id: fid, value, options: offered, described, onValue: write })
+      : h("div", { className: "ui-input" }, h("input", { id: fid, type: "text", value, "aria-describedby": described, spellCheck: false, autoComplete: "off", onChange: (e) => write(e.target.value) }));
     if (kind === "colour") {
       const short = /^#[0-9a-f]{3}$/i.test(value) ? "#" + [...value.slice(1)].map((c) => c + c).join("") : value;
       // A picker always holds a colour, so one it cannot show (none set) is drawn empty rather than as black.
@@ -1008,7 +1265,7 @@ const editorHead = (title, path) => h("div", { className: "ui-config-head" }, h(
 // note, top, after and children are the app's own lines: under the head, first in the form, after the buttons, and after the form; saveOff names the line that says why Save is off.
 // errors and changed are ConfigEditor's: a refused save drawn as the Go partial's cases do.
 export function YamlEditor({ id = "document", title, path, name, what = name, text: given = "", schemas = "/api/schemas", kind, form: formOn = true, onSave, onReload, busy: held,
-  note, top, after, saveOff, errors: refused = [], changed: stale = "", children }) {
+  values, onDirty, note, top, after, saveOff, errors: refused = [], changed: stale = "", children }) {
   const [base, setBase] = useState(given);
   const [text, setText] = useState(given);
   const [refusal, setRefusal] = useState({ text: given, errors: refused });
@@ -1018,11 +1275,27 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   const [dropping, setDropping] = useState(false);
   const area = useRef(null);
   const gutter = useRef(null);
+  const marks = useRef(null);
+  const lit = useRef(null);
+  // folds are the first lines of the blocks folded away; the text area shows the rest, and its edits go back into the whole text.
+  const [folds, setFolds] = useState(() => new Set());
+  // live: folding and colours come once the page runs, so the first draw is the Go partial's, which has neither.
+  const [live, setLive] = useState(false);
+  useEffect(() => setLive(true), []);
   const [schema, setSchema] = useState({ key: "", bundle: null });
   const [checked, setChecked] = useState(null);
   const [caret, setCaret] = useState(null);
   const [view, setView] = useState("yaml");
   const [unread, setUnread] = useState(null);
+  // active is the suggestion Enter or Tab would put in; asked is whether the suggestions are wanted: a word typed or Ctrl+Space asks, a caret move, Escape or leaving puts them away.
+  // inside is whether the text area has the focus; hover is the text under the pointer.
+  const [active, setActive] = useState(0);
+  const [asked, setAsked] = useState(false);
+  const [inside, setInside] = useState(false);
+  const [hover, setHover] = useState(null);
+  // scroll is the text's last scroll, kept so a scroll draws a shown popup again at its line.
+  const [scroll, setScroll] = useState({ top: 0, left: 0 });
+  const pointer = useRef(null);
   const checks = useRef(0);
   const moveTo = useRef(null);
   const route = useMemo(() => byKind(schemas, kind)(text), [schemas, kind, text]);
@@ -1054,10 +1327,14 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
     area.current.focus();
     area.current.setSelectionRange(...moveTo.current);
     moveTo.current = null;
-  }, [text, showing]);
+  }, [text, showing, folds]);
+  const dirty = text !== base;
+  // The app hears whether the text differs from the one given or saved, so it can ask before it closes.
+  useEffect(() => { if (onDirty) onDirty(dirty); }, [dirty]);
   const show = (loaded) => {
     setBase(loaded);
     setText(loaded);
+    setFolds(new Set());
     setRefusal({ text: "", errors: [] });
     setChanged("");
   };
@@ -1066,7 +1343,7 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
     if (got && typeof got.text === "string") show(got.text);
     else if (got && got.problem) setProblem(got.problem);
   };
-  const reload = () => (text !== base ? setDropping(true) : load());
+  const reload = () => (dirty ? setDropping(true) : load());
   // A refusal belongs to the text that was sent, so it goes as soon as the text differs.
   const errors = refusal.text === text ? refusal.errors : [];
   const problems = (checked && checked.text === text && checked.problems) || [];
@@ -1100,8 +1377,10 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
     const rows = text.split("\n");
     const start = rows.slice(0, n - 1).reduce((at, r) => at + r.length + 1, 0);
     moveTo.current = [start, start + (rows[n - 1] || "").length];
-    // A line is shown only in YAML; the effect selects it once the text area is drawn.
+    // A line is shown only in YAML and may be folded away; the effect selects it once the whole text is drawn.
+    if (folds.size) setFolds(new Set());
     if (showing !== "yaml") return setView("yaml");
+    if (folds.size) return;
     area.current.focus();
     area.current.setSelectionRange(...moveTo.current);
     moveTo.current = null;
@@ -1110,6 +1389,8 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   const switchTo = (to) => {
     const wrong = to === "form" && parseDocument(text).errors[0];
     setUnread(wrong ? { text, line: (wrong.linePos && wrong.linePos[0].line) || 0 } : null);
+    // The form writes the text anew, so folds made before it would fold other lines.
+    if (!wrong && to === "form") setFolds(new Set());
     setView(wrong ? "yaml" : to);
   };
   // Reload or a save answer can put such a text in while Form shows, so Form falls back to YAML the same way.
@@ -1118,19 +1399,187 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   const at = {};
   [...errors, ...problems].forEach((e) => { if (e.line) at[e.line] = at[e.line] ? at[e.line] + "; " + e.detail : e.detail; });
   const busyMark = busy ? "true" : undefined;
-  const track = (e) => setCaret(e.target.selectionStart);
-  let here = null;
-  try {
-    here = bundle && showing === "yaml" && caret !== null ? yamlHere(text, caret, bundle) : null;
-  } catch {
-    // The note and suggestions are help only, so a schema they cannot read leaves the editor as without one.
-  }
-  const pick = (s) => {
-    const after = here.from + s.insert.length;
-    moveTo.current = [after, after];
-    setText(text.slice(0, here.from) + s.insert + text.slice(caret));
-    setCaret(after);
+  // The lines, the rows and their colours are worked out again only when the text or the folds change, not on a caret or pointer move.
+  const lines = useMemo(() => text.split("\n"), [text]);
+  const rows = useMemo(() => foldRows(lines, folds), [lines, folds]);
+  const shown = useMemo(() => viewText(rows), [rows]);
+  const tokens = useMemo(() => (live ? highlightYaml(shown) : []), [live, shown]);
+  const read = useMemo(() => (live && bundle ? readYaml(text) : null), [live, bundle, text]);
+  const track = (e) => {
+    if (e.target.selectionStart === caret) return;
+    setCaret(e.target.selectionStart);
+    setActive(0);
+    setAsked(false);
   };
+  // A change asks for the suggestions when it leaves a word before the caret, as typing one does; a new line, a space or a colon puts them away.
+  const typed = (e) => {
+    edit(e.target.value);
+    track(e);
+    setAsked(/[^\s:,[\]{}-]$/.test(e.target.value.slice(0, e.target.selectionStart)));
+  };
+  // caret is in the shown text; the schema's help reads the whole text at the same place.
+  const textCaret = caret === null ? null : textOffset(text, folds, Math.min(caret, shown.length));
+  const here = useMemo(() => {
+    try {
+      return read && showing === "yaml" && textCaret !== null ? yamlHere(text, textCaret, bundle, values, read) : null;
+    } catch {
+      // The note and suggestions are help only, so a schema they cannot read leaves the editor as without one.
+      return null;
+    }
+  }, [read, showing, textCaret, values]);
+  // A suggestion that is already what was typed offers nothing, and would take Enter from the new line.
+  const offers = here ? here.suggestions.filter((sg) => sg.insert.trim() !== here.word) : [];
+  const open = live && asked && offers.length > 0;
+  const chosen = open ? Math.min(active, offers.length - 1) : 0;
+  const pick = (s) => {
+    // The caret's line is shown, so a suggestion moves the caret by the same amount in both texts.
+    const after = caret - (textCaret - here.from) + s.insert.length;
+    moveTo.current = [after, after];
+    setText(text.slice(0, here.from) + s.insert + text.slice(textCaret));
+    setCaret(after);
+    setActive(0);
+    setAsked(false);
+  };
+  // cancel puts back the text the editor was given or last saved, asking nothing.
+  const cancel = () => {
+    setText(base);
+    setFolds(new Set());
+    setRefusal({ text: "", errors: [] });
+    setChanged("");
+  };
+  const edit = (next) => {
+    const got = foldedEdit(text, folds, next);
+    setText(got.text);
+    setFolds(got.folds);
+  };
+  const fold = (line, closed) => {
+    const next = new Set(folds);
+    if (closed) next.add(line);
+    else next.delete(line);
+    setFolds(next);
+    return next;
+  };
+  // keys: Ctrl or Cmd with / comments the lines out or back in, with Alt and [ folds the block the caret is in, and with Alt and ] opens the fold on the caret's line.
+  // Ctrl+Space asks for the suggestions. With them open, the arrows choose one, Enter or Tab puts it in and Escape puts the list away (and nothing else);
+  // with them closed, Enter and Tab are the text area's own.
+  const keys = (e) => {
+    if (live && e.ctrlKey && !e.altKey && !e.metaKey && (e.key === " " || e.code === "Space")) {
+      e.preventDefault();
+      return setAsked(true);
+    }
+    if (open && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        return setActive((chosen + (e.key === "ArrowDown" ? 1 : offers.length - 1)) % offers.length);
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        return pick(offers[chosen]);
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        return setAsked(false);
+      }
+    }
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const box = e.currentTarget;
+    if (e.key === "/" && !e.altKey) {
+      e.preventDefault();
+      const got = toggleComment(shown, box.selectionStart, box.selectionEnd);
+      moveTo.current = [got.selStart, got.selEnd];
+      edit(got.text);
+      return;
+    }
+    if (!e.altKey || (e.code !== "BracketLeft" && e.code !== "BracketRight")) return;
+    e.preventDefault();
+    const row = rows[rowAtViewOffset(shown, box.selectionStart)];
+    const line = e.code === "BracketLeft" ? headerFor(lines, row.line) : row.fold === "closed" ? row.line : null;
+    if (line === null) return;
+    const next = fold(line, e.code === "BracketLeft");
+    const to = viewOffsetOfLine(foldRows(lines, next), line);
+    moveTo.current = [to, to];
+  };
+  const scrolled = (e) => {
+    for (const r of [gutter, marks, lit]) if (r.current) r.current.scrollTop = e.target.scrollTop;
+    if (lit.current) lit.current.scrollLeft = e.target.scrollLeft;
+    if (popped) setScroll({ top: e.target.scrollTop, left: e.target.scrollLeft });
+  };
+  // metrics is the size of one letter and line and the text's padding, read from the page; with no layout (a test's DOM) they are the kit's at 12px.
+  const metrics = () => {
+    const box = area.current;
+    const one = box && box.parentNode.querySelector(".ui-config-measure");
+    const style = box && box.ownerDocument.defaultView.getComputedStyle(box);
+    return { ch: (one && one.offsetWidth / 10) || 7.2, lh: (one && one.offsetHeight) || 19.2, top: parseFloat(style && style.paddingTop) || 8, left: parseFloat(style && style.paddingLeft) || 10, x: (box && box.offsetLeft) || 0,
+      scrollTop: box ? box.scrollTop : scroll.top, scrollLeft: box ? box.scrollLeft : scroll.left, height: (box && box.clientHeight) || 0, width: (box && box.offsetWidth) || 0 };
+  };
+  // spot is where a place in the shown text is drawn, under its line (or over it), for a popup to stand there; it is kept inside the text's box.
+  const spot = (row, col, over) => {
+    const m = metrics();
+    const line = rows[row] ? rows[row].text : "";
+    const y = Math.max(0, Math.min(m.top + row * m.lh - m.scrollTop, m.height ? m.height - m.lh : Infinity));
+    const x = Math.max(0, m.x + m.left + cellsTo(line, col) * m.ch - m.scrollLeft);
+    return { left: "min(" + x + "px, calc(100% - 18rem))", ...(over ? { bottom: "calc(100% - " + y + "px)" } : { top: y + m.lh + "px" }) };
+  };
+  // pointed: the pointer over the text names a row and column of the shown text, read once a frame and kept only when they change.
+  const pointed = (e) => {
+    const el = e.currentTarget;
+    const first = pointer.current === null;
+    pointer.current = { el, x: e.clientX, y: e.clientY };
+    const view = el.ownerDocument.defaultView;
+    const run = () => {
+      const { el: on, x: px, y: py } = pointer.current;
+      pointer.current = null;
+      const m = metrics();
+      const r = on.getBoundingClientRect();
+      const row = Math.floor((py - r.top - m.top + on.scrollTop) / m.lh);
+      const cells = Math.floor((px - r.left - m.left + on.scrollLeft) / m.ch);
+      const col = row >= 0 && row < rows.length && cells >= 0 ? colAt(rows[row].text, cells) : -1;
+      const next = col >= 0 ? { row, col } : null;
+      setHover((was) => ((next && was && next.row === was.row && next.col === was.col) || (!next && !was) ? was : next));
+    };
+    if (!view.requestAnimationFrame) return run();
+    if (first) view.requestAnimationFrame(run);
+  };
+  const viewStart = (row) => rows.slice(0, row).reduce((n, r) => n + r.text.length + 1, 0);
+  const caretRow = caret === null ? -1 : rowAtViewOffset(shown, Math.min(caret, shown.length));
+  // The tip is the key under the pointer, else (for the keyboard) the key the caret is in or just after while no suggestions show.
+  const pointedAt = hover && rows[hover.row] ? textOffset(text, folds, viewStart(hover.row) + hover.col) : null;
+  const tip = useMemo(() => {
+    try {
+      if (!read) return null;
+      if (pointedAt !== null) {
+        const got = yamlKeyAt(text, pointedAt, bundle, 0, read);
+        return got && { ...got, row: hover.row, col: hover.col };
+      }
+      if (inside && !open && textCaret !== null && caretRow >= 0) {
+        const got = yamlKeyAt(text, textCaret, bundle, 1, read);
+        return got && { ...got, row: caretRow, col: rows[caretRow].text.match(/^\s*(?:-\s+)?/)[0].length };
+      }
+    } catch {
+      // A tip is help only.
+    }
+    return null;
+  }, [read, pointedAt, inside, open, textCaret, caretRow]);
+  // The error popup stands over the line the pointer rests on, else over the caret's line.
+  const wrongRow = live ? [hover ? hover.row : -1, caretRow].find((r) => r >= 0 && r < rows.length && at[rows[r].line + 1]) : undefined;
+  const errorCount = errors.length + problems.length;
+  const checkedNow = bundle && checked && checked.text === text;
+  const edits = useMemo(() => (live && dirty ? changesOf(base, text) : 0), [live, dirty, base, text]);
+  const popped = open || Boolean(tip) || wrongRow !== undefined;
+  const badKey = JSON.stringify(at);
+  // The gutter's numbers and fold buttons, like the colours, are drawn again only when the rows or the errors change.
+  const gutterLines = useMemo(() => h("ol", { className: "ui-config-lines", "aria-hidden": "true", ref: gutter }, rows.map((r) => h("li", { key: r.line, "data-tone": at[r.line + 1] ? "bad" : undefined, title: at[r.line + 1] }, String(r.line + 1)))), [rows, badKey]);
+  const foldMarks = useMemo(() => h("div", { className: "ui-config-folds", ref: marks }, rows.map((r) => (r.fold === "none" ? h("span", { key: r.line }) : h("button", { key: r.line, type: "button", tabIndex: -1, "aria-expanded": String(r.fold === "open"),
+          "aria-label": (r.fold === "closed" ? "Show the " + r.hidden + (r.hidden === 1 ? " line" : " lines") + " under line " : "Fold the block at line ") + (r.line + 1),
+          title: r.fold === "closed" ? "Show the " + r.hidden + " lines under this" : "Fold this block", onClick: () => fold(r.line, r.fold === "open") }, r.fold === "closed" ? "\u25b8" : "\u25be")))), [rows]);
+  // The coloured lines are drawn again only when the text, the folds or the lines with errors change.
+  const lit$ = useMemo(() => tokens.map((line, i) => {
+    const bad = Boolean(at[rows[i].line + 1]);
+    const fold = rows[i].fold === "closed" ? " \u22ef " + rows[i].hidden + (rows[i].hidden === 1 ? " line" : " lines") : "";
+    return h(YamlLine, { key: i, first: !i, tokens: line, bad, fold, sign: line.map((t) => t.kind + "\u0000" + t.text).join("\u0001") });
+  }), [tokens, badKey]);
+  const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
   const described = [errors.length ? id + "-errors" : "", blocked ? id + "-problems" : "", here && here.note ? id + "-here" : ""].filter(Boolean).join(" ") || undefined;
   const lineList = (list) => list.map((e, i) => h("li", { key: i }, e.line ? h(Fragment, null, h("button", { className: "ui-config-at", type: "button", onClick: () => jump(e.line) }, "Line " + e.line), " ") : null, e.detail));
   return h("section", { className: "ui-config", "aria-label": title }, editorHead(title, path),
@@ -1141,23 +1590,45 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
       bundle && formOn ? h("div", null, h("div", { className: "ui-seg", role: "group", "aria-label": "Edit as" }, viewButton("form", "Form"), viewButton("yaml", "YAML"))) : null,
       unread && unread.text === text ? h("div", { className: "ui-box", "data-tone": "warn", role: "status" },
         "The form cannot show this text: ", unread.line ? "YAML stops reading at line " + unread.line : "it is not valid YAML", ". Mend it here, then switch to Form.") : null,
-      showing === "form" ? h(DocumentForm, { id, name, text, bundle, onText: setText }) : h("div", { className: "ui-config-edit" },
-        h("ol", { className: "ui-config-lines", "aria-hidden": "true", ref: gutter }, text.split("\n").map((_, i) => h("li", { key: i, "data-tone": at[i + 1] ? "bad" : undefined, title: at[i + 1] }, String(i + 1)))),
+      showing === "form" ? h(DocumentForm, { id, name, text, bundle, values, onText: setText }) : h("div", { className: "ui-config-edit" },
+        gutterLines,
+        // The fold buttons are for the mouse; the keys fold from the text area, so the buttons stay out of the tab order.
+        live && foldMarks,
+        // The colours are drawn under a text area whose own letters are clear, so typing, selecting and undo stay the browser's.
+        // The measure is one run of ten letters, for the popups to find a place in the text.
+        live && h("span", { className: "ui-config-measure", "aria-hidden": "true" }, "0000000000"),
+        // A line with an error has its value (else its key) underlined.
+        live && h("pre", { className: "ui-config-hl", "aria-hidden": "true", ref: lit }, lit$),
         h("textarea", { className: "ui-config-text", id: id + "-text", name: "text", rows: 16, wrap: "off", spellCheck: false, autoComplete: "off", autoCapitalize: "off", "aria-label": name,
-          "aria-invalid": errors.length || blocked ? "true" : undefined, "aria-describedby": described, value: text, ref: area,
-          onChange: (e) => { setText(e.target.value); track(e); }, onSelect: bundle ? track : undefined, onKeyUp: bundle ? track : undefined, onClick: bundle ? track : undefined,
-          onScroll: (e) => { gutter.current.scrollTop = e.target.scrollTop; } })),
-      here && here.note ? h("p", { className: "ui-config-here", id: id + "-here" }, h("code", null, here.note.path), here.note.types.length ? " · " + here.note.types.join(" or ") : null,
+          "aria-invalid": errors.length || blocked ? "true" : undefined, "aria-describedby": described, "aria-keyshortcuts": live ? "Control+/ Meta+/ Control+Alt+[ Control+Alt+]" : undefined, value: shown, ref: area,
+          "aria-autocomplete": live && bundle ? "list" : undefined, "aria-controls": open ? id + "-hints" : undefined, "aria-activedescendant": open ? id + "-hint-" + chosen : undefined,
+          onChange: typed, onKeyDown: keys, onSelect: bundle ? track : undefined, onKeyUp: bundle ? track : undefined, onClick: bundle ? track : undefined,
+          onFocus: live ? () => setInside(true) : undefined, onBlur: live ? () => { setInside(false); setAsked(false); } : undefined,
+          onMouseMove: live && bundle ? pointed : undefined, onMouseLeave: live ? () => setHover(null) : undefined, onScroll: scrolled }),
+        // The suggestions stand under the word being typed; a press on one keeps the caret in the text.
+        open ? h("div", { className: "ui-config-pop", style: spot(caretRow, Math.max(0, caret - (shown.lastIndexOf("\n", caret - 1) + 1) - here.word.length)) },
+          h("ul", { className: "ui-config-hints", id: id + "-hints", role: "listbox", "aria-label": plural(offers.length, "suggestion") }, offers.map((sg, i) => h("li", { key: i, id: id + "-hint-" + i, className: "ui-config-hint", role: "option",
+            "aria-selected": String(i === chosen), title: sg.description || undefined, onMouseDown: (e) => e.preventDefault(), onClick: () => pick(sg) },
+            sg.swatch ? swatchOf(sg.swatch) : null, h("code", null, sg.label), sg.type ? h("span", { className: "ui-config-type" }, sg.type) : null))),
+          offers[chosen].description ? h("p", { className: "ui-config-doc" }, offers[chosen].description) : null) : null,
+        tip ? h("div", { className: "ui-config-tip", id: id + "-tip", role: "tooltip", style: spot(tip.row, tip.col) }, h("div", null, h("code", null, tip.key), tip.types.length ? h("span", { className: "ui-config-type" }, tip.types.join(" or ")) : null),
+          tip.description ? h("p", null, tip.description) : null, tip.example ? h("p", null, "Example: ", h("code", null, tip.example)) : null) : null,
+        // The error is read from the lists under the editor; the popup shows it where the line is.
+        wrongRow !== undefined ? h("div", { className: "ui-config-tip", "data-tone": "bad", "aria-hidden": "true", style: spot(wrongRow, rows[wrongRow].text.match(/^\s*/)[0].length, true) }, at[rows[wrongRow].line + 1]) : null),
+      // The caret's place in the schema is read out with the text area; the pointer's popup shows it.
+      here && here.note ? h("p", { className: "ui-config-here ui-sr", id: id + "-here" }, h("code", null, here.note.path), here.note.types.length ? " · " + here.note.types.join(" or ") : null,
         here.note.description ? " · " + here.note.description : null, here.note.values.length ? [" · one of ", here.note.values.map((v, i) => h(Fragment, { key: i }, i ? ", " : null, h("code", null, v)))] : null) : null,
-      here && here.suggestions.length ? h("ul", { className: "ui-config-hints", "aria-label": here.suggestions.length + (here.suggestions.length === 1 ? " suggestion" : " suggestions") }, here.suggestions.map((sg, i) => h("li", { key: i },
-        h("button", { className: "ui-config-hint", type: "button", title: sg.description || undefined, onClick: () => pick(sg) }, h("code", null, sg.label), sg.description ? h("span", null, sg.description) : null)))) : null,
       blocked ? h("ul", { className: "ui-config-errors", id: id + "-problems", role: "status", "aria-label": "Problems" }, lineList(problems)) : null,
       errors.length ? h("ul", { className: "ui-config-errors", id: id + "-errors", role: "alert", "aria-label": "Not saved" }, lineList(errors)) : null,
       changed ? h("div", { className: "ui-box ui-config-changed", "data-tone": "warn", role: "alert" }, h("span", null, changed),
         h("div", { className: "ui-config-again" }, h("button", { className: "ui-btn", type: "submit", disabled: blocked || undefined }, "Save again"), h("button", { className: "ui-btn", type: "button", onClick: reload }, "Reload"))) : null,
       checkRefused ? h("div", { className: "ui-box", "data-tone": "warn", role: "status" }, checkRefused) : null,
-      h("div", { className: "ui-config-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": busyMark, disabled: !onSave || saveOff || blocked || undefined, "aria-describedby": saveOff || (blocked ? id + "-problems" : undefined) }, "Save"),
-        h("button", { className: "ui-btn", type: "button", disabled: !onReload || undefined, onClick: reload }, "Reload")),
+      h("div", { className: "ui-config-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": busyMark, disabled: !onSave || saveOff || blocked || (live && errors.length > 0) || undefined, "aria-describedby": saveOff || (blocked ? id + "-problems" : undefined) }, "Save"),
+        h("button", { className: "ui-btn", type: "button", disabled: !onReload || undefined, onClick: reload }, "Reload"),
+        live ? h("button", { className: "ui-btn", type: "button", disabled: !dirty || busy || undefined, onClick: cancel }, "Cancel") : null,
+        // The foot says what Save would do: wait for the errors to be fixed, or write the changes.
+        live && errorCount ? h("span", { className: "ui-config-state" }, h("span", { className: "ui-pill", "data-tone": "bad" }, plural(errorCount, "error")), "Save waits until it is fixed") : null,
+        live && !errorCount && dirty ? h("span", { className: "ui-config-state" }, (checkedNow && !checkRefused ? "no errors · " : "") + plural(edits, "change")) : null),
       after,
       said(problem)),
     children,
