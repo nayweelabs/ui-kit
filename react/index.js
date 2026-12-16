@@ -1002,7 +1002,7 @@ const editorHead = (title, path) => h("div", { className: "ui-config-head" }, h(
 // YamlEditor edits one YAML document in a text area with line numbers; the app gives its text and writes it (onSave), the editor never writes on its own.
 // It reads the schema by kind when the app gives it, else by the text's header (apiVersion and kind), from the app's GET <schemas>?kind=, again when the header changes, and checks the text through POST <schemas>/check
 // (with ?kind= when given, so the server refuses a header that names another, shown as a note) after a pause in typing: problems mark their lines and keep Save off.
-// With no schema (404, an older app) it is a plain editor; a failed or refused check never blocks.
+// With no schema (404, an older app) it is a plain editor; a failed or refused check never blocks. Save and Reload are off without onSave and onReload.
 // onSave(text, replaces) gets the text and the text it replaces, and answers { text } (saved, as it is now), { errors } (a 400's problems, drawn at their at[].line), { changed } (a 409's detail,
 // with Save again and Reload) or { problem }; onReload() answers { text } or { problem }, asked first when the text was edited. The schema also draws a Form view, unless form is false.
 // note, top, after and children are the app's own lines: under the head, first in the form, after the buttons, and after the form; saveOff names the line that says why Save is off.
@@ -1157,8 +1157,8 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
       changed ? h("div", { className: "ui-box ui-config-changed", "data-tone": "warn", role: "alert" }, h("span", null, changed),
         h("div", { className: "ui-config-again" }, h("button", { className: "ui-btn", type: "submit", disabled: blocked || undefined }, "Save again"), h("button", { className: "ui-btn", type: "button", onClick: reload }, "Reload"))) : null,
       checkRefused ? h("div", { className: "ui-box", "data-tone": "warn", role: "status" }, checkRefused) : null,
-      h("div", { className: "ui-config-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": busyMark, disabled: saveOff || blocked || undefined, "aria-describedby": saveOff || (blocked ? id + "-problems" : undefined) }, "Save"),
-        h("button", { className: "ui-btn", type: "button", onClick: reload }, "Reload")),
+      h("div", { className: "ui-config-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": busyMark, disabled: !onSave || saveOff || blocked || undefined, "aria-describedby": saveOff || (blocked ? id + "-problems" : undefined) }, "Save"),
+        h("button", { className: "ui-btn", type: "button", disabled: !onReload || undefined, onClick: reload }, "Reload")),
       after,
       said(problem)),
     children,

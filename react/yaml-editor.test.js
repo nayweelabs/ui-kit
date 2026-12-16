@@ -101,7 +101,7 @@ test("with no schema (a headerless text with no kind, or an app that answers 404
   assert.deepEqual(sent, [], "nothing to ask by");
   m.done();
   sent = app(notFound);
-  m = await mount(h(YamlEditor, { title: "Bed", name: "bed.yaml", text: bed }));
+  m = await mount(h(YamlEditor, { title: "Bed", name: "bed.yaml", text: bed, onSave: () => {} }));
   await type(m.box.querySelector("textarea"), bed.replace("fern", "rose"));
   await rest();
   assert.deepEqual(asked(sent), [`GET /api/schemas?kind=${encodeURIComponent(garden + ":Bed")}`], "no check is sent");
@@ -188,5 +188,20 @@ test("the kind the app gives is sent on the schema read and the check even when 
   assert.deepEqual(asked(sent), ["GET /api/schemas" + kind, "POST /api/schemas/check" + kind]);
   assert.equal(m.box.querySelector(".ui-box[data-tone=warn][role=status]").textContent, "the text names Path, but Bed was asked");
   assert.equal(saveButton(m).disabled, false);
+  m.done();
+});
+
+test("Save and Reload are off when the app gives no onSave or onReload, and busy marks a save the app has out and holds presses", async () => {
+  app(notFound);
+  let m = await mount(h(YamlEditor, { title: "Bed", name: "bed.yaml", text: "plant: fern\n" }));
+  assert.equal(saveButton(m).disabled, true);
+  assert.equal(reloadButton(m).disabled, true);
+  m.done();
+  const saves = [];
+  m = await mount(h(YamlEditor, { title: "Bed", name: "bed.yaml", text: "plant: fern\n", busy: true, onSave: (text) => { saves.push(text); } }));
+  assert.equal(saveButton(m).getAttribute("aria-busy"), "true");
+  await press(m.box.querySelector("form"), saveButton(m));
+  await settle();
+  assert.deepEqual(saves, []);
   m.done();
 });
