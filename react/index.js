@@ -1,6 +1,6 @@
 // Thin React wrappers over the kit's classes. Plain ES modules with createElement, so consumers need no build step;
 // types are in index.d.ts. Each wrapper draws the same markup as the Go partial of the same name; kit.css does the rest.
-import { Component, createElement as h, Fragment, useEffect, useId, useRef, useState } from "react";
+import { Component, createElement as h, Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { isMap, isScalar, isSeq, LineCounter, parseDocument, Scalar, stringify } from "yaml";
 
 const cx = (...names) => names.filter(Boolean).join(" ");
@@ -649,34 +649,57 @@ async function readConfig() {
   return { problem: problemOf(res, answer) };
 }
 
-// schemaRoute is mankit's schema route for the config file: GET gives its FileSchema, POST …/check a text's FileCheck (mankit/v4 file-schema and file-check).
-const schemaRoute = "/api/schemas/config";
-// checkPause is how long typing rests before the text is checked, so the server is not asked at every key.
+// checkPause is how long typing rests before the text is checked, or its new header's schema read, so the server is not asked at every key.
 const checkPause = 300;
 
-// readSchema reads the config file's schema bundle ({ file, schema, schemas }), or null when it fails, as on an older app with no such route, so the editor stays as it was.
-async function readSchema() {
+// readBundle reads a schema bundle ({ schema, schemas, ... }) from url, answered as kind, or null when it fails, as on an older app with no such route, so the editor stays plain.
+async function readBundle(url, kind) {
   try {
-    const res = await fetch(schemaRoute, { credentials: "same-origin", headers: { Accept: "application/json" } });
+    const res = await fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } });
     const answer = res.ok ? await res.json() : null;
-    const data = answer && answer.kind === "FileSchema" && answer.data;
+    const data = answer && answer.kind === kind && answer.data;
     return data && typeof data.schema === "string" && data.schemas && typeof data.schemas === "object" ? data : null;
   } catch {
     return null;
   }
 }
 
-// checkText asks the server for text's problems ([{ line, detail }]), or null when the check fails, so a failed check never turns Save off. It changes nothing, so it never asks.
-async function checkText(text) {
+// checkAt asks url for text's problems ([{ line, detail }]), answered as kind, or null when the check fails, so a failed check never turns Save off. It changes nothing, so it never asks.
+async function checkAt(url, kind, text) {
   try {
-    const res = await fetch(schemaRoute + "/check", { method: "POST", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+    const res = await fetch(url, { method: "POST", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
     const answer = res.ok ? await res.json() : null;
-    const data = answer && answer.kind === "FileCheck" && answer.data;
+    const data = answer && answer.kind === kind && answer.data;
     return data && Array.isArray(data.problems) ? data.problems.map((p) => ({ line: p.line || 0, detail: p.detail || "" })) : null;
   } catch {
     return null;
   }
 }
+
+// headerOf is the document a text names in its header: "<apiVersion>:<kind>", or the kind alone (the app's default version), or "" for a headerless text.
+function headerOf(text) {
+  const doc = parseDocument(text);
+  if (!isMap(doc.contents)) return "";
+  const word = (key) => {
+    const v = doc.get(key);
+    return typeof v === "string" ? v.trim() : "";
+  };
+  const kind = word("kind");
+  return kind ? (word("apiVersion") ? word("apiVersion") + ":" + kind : kind) : "";
+}
+
+// byKind is the app's schema and check routes for a document asked by its header (mankit's GET <base>?kind=<apiVersion>:<kind>, POST <base>/check, contracts' DocumentSchema and DocumentCheck);
+// a headerless text is asked as kind, and with neither there is no schema. key names the schema, so a new header reads it again.
+const byKind = (base, kind) => (text) => {
+  const named = headerOf(text);
+  const key = named || kind || "";
+  const ask = (q) => (q ? "?kind=" + encodeURIComponent(q) : "");
+  return key ? { key, read: () => readBundle(base + ask(key), "DocumentSchema"), check: (t) => checkAt(base + "/check" + ask(headerOf(t) ? "" : kind), "DocumentCheck", t) } : null;
+};
+
+// configRoutes is mankit's file schema route for the config file (mankit/v4 file-schema and file-check), until the config file is asked by kind.
+const configFile = "/api/schemas/config";
+const configRoutes = () => ({ key: "config", read: () => readBundle(configFile, "FileSchema"), check: (t) => checkAt(configFile + "/check", "FileCheck", t) });
 
 const own = (o, k) => !!o && typeof o === "object" && Object.hasOwn(o, k);
 const unique = (values) => [...new Map(values.map((v) => [JSON.stringify(v), v])).values()];
@@ -885,8 +908,8 @@ function room(d, path) {
   });
 }
 
-// ConfigForm draws the text as fields from its schema; every change goes into the text through yaml's Document, so comments and order stay.
-function ConfigForm({ id, text, bundle, onText }) {
+// DocumentForm draws the text as fields from its schema; every change goes into the text through yaml's Document, so comments and order stay.
+function DocumentForm({ id, name, text, bundle, onText }) {
   const doc = parseDocument(text);
   const change = (write) => {
     const next = parseDocument(text, { customTags: [asTyped] });
@@ -969,97 +992,113 @@ function ConfigForm({ id, text, bundle, onText }) {
     }
     return field(input);
   };
-  return h("div", { className: "ui-section", id: id + "-form", role: "group", "aria-label": "config.yaml as a form" }, place([], ""));
+  return h("div", { className: "ui-section", id: id + "-form", role: "group", "aria-label": name + " as a form" }, place([], ""));
 }
 
-// ConfigEditor is the Config file section of a Settings page, as "ui/config-editor" draws it: the app's config.yaml from mankit's config door in a text area with line numbers.
-// It reads GET /api/config itself unless file (its data) or problem (the detail of its failure) is given. Save sends PUT /api/config with {text, version} through serve's gate, the way a switch posts:
-// the Question asks in the kit's Dialog, never remembered; a refusal (400) lists each problem at its at[].line and marks the line number; 409 changed (the file moved on, or a yes that came too late)
-// shows its detail with Save again and Reload; any other problem shows its detail. A saved file is drawn from the answer and handed to onSaved. Reload reads the file again, asking first when the text was edited.
-// errors and changed (its detail) draw a refused save, as the Go partial's cases do. file, problem, errors and changed are read once, when the section mounts.
-// When GET /api/commands says config apply is CLI only (commands, when given, is that answer's data), Save is disabled and a line says to run it in a terminal with the app's command; the text stays readable.
-// With the app's schema (GET /api/schemas/config) the server checks the text, as the browser validates nothing; no schema or a failed check leaves the section as before.
-// The schema also draws the text as a form (Form/YAML switch); both views edit the one text, so unsaved changes stay when switching.
-export function ConfigEditor({ id = "config-file", file: given, problem: failed, errors: refused = [], changed: stale = "", onSaved, commands }) {
-  const [file, setFile] = useState(given || null);
-  const [problem, setProblem] = useState(failed || "");
-  const [text, setText] = useState(given ? given.text : "");
-  const [refusal, setRefusal] = useState({ text: given ? given.text : "", errors: refused });
+const editorHead = (title, path) => h("div", { className: "ui-config-head" }, h("h3", null, title), path ? h("code", { className: "ui-config-path" }, path) : null);
+
+// YamlEditor edits one YAML document in a text area with line numbers; the app gives its text and writes it (onSave), the editor never writes on its own.
+// It reads the schema by the text's header (apiVersion and kind; kind for a headerless text) from the app's GET <schemas>?kind=, again when the header changes, and checks the text through POST <schemas>/check
+// after a pause in typing: problems mark their lines and keep Save off. With no schema (404, an older app) it is a plain editor; a failed check never blocks.
+// onSave(text, replaces) gets the text and the text it replaces, and answers { text } (saved, as it is now), { errors } (a 400's problems, drawn at their at[].line), { changed } (a 409's detail,
+// with Save again and Reload) or { problem }; onReload() answers { text } or { problem }, asked first when the text was edited. The schema also draws a Form view, unless form is false.
+// note, top, after and children are the app's own lines: under the head, first in the form, after the buttons, and after the form; saveOff names the line that says why Save is off.
+// routes, errors and changed are ConfigEditor's: its file schema route, and a refused save drawn as the Go partial's cases do.
+export function YamlEditor({ id = "document", title, path, name, what = name, text: given = "", schemas = "/api/schemas", kind, form: formOn = true, onSave, onReload, busy: held,
+  note, top, after, saveOff, routes, errors: refused = [], changed: stale = "", children }) {
+  const [base, setBase] = useState(given);
+  const [text, setText] = useState(given);
+  const [refusal, setRefusal] = useState({ text: given, errors: refused });
   const [changed, setChanged] = useState(stale);
+  const [problem, setProblem] = useState("");
+  const [saving, setSaving] = useState(false);
   const [dropping, setDropping] = useState(false);
-  const gate = useGate(id + "-ask");
-  const cli = useCliOnly(commands, true);
-  const applyOnly = cli.commands.includes("config apply");
   const area = useRef(null);
   const gutter = useRef(null);
-  const [bundle, setBundle] = useState(null);
+  const [schema, setSchema] = useState({ key: "", bundle: null });
   const [checked, setChecked] = useState(null);
   const [caret, setCaret] = useState(null);
   const [view, setView] = useState("yaml");
   const [unread, setUnread] = useState(null);
   const checks = useRef(0);
+  const reads = useRef(0);
   const moveTo = useRef(null);
+  const route = useMemo(() => (routes || byKind(schemas, kind))(text), [routes, schemas, kind, text]);
+  const key = route ? route.key : "";
+  // A schema read for another header is not this text's, so the editor is plain until its own comes.
+  const bundle = route && schema.key === key ? schema.bundle : null;
   useEffect(() => {
-    readSchema().then(setBundle);
-  }, []);
+    if (!route) return;
+    let live = true;
+    const read = () => route.read().then((got) => live && setSchema({ key, bundle: got }));
+    // The first schema is read at once; a header being typed is read when typing rests.
+    const first = reads.current++ === 0;
+    if (first) read();
+    const wait = first ? null : setTimeout(read, checkPause);
+    return () => { live = false; clearTimeout(wait); };
+  }, [key]);
   useEffect(() => {
-    if (!bundle || !file) return;
+    if (!bundle) return;
     const n = ++checks.current;
     const wait = setTimeout(async () => {
-      const problems = await checkText(text);
+      const problems = await route.check(text);
       if (n === checks.current) setChecked(problems && { text, problems });
     }, checkPause);
     return () => clearTimeout(wait);
-  }, [bundle, file, text]);
+  }, [bundle, text]);
+  const showing = bundle && formOn ? view : "yaml";
   useEffect(() => {
     if (moveTo.current === null || !area.current) return;
     area.current.focus();
     area.current.setSelectionRange(...moveTo.current);
     moveTo.current = null;
-  }, [text, view]);
-  const show = (got) => {
-    setFile(got.file || null);
-    setProblem(got.problem || "");
-    setText(got.file ? got.file.text : "");
+  }, [text, showing]);
+  const show = (loaded) => {
+    setBase(loaded);
+    setText(loaded);
     setRefusal({ text: "", errors: [] });
     setChanged("");
   };
-  const read = async () => show(await readConfig());
-  useEffect(() => {
-    if (!given && !failed) read();
-  }, []);
-  const reload = () => (file && text !== file.text ? setDropping(true) : read());
-  const head = h("div", { className: "ui-config-head" }, h("h3", null, "Config file"), file ? h("code", { className: "ui-config-path" }, file.path) : null);
-  const reloadButton = h("button", { className: "ui-btn", type: "button", onClick: reload }, "Reload");
-  if (!file) {
-    return h("section", { className: "ui-config", "aria-label": "Config file" }, head,
-      problem ? h(Fragment, null, h("div", { className: "ui-box", "data-tone": "bad", role: "alert" }, problem), h("div", { className: "ui-config-acts" }, reloadButton)) : h(Skeleton, { shape: "rows", lines: 6 }));
-  }
-  const save = (e) => {
+  const load = async () => {
+    const got = onReload ? await onReload() : undefined;
+    if (got && typeof got.text === "string") show(got.text);
+    else if (got && got.problem) setProblem(got.problem);
+  };
+  const reload = () => (text !== base ? setDropping(true) : load());
+  // A refusal belongs to the text that was sent, so it goes as soon as the text differs.
+  const errors = refusal.text === text ? refusal.errors : [];
+  const problems = checked && checked.text === text ? checked.problems : [];
+  const blocked = problems.length > 0;
+  const busy = held === undefined ? saving : held;
+  const save = async (e) => {
     e.preventDefault();
-    if (gate.busy || applyOnly || blocked) return;
+    if (busy || saveOff || blocked || !onSave) return;
     // Save again leaves with its box, so the focus goes to the text rather than to nowhere.
     if (changed && area.current) area.current.focus();
     setRefusal({ text: "", errors: [] });
     setChanged("");
-    const sentText = text;
-    gate.send({ key: "save", cliOnly: () => cli.refuse("config apply"), url: "/api/config", method: "PUT", body: JSON.stringify({ text, version: file.version }), label: "Save the config file", name: "config.yaml",
-      refused: (got) => {
-        if (got.status === 409 && got.errors[0] && got.errors[0].reason === "changed") return setChanged(got.problem) || true;
-        if (got.status !== 400 || !got.errors.length) return false;
-        return setRefusal({ text: sentText, errors: lineErrors(got.errors) }) || true;
-      },
-      done: (saved) => {
-        show({ file: saved });
-        if (onSaved) onSaved(saved);
-      } });
+    setProblem("");
+    const sent = text;
+    setSaving(true);
+    let got;
+    try {
+      got = await onSave(sent, base);
+    } catch (err) {
+      got = { problem: err.message };
+    }
+    setSaving(false);
+    if (!got) return;
+    if (typeof got.text === "string") return show(got.text);
+    if (got.changed) return setChanged(got.changed);
+    if (Array.isArray(got.errors) && got.errors.length) return setRefusal({ text: sent, errors: lineErrors(got.errors) });
+    if (got.problem) setProblem(got.problem);
   };
   const jump = (n) => {
     const rows = text.split("\n");
     const start = rows.slice(0, n - 1).reduce((at, r) => at + r.length + 1, 0);
     moveTo.current = [start, start + (rows[n - 1] || "").length];
     // A line is shown only in YAML; the effect selects it once the text area is drawn.
-    if (view !== "yaml") return setView("yaml");
+    if (showing !== "yaml") return setView("yaml");
     area.current.focus();
     area.current.setSelectionRange(...moveTo.current);
     moveTo.current = null;
@@ -1071,19 +1110,15 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
     setView(wrong ? "yaml" : to);
   };
   // Reload or a save answer can put such a text in while Form shows, so Form falls back to YAML the same way.
-  if (view === "form" && parseDocument(text).errors.length) switchTo("form");
-  const viewButton = (to, label) => h("button", { type: "button", "aria-pressed": String(view === to), "aria-controls": id + (to === "form" ? "-form" : "-text"), onClick: () => switchTo(to) }, label);
-  // A refusal belongs to the text that was sent, so it goes as soon as the text differs.
-  const errors = refusal.text === text ? refusal.errors : [];
-  const problems = checked && checked.text === text ? checked.problems : [];
-  const blocked = problems.length > 0;
+  if (showing === "form" && parseDocument(text).errors.length) switchTo("form");
+  const viewButton = (to, label) => h("button", { type: "button", "aria-pressed": String(showing === to), "aria-controls": id + (to === "form" ? "-form" : "-text"), onClick: () => switchTo(to) }, label);
   const at = {};
   [...errors, ...problems].forEach((e) => { if (e.line) at[e.line] = at[e.line] ? at[e.line] + "; " + e.detail : e.detail; });
-  const busy = gate.busy ? "true" : undefined;
+  const busyMark = busy ? "true" : undefined;
   const track = (e) => setCaret(e.target.selectionStart);
   let here = null;
   try {
-    here = bundle && view === "yaml" && caret !== null ? yamlHere(text, caret, bundle) : null;
+    here = bundle && showing === "yaml" && caret !== null ? yamlHere(text, caret, bundle) : null;
   } catch {
     // The note and suggestions are help only, so a schema they cannot read leaves the editor as without one.
   }
@@ -1095,18 +1130,17 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
   };
   const described = [errors.length ? id + "-errors" : "", blocked ? id + "-problems" : "", here && here.note ? id + "-here" : ""].filter(Boolean).join(" ") || undefined;
   const lineList = (list) => list.map((e, i) => h("li", { key: i }, e.line ? h(Fragment, null, h("button", { className: "ui-config-at", type: "button", onClick: () => jump(e.line) }, "Line " + e.line), " ") : null, e.detail));
-  return h("section", { className: "ui-config", "aria-label": "Config file" }, head,
-    h("p", { className: "ui-config-note" }, "Secret values show as ", h("code", null, file.hidden), ". Leave one as it is and its value is kept; type over it to change it."),
-    h("form", { className: "ui-config-form", method: "dialog", autoComplete: "off", "aria-label": "Edit the config file", "aria-busy": busy, onSubmit: save },
-      h("noscript", null, h("p", { className: "ui-config-note" }, "Saving the config file needs JavaScript.")),
-      h("input", { type: "hidden", name: "version", value: file.version }),
+  return h("section", { className: "ui-config", "aria-label": title }, editorHead(title, path),
+    note ? h("p", { className: "ui-config-note" }, note) : null,
+    h("form", { className: "ui-config-form", method: "dialog", autoComplete: "off", "aria-label": "Edit " + what, "aria-busy": busyMark, onSubmit: save },
+      top,
       // The block keeps the switch as wide as its buttons, as the form's grid would stretch it.
-      bundle ? h("div", null, h("div", { className: "ui-seg", role: "group", "aria-label": "Edit as" }, viewButton("form", "Form"), viewButton("yaml", "YAML"))) : null,
+      bundle && formOn ? h("div", null, h("div", { className: "ui-seg", role: "group", "aria-label": "Edit as" }, viewButton("form", "Form"), viewButton("yaml", "YAML"))) : null,
       unread && unread.text === text ? h("div", { className: "ui-box", "data-tone": "warn", role: "status" },
         "The form cannot show this text: ", unread.line ? "YAML stops reading at line " + unread.line : "it is not valid YAML", ". Mend it here, then switch to Form.") : null,
-      view === "form" ? h(ConfigForm, { id, text, bundle, onText: setText }) : h("div", { className: "ui-config-edit" },
+      showing === "form" ? h(DocumentForm, { id, name, text, bundle, onText: setText }) : h("div", { className: "ui-config-edit" },
         h("ol", { className: "ui-config-lines", "aria-hidden": "true", ref: gutter }, text.split("\n").map((_, i) => h("li", { key: i, "data-tone": at[i + 1] ? "bad" : undefined, title: at[i + 1] }, String(i + 1)))),
-        h("textarea", { className: "ui-config-text", id: id + "-text", name: "text", rows: 16, wrap: "off", spellCheck: false, autoComplete: "off", autoCapitalize: "off", "aria-label": "config.yaml",
+        h("textarea", { className: "ui-config-text", id: id + "-text", name: "text", rows: 16, wrap: "off", spellCheck: false, autoComplete: "off", autoCapitalize: "off", "aria-label": name,
           "aria-invalid": errors.length || blocked ? "true" : undefined, "aria-describedby": described, value: text, ref: area,
           onChange: (e) => { setText(e.target.value); track(e); }, onSelect: bundle ? track : undefined, onKeyUp: bundle ? track : undefined, onClick: bundle ? track : undefined,
           onScroll: (e) => { gutter.current.scrollTop = e.target.scrollTop; } })),
@@ -1118,11 +1152,60 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
       errors.length ? h("ul", { className: "ui-config-errors", id: id + "-errors", role: "alert", "aria-label": "Not saved" }, lineList(errors)) : null,
       changed ? h("div", { className: "ui-box ui-config-changed", "data-tone": "warn", role: "alert" }, h("span", null, changed),
         h("div", { className: "ui-config-again" }, h("button", { className: "ui-btn", type: "submit", disabled: blocked || undefined }, "Save again"), h("button", { className: "ui-btn", type: "button", onClick: reload }, "Reload"))) : null,
-      h("div", { className: "ui-config-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": busy, disabled: applyOnly || blocked || undefined, "aria-describedby": applyOnly ? id + "-cli" : blocked ? id + "-problems" : undefined }, "Save"), reloadButton),
-      applyOnly ? h(CliOnly, { id: id + "-cli", cli, cmd: "config apply" }) : null,
-      said(gate.problem)),
-    gate.dialog,
-    dropping ? h(Dialog, { id: id + "-drop", title: "Drop your edits and load the config file again?", open: true, confirm: { label: "Reload", variant: "danger" }, onClose: () => setDropping(false), onConfirm: read }) : null);
+      h("div", { className: "ui-config-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": busyMark, disabled: saveOff || blocked || undefined, "aria-describedby": saveOff || (blocked ? id + "-problems" : undefined) }, "Save"),
+        h("button", { className: "ui-btn", type: "button", onClick: reload }, "Reload")),
+      after,
+      said(problem)),
+    children,
+    dropping ? h(Dialog, { id: id + "-drop", title: "Drop your edits and load " + what + " again?", open: true, confirm: { label: "Reload", variant: "danger" }, onClose: () => setDropping(false), onConfirm: load }) : null);
+}
+
+// ConfigEditor is the Config file section of a Settings page, as "ui/config-editor" draws it: the app's config.yaml from mankit's config door in the YamlEditor.
+// It reads GET /api/config itself unless file (its data) or problem (the detail of its failure) is given. Save sends PUT /api/config with {text, version} through serve's gate, the way a switch posts:
+// the Question asks in the kit's Dialog, never remembered; a refusal (400) lists each problem at its at[].line and marks the line number; 409 changed (the file moved on, or a yes that came too late)
+// shows its detail with Save again and Reload; any other problem shows its detail. A saved file is drawn from the answer and handed to onSaved. Reload reads the file again, asking first when the text was edited.
+// errors and changed (its detail) draw a refused save, as the Go partial's cases do. file, problem, errors and changed are read once, when the section mounts.
+// When GET /api/commands says config apply is CLI only (commands, when given, is that answer's data), Save is disabled and a line says to run it in a terminal with the app's command; the text stays readable.
+// With the app's schema (GET /api/schemas/config) the server checks the text and the schema draws the Form view, as the YamlEditor does.
+export function ConfigEditor({ id = "config-file", file: given, problem: failed, errors = [], changed = "", onSaved, commands }) {
+  const [file, setFile] = useState(given || null);
+  const [problem, setProblem] = useState(failed || "");
+  const gate = useGate(id + "-ask");
+  const cli = useCliOnly(commands, true);
+  const applyOnly = cli.commands.includes("config apply");
+  const show = (got) => {
+    setFile(got.file || null);
+    setProblem(got.problem || "");
+    return got.file ? { text: got.file.text } : undefined;
+  };
+  const read = async () => show(await readConfig());
+  useEffect(() => {
+    if (!given && !failed) read();
+  }, []);
+  if (!file) {
+    return h("section", { className: "ui-config", "aria-label": "Config file" }, editorHead("Config file"),
+      problem ? h(Fragment, null, h("div", { className: "ui-box", "data-tone": "bad", role: "alert" }, problem),
+        h("div", { className: "ui-config-acts" }, h("button", { className: "ui-btn", type: "button", onClick: read }, "Reload"))) : h(Skeleton, { shape: "rows", lines: 6 }));
+  }
+  // The gate answers through its callbacks, after its Question when it asks one, so the save's answer waits for them.
+  const save = (text) => new Promise((resolve) => gate.send({ key: "save", cliOnly: () => cli.refuse("config apply"), url: "/api/config", method: "PUT", body: JSON.stringify({ text, version: file.version }),
+    label: "Save the config file", name: "config.yaml",
+    refused: (got) => {
+      if (got.status === 409 && got.errors[0] && got.errors[0].reason === "changed") resolve({ changed: got.problem });
+      else if (got.status === 400 && got.errors.length) resolve({ errors: got.errors });
+      else resolve({ problem: got.problem });
+      return true;
+    },
+    done: (saved) => {
+      setFile(saved);
+      if (onSaved) onSaved(saved);
+      resolve({ text: saved.text });
+    } }));
+  return h(YamlEditor, { id, title: "Config file", path: file.path, name: "config.yaml", what: "the config file", text: file.text, routes: configRoutes, errors, changed,
+    onSave: save, onReload: read, busy: !!gate.busy, saveOff: applyOnly ? id + "-cli" : undefined,
+    note: h(Fragment, null, "Secret values show as ", h("code", null, file.hidden), ". Leave one as it is and its value is kept; type over it to change it."),
+    top: h(Fragment, null, h("noscript", null, h("p", { className: "ui-config-note" }, "Saving the config file needs JavaScript.")), h("input", { type: "hidden", name: "version", value: file.version })),
+    after: applyOnly ? h(CliOnly, { id: id + "-cli", cli, cmd: "config apply" }) : null }, gate.dialog);
 }
 
 // LicenseBadge is license show's word, Free, Trial or Licensed, in the warn colour when the answer warns (ADR-L3).
