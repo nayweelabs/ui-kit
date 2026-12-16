@@ -1018,6 +1018,51 @@ const isMapOf = (list) => list.some(({ s }) => (s.patternProperties && typeof s.
 const segMost = 5;
 // swatchOf draws a suggestion's colour.
 const swatchOf = (colour) => h("i", { className: "ui-form-swatch", "aria-hidden": "true", style: { background: colour } });
+// addOf is what a section's "+ add" says: the item named from its schema's title, else from the key in the singular when that is clear ("styles" a style), else nothing.
+function addOf(title, key) {
+  const one = typeof title === "string" && title ? title.toLowerCase() : typeof key === "string" && /[^su]s$/.test(key) && !/[^aeiou]is$/.test(key) ? (/ies$/.test(key) ? key.slice(0, -3) + "y" : /(x|ch|sh|ss)es$/.test(key) ? key.slice(0, -2) : key.slice(0, -1)) : "";
+  return one ? "+ add " + (/^[aeiou]/.test(one) ? "an " : "a ") + one : "+ add";
+}
+
+// Combo is a text field with the app's values in a list under it, each with its swatch and doc: typing narrows the list, the arrows choose, Enter puts the chosen in and Escape closes it.
+function Combo({ id, value, options, described, onValue }) {
+  const [open, setOpen] = useState(false);
+  const [all, setAll] = useState(false);
+  const [active, setActive] = useState(0);
+  const typed = value.toLowerCase();
+  const list = all ? options : options.filter((o) => (o.value + " " + (o.label || "")).toLowerCase().includes(typed));
+  const showing = open && list.length > 0;
+  const chosen = Math.min(active, list.length - 1);
+  const swatch = options.find((o) => o.value === value && o.swatch);
+  const take = (o) => {
+    onValue(o.value);
+    setOpen(false);
+  };
+  const keys = (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!showing) return (setOpen(true), setAll(true), setActive(0));
+      return setActive((chosen + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length);
+    }
+    if (!showing) return;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      take(list[chosen]);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+    }
+  };
+  return h("div", { className: "ui-input ui-combo" }, swatch ? swatchOf(swatch.swatch) : null,
+    h("input", { id, type: "text", value, role: "combobox", "aria-expanded": String(showing), "aria-controls": id + "-values", "aria-autocomplete": "list", "aria-activedescendant": showing ? id + "-value-" + chosen : undefined,
+      "aria-describedby": described, spellCheck: false, autoComplete: "off", onKeyDown: keys, onBlur: () => setOpen(false),
+      onChange: (e) => { onValue(e.target.value); setOpen(true); setAll(false); setActive(0); } }),
+    h("button", { className: "ui-combo-open", type: "button", tabIndex: -1, "aria-label": "Show the values", onMouseDown: (e) => e.preventDefault(), onClick: () => { setOpen(!showing); setAll(true); setActive(0); } }, "\u25be"),
+    showing ? h("ul", { className: "ui-combo-list", id: id + "-values", role: "listbox" }, list.map((o, i) => h("li", { key: i, id: id + "-value-" + i, role: "option", "aria-selected": String(i === chosen),
+      onMouseDown: (e) => e.preventDefault(), onClick: () => take(o) }, o.swatch ? swatchOf(o.swatch) : null, h("code", null, o.value), o.label && o.label !== o.value ? h("span", null, o.label) : null,
+    o.doc ? h("span", { className: "ui-combo-doc" }, o.doc) : null))) : null);
+}
 
 // DocumentForm draws the text as fields from its schema, each section a card, as plan section 4 draws it; every change goes into the text through yaml's Document, so comments and order stay.
 // values(path) gives the app's suggestions for a place whose schema lists no values.
@@ -1054,7 +1099,8 @@ function DocumentForm({ id, name, text, bundle, values, onText }) {
   // titleOf is the title the schemas give a place, if any.
   const titleOf = (list) => list.map(({ s }) => s.title).find((v) => typeof v === "string");
   // keyOf is the YAML key shown beside a title, small and mono; a list item has none.
-  const keyOf = (path, numbered) => (!numbered && path.length ? h("code", { className: "ui-form-key" }, String(path[path.length - 1])) : null);
+  // A map's or list's key says how many it holds ("rules · 30").
+  const keyOf = (path, numbered, count) => (!numbered && path.length ? h("code", { className: "ui-form-key" }, String(path[path.length - 1]), count === undefined ? null : " · " + count) : null);
   // card is a section's card: the header (title, the YAML key at the right), its hint, then its rows.
   const card = (fid, title, key, hint, described, ...rows) => h("fieldset", { key: fid, className: "ui-card ui-form-sec", id: fid, "aria-describedby": described },
     h("legend", { className: "ui-form-head" }, title), key, hint, ...rows);
@@ -1092,21 +1138,23 @@ function DocumentForm({ id, name, text, bundle, values, onText }) {
           onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); if (named && !written.includes(named)) { addKey(path, named); setNaming({ at: "", key: "" }); } } } })),
         h(Button, { label: "Add", size: "sm", disabled: !named || written.includes(named), onClick: () => { addKey(path, named); setNaming({ at: "", key: "" }); } }),
         h(Button, { label: "Cancel", variant: "quiet", size: "sm", onClick: () => setNaming({ at: "", key: "" }) }))
-        : h("div", { className: "ui-form-add" }, h(Button, { label: "+ add", variant: "quiet", size: "sm", "aria-label": "Add a key to " + title, onClick: () => setNaming({ at: where, key: "" }) }));
+        : h("div", { className: "ui-form-add" }, h(Button, { label: addOf(list.map(({ s }) => s.additionalProperties && s.additionalProperties.title).find((v) => typeof v === "string"), path[path.length - 1]), variant: "quiet", size: "sm",
+          "aria-label": "Add a key to " + title, onClick: () => setNaming({ at: where, key: "" }) }));
       if (!path.length) {
         // The top's own fields are one card under the document's title, before its sections, as the plan draws them.
         const loose = Array.isArray(fields) ? fields.filter((f) => f.type !== "fieldset") : [];
         const cards = Array.isArray(fields) ? fields.filter((f) => f.type === "fieldset") : [fields];
         return [loose.length || adding ? top(fid, titleOf(list) || name, hint, described, ...loose, adding) : null, ...cards];
       }
-      return card(fid, title, keyOf(path, numbered), hint, described, fields, adding);
+      return card(fid, title, keyOf(path, numbered, isMapOf(list) && !kept ? written.length : undefined), hint, described, fields, adding);
     }
     if (kind === "list") {
       const kept = asWritten(isSeq);
       const items = isSeq(node) ? node.items : [];
-      return card(fid, title, keyOf(path, numbered), hint, described,
+      return card(fid, title, keyOf(path, numbered, kept ? undefined : items.length), hint, described,
         kept || items.map((_, i) => place([...path, i], (titleOf(at([...path, i])) || "Item") + " " + (i + 1), true)),
-        kept ? null : h("div", { className: "ui-form-add" }, h(Button, { label: "+ add", variant: "quiet", size: "sm", "aria-label": "Add to " + title, onClick: () => add(path, blank(at([...path, items.length]))) })));
+        kept ? null : h("div", { className: "ui-form-add" }, h(Button, { label: addOf(titleOf(at([...path, items.length])), path[path.length - 1]), variant: "quiet", size: "sm", "aria-label": "Add to " + title,
+          onClick: () => add(path, blank(at([...path, items.length]))) })));
     }
     if (kind === "switch") {
       const on = isScalar(node) && node.value === true;
@@ -1133,14 +1181,14 @@ function DocumentForm({ id, name, text, bundle, values, onText }) {
     }
     // The app's values for a place the schema lists none for are offered in the field, a colour's with its swatch.
     const offered = (values && values(path)) || [];
-    const swatch = offered.find((o) => o.value === value && o.swatch);
-    const listId = offered.length ? fid + "-values" : undefined;
-    const input = h("div", { className: "ui-input" }, swatch ? swatchOf(swatch.swatch) : null, h("input", { id: fid, type: "text", value, list: listId, "aria-describedby": described, spellCheck: false, autoComplete: "off", onChange: (e) => {
-      const v = typed(said, e.target.value);
+    const write = (text) => {
+      const v = typed(said, text);
       if (v !== undefined) return put(path, v);
       // An emptied key is not set; an emptied list item stays, empty, so the items after it keep their place.
       return typeof path[path.length - 1] === "number" ? put(path, Object.assign(new Scalar(null), { source: "" })) : remove(path);
-    } }), listId ? h("datalist", { id: listId }, offered.map((o, i) => h("option", { key: i, value: o.value }, o.label && o.label !== o.value ? o.label : undefined))) : null);
+    };
+    const input = offered.length ? h(Combo, { id: fid, value, options: offered, described, onValue: write })
+      : h("div", { className: "ui-input" }, h("input", { id: fid, type: "text", value, "aria-describedby": described, spellCheck: false, autoComplete: "off", onChange: (e) => write(e.target.value) }));
     if (kind === "colour") {
       const short = /^#[0-9a-f]{3}$/i.test(value) ? "#" + [...value.slice(1)].map((c) => c + c).join("") : value;
       // A picker always holds a colour, so one it cannot show (none set) is drawn empty rather than as black.
