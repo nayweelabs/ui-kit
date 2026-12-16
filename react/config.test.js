@@ -113,6 +113,29 @@ test("Save sends PUT {text, version}, asks the Question with the name to type an
   m.done();
 });
 
+test("closing the Question without its yes ends the save: nothing more is sent, the form is free and the next Save asks again", async () => {
+  const sent = door([question.status, question.body], [question.status, question.body]);
+  const got = [];
+  const m = await mount(h(ConfigEditor, { file, onSaved: (f) => got.push(f) }));
+  await type(m.box.querySelector("textarea"), "port: 1\n");
+  const form = m.box.querySelector("form");
+  await press(form, form.querySelector("button[type=submit]"));
+  await settle();
+  // Escape or the browser closes the dialog without its form's yes; jsdom draws no such close, so it is sent as the browser sends it.
+  await act(async () => m.box.querySelector("dialog").dispatchEvent(new window.Event("close")));
+  await settle();
+  assert.equal(m.box.querySelector("dialog"), null);
+  assert.equal(sent.length, 1, "no confirm is sent");
+  assert.deepEqual(got, []);
+  assert.equal(m.box.querySelector("textarea").value, "port: 1\n", "the edits stay");
+  assert.equal(form.getAttribute("aria-busy"), null);
+  await press(form, form.querySelector("button[type=submit]"));
+  await settle();
+  assert.equal(sent.length, 2, "the next Save is sent");
+  assert.ok(m.box.querySelector("dialog"), "and asks again");
+  m.done();
+});
+
 for (const c of answers) {
   test(`Save reads ${c.name} as kit.js does`, async () => {
     door([c.status, c.body, c.statusText]);
