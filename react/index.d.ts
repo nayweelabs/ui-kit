@@ -118,6 +118,18 @@ export type SaveAnswer = { text: string } | { errors: SaveProblem[] } | { change
  * counts the errors or changes at its foot, and has Cancel, which puts back the text it was given or last saved. The Form's maps and lists count their items, and their add names the item from the schema.
  * values gives the app's suggestions for a place (its keys and list indexes from the document root) whose schema lists no values; the YAML view lists them and the Form's field is a combobox of them, with a swatch when one is given.
  * onDirty is told whether the text differs from the text the editor was given or last saved, each time that changes, so the app can ask before it closes the editor. */
+/**
+ * The YAML view colours the text, folds blocks (the gutter's buttons, or Ctrl/Cmd+Alt+[ on the caret's block and Ctrl/Cmd+Alt+] on a folded line)
+ * and comments the selected lines out and back in (Ctrl/Cmd+/).
+ * Suggestions from the schema, or from `values`, open at the caret once a word is typed, or with Ctrl+Space; the arrows choose one,
+ * Enter or Tab puts it in and Escape closes the list. With no list open, Enter and Tab type as they always do.
+ * A key's schema help (name, type, description, example) shows under the pointer, and under the caret's key while the text has focus.
+ * A problem underlines its value and shows on its line; Save stays off while the text is the one a 400 refused. Cancel puts back the given text.
+ * In the Form, a choice of up to five values is a radio group the arrow keys move through, with Clear to unset it.
+ * The Form takes the `if`/`then`/`else` branch that holds; an `if` is checked only by `$ref`, `const`, `enum`, `type`, `required`, `properties`,
+ * `pattern`, `allOf`, `anyOf`, `oneOf` and `not`, so a keyword other than these (`minimum`, `items`, `minLength`...) always holds.
+ * A place not written yet reads as an empty map.
+ */
 export interface YamlEditorProps { id?: string; title: string; path?: string; name: string; what?: string; text?: string; schemas?: string; kind?: string; form?: boolean;
   values?: (path: (string | number)[]) => Suggestion[] | undefined; onDirty?: (dirty: boolean) => void;
   onSave?: (text: string, replaces: string) => SaveAnswer | Promise<SaveAnswer>; onReload?: () => SaveAnswer | Promise<SaveAnswer>; busy?: boolean; note?: ReactNode; children?: ReactNode }
