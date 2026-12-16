@@ -458,7 +458,7 @@ const CliOnly = ({ id, cli, cmd }) => {
 
 // useGate is a part's posts through serve's gate (postGated), as kit.js's post does: send(req) posts req.url with req.body and ignores presses while a post is out (busy is req.key);
 // a Question asks in the kit's Dialog (req.label on the yes, req.name to type for type_name) and posts again with confirm=<its id>; one that names its action and is no change to the system itself
-// offers Remember my answer, which adds remember=yes, so the gate stops asking for that type; a problem is req.refused's to draw when it says so, else its detail is kept to show; req.done gets what went through.
+// offers Remember my answer, which adds remember=yes, so the gate stops asking for that type; a problem is req.refused's to draw when it says so, else its detail is kept to show; req.done gets what went through, and req.cancelled a Question closed without its yes, or a press while a post is out.
 // A refusal as CLI only (403 cli_only) calls req.cliOnly first, so the part marks the action CLI only from then on.
 function useGate(id) {
   const out = useRef(false);
@@ -467,8 +467,9 @@ function useGate(id) {
   const [problem, setProblem] = useState("");
   const [typed, setTyped] = useState("");
   const [remembered, setRemembered] = useState(false);
+  const yes = useRef(false);
   const send = async (req, confirm, remember) => {
-    if (out.current) return;
+    if (out.current) return req.cancelled && req.cancelled();
     out.current = true;
     setBusy(req.key);
     setProblem("");
@@ -476,6 +477,7 @@ function useGate(id) {
     out.current = false;
     setBusy(null);
     if (got.question) {
+      yes.current = false;
       setTyped("");
       setRemembered(false);
       return setAsking({ req, q: got.question });
@@ -490,7 +492,9 @@ function useGate(id) {
   const named = !name || typed.trim() === name;
   const offer = asking && !!asking.q.action && !asking.q.system;
   const dialog = asking ? h(Dialog, { id, title: asking.q.detail, open: true, confirm: { label: asking.req.label, variant: "primary", disabled: !named },
-    onClose: () => setAsking(null), onConfirm: () => named && send(asking.req, asking.q.id, offer && remembered) },
+    // A form's yes closes the dialog too, so only a close without it is a no.
+    onClose: () => { if (!yes.current && asking.req.cancelled) asking.req.cancelled(); setAsking(null); },
+    onConfirm: () => { if (!named) return; yes.current = true; send(asking.req, asking.q.id, offer && remembered); } },
     name ? h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-name" }, "Type ", h("code", null, name), " to go ahead"),
       h("div", { className: "ui-input" }, h("input", { id: id + "-name", value: typed, onChange: (e) => setTyped(e.target.value), autoComplete: "off", spellCheck: false, autoCapitalize: "off" }))) : null,
     offer ? h("label", { className: "ui-check" }, h("input", { type: "checkbox", checked: remembered, onChange: (e) => setRemembered(e.target.checked) }), h("span", null, "Remember my answer")) : null) : null;
@@ -1190,7 +1194,7 @@ export function ConfigEditor({ id = "config-file", kind = "Config", file: given,
   }
   // The gate answers through its callbacks, after its Question when it asks one, so the save's answer waits for them.
   const save = (text) => new Promise((resolve) => gate.send({ key: "save", cliOnly: () => cli.refuse("config apply"), url: "/api/config", method: "PUT", body: JSON.stringify({ text, version: file.version }),
-    label: "Save the config file", name: "config.yaml",
+    label: "Save the config file", name: "config.yaml", cancelled: () => resolve(),
     refused: (got) => {
       if (got.status === 409 && got.errors[0] && got.errors[0].reason === "changed") resolve({ changed: got.problem });
       else if (got.status === 400 && got.errors.length) resolve({ errors: got.errors });
