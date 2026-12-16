@@ -10,7 +10,7 @@ Object.defineProperty(globalThis, "fetch", {
   configurable: true,
   set: (f) => { own = f; },
   get: () => (url, opts = {}) => {
-    if (url.startsWith("/api/schemas/")) {
+    if (url.startsWith("/api/schemas")) {
       schemas.sent.push({ method: opts.method || "GET", url, body: opts.body });
       return Promise.resolve(schemas.answer(url, opts)).then(reply);
     }

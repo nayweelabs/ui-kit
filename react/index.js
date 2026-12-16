@@ -697,9 +697,6 @@ const byKind = (base, kind) => (text) => {
   return key ? { key, read: () => readBundle(base + ask(key), "DocumentSchema"), check: (t) => checkAt(base + "/check" + ask(headerOf(t) ? "" : kind), "DocumentCheck", t) } : null;
 };
 
-// configRoutes is mankit's file schema route for the config file (mankit/v4 file-schema and file-check), until the config file is asked by kind.
-const configFile = "/api/schemas/config";
-const configRoutes = () => ({ key: "config", read: () => readBundle(configFile, "FileSchema"), check: (t) => checkAt(configFile + "/check", "FileCheck", t) });
 
 const own = (o, k) => !!o && typeof o === "object" && Object.hasOwn(o, k);
 const unique = (values) => [...new Map(values.map((v) => [JSON.stringify(v), v])).values()];
@@ -1003,9 +1000,9 @@ const editorHead = (title, path) => h("div", { className: "ui-config-head" }, h(
 // onSave(text, replaces) gets the text and the text it replaces, and answers { text } (saved, as it is now), { errors } (a 400's problems, drawn at their at[].line), { changed } (a 409's detail,
 // with Save again and Reload) or { problem }; onReload() answers { text } or { problem }, asked first when the text was edited. The schema also draws a Form view, unless form is false.
 // note, top, after and children are the app's own lines: under the head, first in the form, after the buttons, and after the form; saveOff names the line that says why Save is off.
-// routes, errors and changed are ConfigEditor's: its file schema route, and a refused save drawn as the Go partial's cases do.
+// errors and changed are ConfigEditor's: a refused save drawn as the Go partial's cases do.
 export function YamlEditor({ id = "document", title, path, name, what = name, text: given = "", schemas = "/api/schemas", kind, form: formOn = true, onSave, onReload, busy: held,
-  note, top, after, saveOff, routes, errors: refused = [], changed: stale = "", children }) {
+  note, top, after, saveOff, errors: refused = [], changed: stale = "", children }) {
   const [base, setBase] = useState(given);
   const [text, setText] = useState(given);
   const [refusal, setRefusal] = useState({ text: given, errors: refused });
@@ -1023,7 +1020,7 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   const checks = useRef(0);
   const reads = useRef(0);
   const moveTo = useRef(null);
-  const route = useMemo(() => (routes || byKind(schemas, kind))(text), [routes, schemas, kind, text]);
+  const route = useMemo(() => byKind(schemas, kind)(text), [schemas, kind, text]);
   const key = route ? route.key : "";
   // A schema read for another header is not this text's, so the editor is plain until its own comes.
   const bundle = route && schema.key === key ? schema.bundle : null;
@@ -1166,8 +1163,8 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
 // shows its detail with Save again and Reload; any other problem shows its detail. A saved file is drawn from the answer and handed to onSaved. Reload reads the file again, asking first when the text was edited.
 // errors and changed (its detail) draw a refused save, as the Go partial's cases do. file, problem, errors and changed are read once, when the section mounts.
 // When GET /api/commands says config apply is CLI only (commands, when given, is that answer's data), Save is disabled and a line says to run it in a terminal with the app's command; the text stays readable.
-// With the app's schema (GET /api/schemas/config) the server checks the text and the schema draws the Form view, as the YamlEditor does.
-export function ConfigEditor({ id = "config-file", file: given, problem: failed, errors = [], changed = "", onSaved, commands }) {
+// config.yaml is headerless, so its schema is asked by kind (default Config, in the version the app writes) at the app's schema route, as the YamlEditor asks any document.
+export function ConfigEditor({ id = "config-file", kind = "Config", file: given, problem: failed, errors = [], changed = "", onSaved, commands }) {
   const [file, setFile] = useState(given || null);
   const [problem, setProblem] = useState(failed || "");
   const gate = useGate(id + "-ask");
@@ -1201,7 +1198,7 @@ export function ConfigEditor({ id = "config-file", file: given, problem: failed,
       if (onSaved) onSaved(saved);
       resolve({ text: saved.text });
     } }));
-  return h(YamlEditor, { id, title: "Config file", path: file.path, name: "config.yaml", what: "the config file", text: file.text, routes: configRoutes, errors, changed,
+  return h(YamlEditor, { id, title: "Config file", path: file.path, name: "config.yaml", what: "the config file", text: file.text, kind, errors, changed,
     onSave: save, onReload: read, busy: !!gate.busy, saveOff: applyOnly ? id + "-cli" : undefined,
     note: h(Fragment, null, "Secret values show as ", h("code", null, file.hidden), ". Leave one as it is and its value is kept; type over it to change it."),
     top: h(Fragment, null, h("noscript", null, h("p", { className: "ui-config-note" }, "Saving the config file needs JavaScript.")), h("input", { type: "hidden", name: "version", value: file.version })),

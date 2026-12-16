@@ -216,7 +216,7 @@ test("a 409 changed without a detail says its message, else what the server answ
   }
 });
 
-// bundle is an invented FileSchema whose cross-file $ref uses an older address, to prove lookup by every $id the bundle holds.
+// bundle is an invented DocumentSchema whose cross-file $ref uses an older address, to prove lookup by every $id the bundle holds.
 const base = "https://schemas.example.test/base/v1/base-config.schema.json";
 const older = "https://old.example.test/shared/base-config.schema.json";
 const root = "https://schemas.example.test/app/v1/app-config.schema.json";
@@ -224,7 +224,7 @@ const baseSchema = { $id: base, type: "object", required: ["port"],
   properties: { port: { type: "integer", description: "Port the server listens on.", examples: [7790] }, confirm: { $ref: "#/$defs/confirm" }, hosts: { type: "array", items: { enum: ["alpha.example", "beta.example"] } } },
   $defs: { confirm: { type: "object", description: "How each change asks.", properties: { move: { $ref: "#/$defs/style", description: "How a move asks." }, delete: { $ref: "#/$defs/style", examples: ["name", "first line\nsecond line"] } } },
     style: { type: "string", enum: ["name", "yes-no", "never"] } } };
-const bundle = { file: "config", schema: root + "#/$defs/file", schemas: {
+const bundle = { apiVersion: "example.test/app/config/v1", kind: "Config", schema: root + "#/$defs/file", schemas: {
   [root]: { $id: root, $defs: { file: { type: "object", allOf: [{ $ref: older }], required: ["theme"], unevaluatedProperties: false,
     properties: { theme: { description: "Colour scheme of the pages.", enum: ["light", "dark"] } } } } },
   [base]: baseSchema,
@@ -233,9 +233,9 @@ const bundle = { file: "config", schema: root + "#/$defs/file", schemas: {
 // schemaApp answers the schema routes as an app that has them: GET the bundle, and each check with check(text), [status, body].
 const schemaApp = (check, given = bundle) => {
   schemas.reset();
-  schemas.answer = (url, opts) => (opts.method === "POST" ? check(JSON.parse(opts.body).text) : [200, { kind: "FileSchema", data: given, errors: [] }]);
+  schemas.answer = (url, opts) => (opts.method === "POST" ? check(JSON.parse(opts.body).text) : [200, { kind: "DocumentSchema", data: given, errors: [] }]);
 };
-const fileCheck = (...problems) => [200, { kind: "FileCheck", data: { file: "config", problems }, errors: [] }];
+const fileCheck = (...problems) => [200, { kind: "DocumentCheck", data: { apiVersion: "example.test/app/config/v1", kind: "Config", problems }, errors: [] }];
 const rest = () => act(async () => { await new Promise((r) => setTimeout(r, 350)); });
 const saveButton = (m) => m.box.querySelector(".ui-config-acts button[type=submit]");
 const hints = (m) => [...m.box.querySelectorAll(".ui-config-hints button")].map((b) => b.querySelector("code").textContent);
@@ -251,7 +251,7 @@ test("an app with no schema route keeps today's editor: no check is sent and Sav
   schemas.reset();
   const m = await edit("port: nope\n");
   await rest();
-  assert.deepEqual(schemas.sent.map((r) => r.method + " " + r.url), ["GET /api/schemas/config"]);
+  assert.deepEqual(schemas.sent.map((r) => r.method + " " + r.url), ["GET /api/schemas?kind=Config"]);
   assert.equal(saveButton(m).disabled, false);
   assert.equal(m.box.querySelector(".ui-config-hints"), null);
   assert.equal(m.box.querySelector(".ui-config-here"), null);
@@ -264,7 +264,7 @@ test("after a pause in typing the text is checked; its problems mark their lines
   await rest();
   await settle();
   const posts = schemas.sent.filter((r) => r.method === "POST");
-  assert.deepEqual(posts.at(-1), { method: "POST", url: "/api/schemas/config/check", body: JSON.stringify({ text: "theme: dark\nport: nope\n" }) });
+  assert.deepEqual(posts.at(-1), { method: "POST", url: "/api/schemas/check?kind=Config", body: JSON.stringify({ text: "theme: dark\nport: nope\n" }) });
   assert.deepEqual([...m.box.querySelectorAll(".ui-config-lines li[data-tone=bad]")].map((li) => [li.textContent, li.getAttribute("title")]), [["2", "port must be a whole number"]]);
   assert.deepEqual([...m.box.querySelectorAll("#config-file-problems li")].map((li) => li.textContent), ["Line 2 port must be a whole number", "theme is missing"]);
   assert.equal(saveButton(m).disabled, true);
@@ -365,9 +365,9 @@ test("the note says what the schema tells of the place at the caret: its path, t
   m.done();
 });
 
-// formBundle is an invented FileSchema with one field of every kind the form draws.
+// formBundle is an invented DocumentSchema with one field of every kind the form draws.
 const formRoot = "https://schemas.example.test/form/v1/form-config.schema.json";
-const formBundle = { file: "config", schema: formRoot, schemas: { [formRoot]: { $id: formRoot, type: "object", properties: {
+const formBundle = { apiVersion: "example.test/app/config/v1", kind: "Config", schema: formRoot, schemas: { [formRoot]: { $id: formRoot, type: "object", properties: {
   name: { type: "string", title: "Name", description: "Shown in the top bar." },
   port: { type: "integer", title: "Port" },
   ratio: { type: "number", title: "Ratio" },

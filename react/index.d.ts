@@ -100,8 +100,8 @@ export interface LicenseProps extends CliOnlyProps { show: LicenseShow; list?: L
 export interface ConfigFile { path: string; text: string; version: string; hidden: string }
 /** One problem of a refused save: its detail and its line, 0 when it names none. */
 export interface LineError { line?: number; detail: string }
-/** Without file or problem the section reads GET /api/config itself; errors and changed (its detail) draw a refused save, as the Go partial's cases do. file, problem, errors and changed are read once, when the section mounts: a later change of them redraws nothing. When the app answers GET /api/schemas/config, the text is checked by the server as it is typed, Save is off while that check finds problems, and the caret's place shows notes and suggestions from the schema; a Form/YAML switch draws the same text as fields from the schema. */
-export interface ConfigEditorProps extends CliOnlyProps { id?: string; file?: ConfigFile; problem?: string; errors?: LineError[]; changed?: string; onSaved?: (file: ConfigFile) => void }
+/** Without file or problem the section reads GET /api/config itself; errors and changed (its detail) draw a refused save, as the Go partial's cases do. file, problem, errors and changed are read once, when the section mounts: a later change of them redraws nothing. kind is the config file's kind (default Config; with an apiVersion as <apiVersion>:<kind>), as config.yaml has no header. When the app answers GET /api/schemas?kind=<kind>, the text is checked by the server as it is typed, Save is off while that check finds problems, and the caret's place shows notes and suggestions from the schema; a Form/YAML switch draws the same text as fields from the schema. */
+export interface ConfigEditorProps extends CliOnlyProps { id?: string; kind?: string; file?: ConfigFile; problem?: string; errors?: LineError[]; changed?: string; onSaved?: (file: ConfigFile) => void }
 /** A place a refused save names: its line, 0 or left out when it names none. */
 export interface SavePlace { line?: number; path?: string }
 /** One problem of a 400 (contracts' Problem): its detail and the places it names. */
