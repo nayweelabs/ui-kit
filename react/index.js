@@ -1024,7 +1024,6 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   const [view, setView] = useState("yaml");
   const [unread, setUnread] = useState(null);
   const checks = useRef(0);
-  const reads = useRef(0);
   const moveTo = useRef(null);
   const route = useMemo(() => byKind(schemas, kind)(text), [schemas, kind, text]);
   const key = route ? route.key : "";
@@ -1035,7 +1034,7 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
     let live = true;
     const read = () => route.read().then((got) => live && setSchema({ key, bundle: got }));
     // The first schema is read at once; a header being typed is read when typing rests.
-    const first = reads.current++ === 0;
+    const first = schema.key === "";
     if (first) read();
     const wait = first ? null : setTimeout(read, checkPause);
     return () => { live = false; clearTimeout(wait); };
