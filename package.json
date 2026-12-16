@@ -13,7 +13,7 @@
       "default": "./react/index.js"
     }
   },
-  "files": ["css", "fonts", "js", "react/index.js", "react/index.d.ts", "tokens/tokens.json"],
+  "files": ["css", "fonts", "js", "react/index.js", "react/yaml-text.js", "react/index.d.ts", "tokens/tokens.json"],
   "sideEffects": ["*.css", "js/kit.js"],
   "peerDependencies": {
     "react": ">=18",
@@ -31,6 +31,6 @@
     "yaml": "^2.9.1"
   },
   "scripts": {
-    "test": "node --test react/index.test.js react/confirm.test.js react/license.test.js react/config.test.js react/yaml-editor.test.js react/cli-only.test.js test/kit.test.js && tsc -p react"
+    "test": "node --test react/index.test.js react/confirm.test.js react/license.test.js react/config.test.js react/yaml-editor.test.js react/yaml-fold.test.js react/yaml-comment.test.js react/yaml-highlight.test.js react/cli-only.test.js test/kit.test.js && tsc -p react"
   }
 }
