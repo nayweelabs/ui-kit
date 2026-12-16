@@ -108,9 +108,10 @@ export interface SavePlace { line?: number; path?: string }
 export interface SaveProblem { detail?: string; message?: string; at?: SavePlace[] }
 /** What the app's save or reload answers: the text as it is now, a 400's problems, a 409's detail, or any other problem's detail; nothing leaves the editor as it is. */
 export type SaveAnswer = { text: string } | { errors: SaveProblem[] } | { changed: string } | { problem: string } | void;
-/** title heads the section, name names the text (its file name), what names the document in the texts (default name). The schema is read by the text's header (apiVersion and kind; kind for a headerless text)
- * from GET <schemas>?kind=<apiVersion>:<kind> (default /api/schemas), again when the header changes, and the text is checked through POST <schemas>/check; with no schema it is a plain editor.
- * text is read once, when the editor mounts; onReload's answer replaces it. The editor never writes: onSave gets the text and the text it replaces. form: false keeps the Form view off. */
+/** title heads the section, name names the text (its file name), what names the document in the texts (default name). The schema is read by kind when given, else by the text's header
+ * (apiVersion and kind), from GET <schemas>?kind=<apiVersion>:<kind> (default /api/schemas), again when the header changes, and the text is checked through POST <schemas>/check, with ?kind= when kind is given,
+ * so the server refuses a header that names another kind (shown as a note, Save stays on); with no schema it is a plain editor. text is read once, when the editor mounts; onReload's answer replaces it.
+ * The editor never writes: onSave gets the text and the text it replaces. form: false keeps the Form view off. */
 export interface YamlEditorProps { id?: string; title: string; path?: string; name: string; what?: string; text?: string; schemas?: string; kind?: string; form?: boolean;
   onSave?: (text: string, replaces: string) => SaveAnswer | Promise<SaveAnswer>; onReload?: () => SaveAnswer | Promise<SaveAnswer>; busy?: boolean; note?: ReactNode; children?: ReactNode }
 export interface LocationsProps { home?: string; items?: Location[] }

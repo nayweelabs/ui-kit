@@ -175,3 +175,18 @@ test("a 409 says changed meanwhile with Save again and Reload; Reload of an edit
   assert.deepEqual(reloads, [1, 1], "an unedited text is read again at once");
   m.done();
 });
+
+test("the kind the app gives is sent on the schema read and the check even when the header names another, and the server's refusal is shown without turning Save off", async () => {
+  const refusal = { kind: "Problem", errors: [{ type: "refused", reason: "kind_mismatch", detail: "the text names Path, but Bed was asked" }] };
+  const sent = app((r) => (r.method === "POST" ? [400, refusal] : [200, bedSchema]));
+  const text = `apiVersion: ${garden}\nkind: Path\nstones: 3\n`;
+  const m = await mount(h(YamlEditor, { title: "Bed", name: "bed.yaml", text, kind: `${garden}:Bed`, onSave: () => {} }));
+  await type(m.box.querySelector("textarea"), text + "# mine\n");
+  await rest();
+  await settle();
+  const kind = "?kind=" + encodeURIComponent(garden + ":Bed");
+  assert.deepEqual(asked(sent), ["GET /api/schemas" + kind, "POST /api/schemas/check" + kind]);
+  assert.equal(m.box.querySelector(".ui-box[data-tone=warn][role=status]").textContent, "the text names Path, but Bed was asked");
+  assert.equal(saveButton(m).disabled, false);
+  m.done();
+});

@@ -664,13 +664,15 @@ async function readBundle(url, kind) {
   }
 }
 
-// checkAt asks url for text's problems ([{ line, detail }]), answered as kind, or null when the check fails, so a failed check never turns Save off. It changes nothing, so it never asks.
+// checkAt asks url for text's problems ({ problems: [{ line, detail }] }), answered as kind; a refusal with problems (such as a header that names another kind than the one asked) is { refused: its detail };
+// anything else that fails is null. Neither turns Save off, as the browser validates nothing. It changes nothing, so it never asks.
 async function checkAt(url, kind, text) {
   try {
     const res = await fetch(url, { method: "POST", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
-    const answer = res.ok ? await res.json() : null;
+    const answer = await res.json().catch(() => null);
+    if (!res.ok) return answer && Array.isArray(answer.errors) && answer.errors.length ? { refused: problemOf(res, answer) } : null;
     const data = answer && answer.kind === kind && answer.data;
-    return data && Array.isArray(data.problems) ? data.problems.map((p) => ({ line: p.line || 0, detail: p.detail || "" })) : null;
+    return data && Array.isArray(data.problems) ? { problems: data.problems.map((p) => ({ line: p.line || 0, detail: p.detail || "" })) } : null;
   } catch {
     return null;
   }
@@ -688,15 +690,14 @@ function headerOf(text) {
   return kind ? (word("apiVersion") ? word("apiVersion") + ":" + kind : kind) : "";
 }
 
-// byKind is the app's schema and check routes for a document asked by its header (mankit's GET <base>?kind=<apiVersion>:<kind>, POST <base>/check, contracts' DocumentSchema and DocumentCheck);
-// a headerless text is asked as kind, and with neither there is no schema. key names the schema, so a new header reads it again.
+// byKind is the app's schema and check routes for a document (mankit's GET <base>?kind=<apiVersion>:<kind>, POST <base>/check, contracts' DocumentSchema and DocumentCheck).
+// The app's kind is sent on both, header or not, so the server decides when the header names another; without it the text's header names the schema, and with neither there is none.
+// key names the schema, so a new header reads it again.
 const byKind = (base, kind) => (text) => {
-  const named = headerOf(text);
-  const key = named || kind || "";
-  const ask = (q) => (q ? "?kind=" + encodeURIComponent(q) : "");
-  return key ? { key, read: () => readBundle(base + ask(key), "DocumentSchema"), check: (t) => checkAt(base + "/check" + ask(headerOf(t) ? "" : kind), "DocumentCheck", t) } : null;
+  const key = kind || headerOf(text);
+  const ask = kind ? "?kind=" + encodeURIComponent(kind) : "";
+  return key ? { key, read: () => readBundle(base + "?kind=" + encodeURIComponent(key), "DocumentSchema"), check: (t) => checkAt(base + "/check" + ask, "DocumentCheck", t) } : null;
 };
-
 
 const own = (o, k) => !!o && typeof o === "object" && Object.hasOwn(o, k);
 const unique = (values) => [...new Map(values.map((v) => [JSON.stringify(v), v])).values()];
@@ -995,8 +996,9 @@ function DocumentForm({ id, name, text, bundle, onText }) {
 const editorHead = (title, path) => h("div", { className: "ui-config-head" }, h("h3", null, title), path ? h("code", { className: "ui-config-path" }, path) : null);
 
 // YamlEditor edits one YAML document in a text area with line numbers; the app gives its text and writes it (onSave), the editor never writes on its own.
-// It reads the schema by the text's header (apiVersion and kind; kind for a headerless text) from the app's GET <schemas>?kind=, again when the header changes, and checks the text through POST <schemas>/check
-// after a pause in typing: problems mark their lines and keep Save off. With no schema (404, an older app) it is a plain editor; a failed check never blocks.
+// It reads the schema by kind when the app gives it, else by the text's header (apiVersion and kind), from the app's GET <schemas>?kind=, again when the header changes, and checks the text through POST <schemas>/check
+// (with ?kind= when given, so the server refuses a header that names another, shown as a note) after a pause in typing: problems mark their lines and keep Save off.
+// With no schema (404, an older app) it is a plain editor; a failed or refused check never blocks.
 // onSave(text, replaces) gets the text and the text it replaces, and answers { text } (saved, as it is now), { errors } (a 400's problems, drawn at their at[].line), { changed } (a 409's detail,
 // with Save again and Reload) or { problem }; onReload() answers { text } or { problem }, asked first when the text was edited. The schema also draws a Form view, unless form is false.
 // note, top, after and children are the app's own lines: under the head, first in the form, after the buttons, and after the form; saveOff names the line that says why Save is off.
@@ -1038,8 +1040,8 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
     if (!bundle) return;
     const n = ++checks.current;
     const wait = setTimeout(async () => {
-      const problems = await route.check(text);
-      if (n === checks.current) setChecked(problems && { text, problems });
+      const got = await route.check(text);
+      if (n === checks.current) setChecked(got && { text, ...got });
     }, checkPause);
     return () => clearTimeout(wait);
   }, [bundle, text]);
@@ -1064,7 +1066,8 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   const reload = () => (text !== base ? setDropping(true) : load());
   // A refusal belongs to the text that was sent, so it goes as soon as the text differs.
   const errors = refusal.text === text ? refusal.errors : [];
-  const problems = checked && checked.text === text ? checked.problems : [];
+  const problems = (checked && checked.text === text && checked.problems) || [];
+  const checkRefused = checked && checked.text === text ? checked.refused : "";
   const blocked = problems.length > 0;
   const busy = held === undefined ? saving : held;
   const save = async (e) => {
@@ -1149,6 +1152,7 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
       errors.length ? h("ul", { className: "ui-config-errors", id: id + "-errors", role: "alert", "aria-label": "Not saved" }, lineList(errors)) : null,
       changed ? h("div", { className: "ui-box ui-config-changed", "data-tone": "warn", role: "alert" }, h("span", null, changed),
         h("div", { className: "ui-config-again" }, h("button", { className: "ui-btn", type: "submit", disabled: blocked || undefined }, "Save again"), h("button", { className: "ui-btn", type: "button", onClick: reload }, "Reload"))) : null,
+      checkRefused ? h("div", { className: "ui-box", "data-tone": "warn", role: "status" }, checkRefused) : null,
       h("div", { className: "ui-config-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": busyMark, disabled: saveOff || blocked || undefined, "aria-describedby": saveOff || (blocked ? id + "-problems" : undefined) }, "Save"),
         h("button", { className: "ui-btn", type: "button", onClick: reload }, "Reload")),
       after,
