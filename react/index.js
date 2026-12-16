@@ -1016,7 +1016,7 @@ function room(d, path) {
 
 // isMapOf is a section that takes keys the app names (patternProperties, or additionalProperties as a schema), so the form asks the key to add.
 const isMapOf = (list) => list.some(({ s }) => (s.patternProperties && typeof s.patternProperties === "object") || (s.additionalProperties && typeof s.additionalProperties === "object"));
-// segMost is the most values a choice shows side by side, as the plan draws them; more go in a select.
+// segMost is the most values a choice shows side by side as a segmented control; more go in a select.
 const segMost = 5;
 // swatchOf draws a suggestion's colour.
 const swatchOf = (colour) => h("i", { className: "ui-form-swatch", "aria-hidden": "true", style: { background: colour } });
@@ -1046,7 +1046,8 @@ function Combo({ id, value, options, described, onValue }) {
       if (!showing) return (setOpen(true), setAll(true), setActive(0));
       return setActive((chosen + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length);
     }
-    if (!showing) return;
+    // Enter with the list closed is not the editor's Save.
+    if (!showing) return void (e.key === "Enter" && e.preventDefault());
     if (e.key === "Enter") {
       e.preventDefault();
       take(list[chosen]);
@@ -1057,16 +1058,16 @@ function Combo({ id, value, options, described, onValue }) {
     }
   };
   return h("div", { className: "ui-input ui-combo" }, swatch ? swatchOf(swatch.swatch) : null,
-    h("input", { id, type: "text", value, role: "combobox", "aria-expanded": String(showing), "aria-controls": id + "-values", "aria-autocomplete": "list", "aria-activedescendant": showing ? id + "-value-" + chosen : undefined,
+    h("input", { id, type: "text", value, role: "combobox", "aria-expanded": String(showing), "aria-controls": showing ? id + "-values" : undefined, "aria-autocomplete": "list", "aria-activedescendant": showing ? id + "-value-" + chosen : undefined,
       "aria-describedby": described, spellCheck: false, autoComplete: "off", onKeyDown: keys, onBlur: () => setOpen(false),
       onChange: (e) => { onValue(e.target.value); setOpen(true); setAll(false); setActive(0); } }),
     h("button", { className: "ui-combo-open", type: "button", tabIndex: -1, "aria-label": "Show the values", onMouseDown: (e) => e.preventDefault(), onClick: () => { setOpen(!showing); setAll(true); setActive(0); } }, "\u25be"),
-    showing ? h("ul", { className: "ui-combo-list", id: id + "-values", role: "listbox" }, list.map((o, i) => h("li", { key: i, id: id + "-value-" + i, role: "option", "aria-selected": String(i === chosen),
+    showing ? h("ul", { className: "ui-combo-list", id: id + "-values", role: "listbox", "aria-label": "Values" }, list.map((o, i) => h("li", { key: i, id: id + "-value-" + i, role: "option", "aria-selected": String(i === chosen),
       onMouseDown: (e) => e.preventDefault(), onClick: () => take(o) }, o.swatch ? swatchOf(o.swatch) : null, h("code", null, o.value), o.label && o.label !== o.value ? h("span", null, o.label) : null,
     o.doc ? h("span", { className: "ui-combo-doc" }, o.doc) : null))) : null);
 }
 
-// DocumentForm draws the text as fields from its schema, each section a card, as plan section 4 draws it; every change goes into the text through yaml's Document, so comments and order stay.
+// DocumentForm draws the text as fields from its schema, each section a card headed by its title with its YAML key at the right; every change goes into the text through yaml's Document, so comments and order stay.
 // values(path) gives the app's suggestions for a place whose schema lists no values.
 function DocumentForm({ id, name, text, bundle, values, onText }) {
   const [naming, setNaming] = useState({ at: "", key: "" });
@@ -1130,20 +1131,24 @@ function DocumentForm({ id, name, text, bundle, values, onText }) {
       const written = isMap(node) ? node.items.filter((p) => isScalar(p.key)).map((p) => String(p.key.value)) : [];
       const keys = [...said.names, ...written.filter((k) => !said.names.includes(k) && at([...path, k]).length)];
       const fields = kept || keys.map((k) => place([...path, k], k));
-      const where = path.join(".");
+      const where = JSON.stringify(path);
       const asking = naming.at === where;
       const named = naming.key.trim();
       const adding = kept || !isMapOf(list) ? null : asking
         ? h("div", { className: "ui-form-adding" }, h("div", { className: "ui-input" }, h("input", { type: "text", value: naming.key, "aria-label": "Key to add to " + title, autoFocus: true, spellCheck: false, autoComplete: "off",
           onChange: (e) => setNaming({ at: where, key: e.target.value }),
           // Enter in the key adds it, as a form would; the editor's own form must not take it for Save.
-          onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); if (named && !written.includes(named)) { addKey(path, named); setNaming({ at: "", key: "" }); } } } })),
+          // Escape puts the key away, as Cancel does.
+          onKeyDown: (e) => {
+            if (e.key === "Escape") return (e.preventDefault(), e.stopPropagation(), setNaming({ at: "", key: "" }));
+            if (e.key === "Enter") { e.preventDefault(); if (named && !written.includes(named)) { addKey(path, named); setNaming({ at: "", key: "" }); } }
+          } })),
         h(Button, { label: "Add", size: "sm", disabled: !named || written.includes(named), onClick: () => { addKey(path, named); setNaming({ at: "", key: "" }); } }),
         h(Button, { label: "Cancel", variant: "quiet", size: "sm", onClick: () => setNaming({ at: "", key: "" }) }))
         : h("div", { className: "ui-form-add" }, h(Button, { label: addOf(list.map(({ s }) => s.additionalProperties && s.additionalProperties.title).find((v) => typeof v === "string"), path[path.length - 1]), variant: "quiet", size: "sm",
           "aria-label": "Add a key to " + title, onClick: () => setNaming({ at: where, key: "" }) }));
       if (!path.length) {
-        // The top's own fields are one card under the document's title, before its sections, as the plan draws them.
+        // The top's own fields are one card under the document's title, before its sections.
         const loose = Array.isArray(fields) ? fields.filter((f) => f.type !== "fieldset") : [];
         const cards = Array.isArray(fields) ? fields.filter((f) => f.type === "fieldset") : [fields];
         return [loose.length || adding ? top(fid, titleOf(list) || name, hint, described, ...loose, adding) : null, ...cards];
@@ -1166,13 +1171,25 @@ function DocumentForm({ id, name, text, bundle, values, onText }) {
       const chosen = isScalar(node) ? said.values.findIndex((v) => v === node.value) : -1;
       const other = node && chosen < 0;
       if (said.values.length <= segMost) {
-        // A few values side by side, as the plan draws them; the chosen one again unsets it, and a value the schema does not list shows as written.
-        return field(h("div", { className: "ui-form-segs", role: "radiogroup", id: fid, "aria-labelledby": fid + "-label", "aria-describedby": described },
+        // A few values side by side, a radio group: one tab stop (the chosen value, else the first), the arrows move and choose, and Clear unsets.
+        // A value the schema does not list shows as written.
+        const roam = (e) => {
+          const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+          if (!step) return;
+          e.preventDefault();
+          const all = [...e.currentTarget.querySelectorAll("[role=radio]:not([disabled])")];
+          const next = all[(all.indexOf(e.target) + step + all.length) % all.length];
+          next.focus();
+          next.click();
+        };
+        return field(h("div", { className: "ui-form-choice" }, h("div", { className: "ui-form-segs", role: "radiogroup", id: fid, "aria-labelledby": fid + "-label", "aria-describedby": described, onKeyDown: roam },
           other ? h("button", { type: "button", role: "radio", "aria-checked": "true", disabled: true, title: "Not one of the schema's values" }, isScalar(node) ? value : "as written in YAML") : null,
           said.values.map((v, i) => {
             const shown = stringify(v).trimEnd();
-            return h("button", { key: i, type: "button", role: "radio", "aria-checked": String(i === chosen), "data-value": shown, onClick: () => (i === chosen ? remove(path) : put(path, v)) }, shown);
-          })));
+            return h("button", { key: i, type: "button", role: "radio", "aria-checked": String(i === chosen), tabIndex: i === Math.max(chosen, 0) ? 0 : -1, "data-value": shown,
+              onClick: () => (i === chosen ? undefined : put(path, v)) }, shown);
+          })),
+        node ? h(Button, { label: "Clear", variant: "quiet", size: "sm", "aria-label": "Clear " + title, onClick: () => remove(path) }) : null));
       }
       return field(h("select", { className: "ui-select", id: fid, "aria-describedby": described, value: other ? "other" : chosen < 0 ? "" : String(chosen),
         onChange: (e) => (e.target.value === "" ? remove(path) : put(path, said.values[Number(e.target.value)])) },

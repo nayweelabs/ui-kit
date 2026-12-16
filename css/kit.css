@@ -515,6 +515,7 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-form-row>:not(label):not(.ui-form-key):not(.ui-hint){grid-column:2;grid-row:1/span 2}
 .ui-form-row>.ui-hint{grid-column:2}
 .ui-form-sec .ui-form-sec{margin-top:4px}
+.ui-form-choice{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-self:start}
 .ui-form-segs{display:inline-flex;flex-wrap:wrap;justify-self:start;padding:2px;gap:2px;border-radius:var(--ui-radius-md);background:var(--ui-sunk);border:1px solid var(--ui-rule)}
 .ui-form-segs button{height:26px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--ui-muted);font:500 var(--ui-text-xs)/1 var(--ui-font-data);cursor:pointer}
 .ui-form-segs button[aria-checked="true"]{background:var(--ui-surface);color:var(--ui-ink);box-shadow:0 1px 2px rgba(16,22,28,.12)}
