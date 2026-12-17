@@ -358,9 +358,9 @@ test("a choice of up to five values is a segmented choice, a longer one a select
   assert.equal(textOf(m), `apiVersion: ${garden}\nkind: Plan\nlook:\n  size: m\n  bold: false\n  colour: sky\n`, "and its key");
   await showForm(m);
   await addField(m, "Look", "shade");
-  assert.equal(fieldOf(m, "Shade").querySelector("[aria-checked=true]") === null, true, "an added choice has none chosen for the user");
-  assert.equal(buttonNamed(m, "Clear Shade") === null, true, "an unset choice has nothing to clear");
-  assert.deepEqual(radios().map((b) => b.tabIndex), [0, -1, -1], "with none chosen the first is the tab stop");
+  assert.equal(fieldOf(m, "Shade").querySelector("[aria-checked=true]").textContent, "light", "an added choice starts at its first value, so the schema takes it");
+  assert.ok(buttonNamed(m, "Clear Shade"), "and can be cleared");
+  assert.deepEqual(radios().map((b) => b.tabIndex), [0, -1, -1]);
   m.done();
 });
 
@@ -927,7 +927,7 @@ const noteOf = (spec) => documentSchema("Note", { apiVersion: { const: garden },
 const notes = { [`${garden}:Note`]: noteOf(noteSpec) };
 const noteText = `apiVersion: ${garden}\nkind: Note\nspec:\n  marks:\n    dot:\n      fill: moss\n  steps:\n    - id: s1\n      when: dawn\n`;
 
-test("a card shows only its set and required fields, and one + add a field offers the rest with their help; an added field is a row, and emptied it goes again", async () => {
+test("a card shows only its set and required fields, and one + add a field offers the rest with their help; an added field is a row, emptied it stays, and Remove takes it away", async () => {
   schemaApp(notes);
   const m = await mount(h(YamlEditor, { title: "Note", name: "note.yaml", text: noteText }));
   await showForm(m);
@@ -937,8 +937,19 @@ test("a card shows only its set and required fields, and one + add a field offer
   assert.equal(buttonNamed(m, "Add a field to dot").getAttribute("aria-expanded"), "true");
   const offered = [...m.box.querySelectorAll(".ui-form-offer button")];
   assert.deepEqual(offered.map((b) => [b.getAttribute("aria-label"), b.title, b.querySelector("small").textContent]), [["Add glyph to dot", "A sign drawn before it.", "A sign drawn before it."]], "each with its help");
+  assert.equal(document.getElementById(offered[0].getAttribute("aria-describedby")).textContent, "A sign drawn before it.", "the help is the offer's description");
   await key(offered[0], { key: "Escape" });
   assert.equal(m.box.querySelector(".ui-form-offer"), null, "Escape closes the offer");
+  await act(async () => buttonNamed(m, "Add a field to dot").click());
+  await key(buttonNamed(m, "Add a field to dot"), { key: "Escape" });
+  assert.equal(m.box.querySelector(".ui-form-offer"), null, "Escape on its button closes it too");
+  await act(async () => buttonNamed(m, "Add a field to dot").click());
+  await act(async () => m.box.querySelector("legend").dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true })));
+  assert.equal(m.box.querySelector(".ui-form-offer"), null, "a press outside closes it");
+  await act(async () => buttonNamed(m, "Add a field to dot").click());
+  await act(async () => buttonNamed(m, "Add a field to dot").focus());
+  await act(async () => buttonNamed(m, "Add a field to dot").dispatchEvent(new window.FocusEvent("focusout", { bubbles: true, relatedTarget: m.box.querySelector("input") })));
+  assert.equal(m.box.querySelector(".ui-form-offer"), null, "and so does the focus leaving it");
   await addField(m, "note.yaml", "tint");
   const tint = () => fieldOf(m, "Tint").querySelector("input");
   assert.equal(document.activeElement, tint(), "the added field has the focus");
@@ -948,11 +959,44 @@ test("a card shows only its set and required fields, and one + add a field offer
   await showForm(m);
   await act(async () => tint().focus());
   await type(tint(), "");
-  assert.ok(labels(m).includes("Tint"), "an emptied field stays while it is typed in");
   await act(async () => tint().blur());
-  assert.equal(labels(m).includes("Tint"), false, "and goes when left");
+  assert.ok(labels(m).includes("Tint"), "an emptied field stays a row");
   await showYaml(m);
-  assert.doesNotMatch(textOf(m), /tint/, "its key is removed");
+  assert.match(textOf(m), /^ {2}tint: ""$/m, "written empty");
+  await showForm(m);
+  assert.equal(buttonNamed(m, "Remove Title"), null, "a required key has no Remove");
+  await act(async () => buttonNamed(m, "Remove Tint").click());
+  assert.equal(labels(m).includes("Tint"), false, "Remove takes the row away");
+  await showYaml(m);
+  assert.doesNotMatch(textOf(m), /tint/, "and its key");
+  m.done();
+});
+
+test("emptying and retyping a field keeps its key's place and its comment", async () => {
+  schemaApp(notes);
+  const text = `apiVersion: ${garden}\nkind: Note\nspec:\n  # the tint\n  tint: sand\n  gist: soft\n  title: T\n`;
+  const m = await mount(h(YamlEditor, { title: "Note", name: "note.yaml", text }));
+  await showForm(m);
+  const tint = () => fieldOf(m, "Tint").querySelector("input");
+  await act(async () => tint().focus());
+  await type(tint(), "");
+  await type(tint(), "s");
+  await type(tint(), "sand");
+  await act(async () => tint().blur());
+  await showYaml(m);
+  assert.equal(textOf(m), text);
+  m.done();
+});
+
+test("an added field starts with a value its schema takes: its default, its first value or the app's, a number's minimum, false or an empty text", async () => {
+  schemaApp({ [`${garden}:Note`]: noteOf({ ...noteSpec, gist: { title: "Gist", type: "string", default: "brief" }, size: { title: "Size", type: "integer", minimum: 2 }, kind$: { title: "Kind", enum: ["plain", "bold"] } }) });
+  const values = (path) => (path[path.length - 1] === "edge" ? [{ value: "soft" }, { value: "hard" }] : undefined);
+  const m = await mount(h(YamlEditor, { title: "Note", name: "note.yaml", text: `apiVersion: ${garden}\nkind: Note\nspec:\n  title: T\n  look: {}\n`, source: { values } }));
+  await showForm(m);
+  for (const k of ["gist", "size", "kind$", "pin", "tint"]) await addField(m, "note.yaml", k);
+  await addField(m, "look", "edge");
+  await showYaml(m);
+  assert.equal(textOf(m), `apiVersion: ${garden}\nkind: Note\nspec:\n  title: T\n  look:\n    edge: soft\n  gist: brief\n  size: 2\n  kind$: plain\n  pin: false\n  tint: ""\n`);
   m.done();
 });
 
@@ -976,6 +1020,11 @@ test("long text is a growing textarea for markdown, multi-line plain text, forma
   await showForm(m);
   const long = (label) => fieldOf(m, label).querySelector(".ui-form-long textarea");
   for (const label of ["About", "Gist", "Plain", "Tint"]) assert.ok(long(label), label + " is a textarea");
+  await act(async () => long("Tint").focus());
+  await type(long("Tint"), "sun shade");
+  assert.equal(document.activeElement, long("Tint"), "a text area stays one while it is typed in, though its new line is gone");
+  await type(long("Tint"), "sun\nshade");
+  await act(async () => long("Tint").blur());
   assert.equal(fieldOf(m, "Title").querySelector("textarea"), null, "a short plain text stays one line");
   assert.equal(long("About").value, "one\ntwo\n");
   assert.ok(long("About").rows >= 3);
@@ -987,18 +1036,20 @@ test("long text is a growing textarea for markdown, multi-line plain text, forma
   m.done();
 });
 
-test("source.summary words a list item's row: its label as the name and its detail in grey; an item it gives nothing for keeps the generic row", async () => {
+test("source.summary words a list item's row: its label as the name, its detail in grey and its value as the chip at the right; an item it gives nothing for keeps the generic row", async () => {
   schemaApp(notes);
-  const text = noteText + "    - id: s2\n      when: dusk\n";
-  const summary = (path, value) => (path.join(".") === "spec.steps.0" ? { label: "At " + value.when, detail: "then " + value.id } : undefined);
+  const text = noteText + "    - id: s2\n      when: dusk\n    - id: s3\n      when: noon\n";
+  const summary = (path, value) => (path.join(".") === "spec.steps.0" ? { label: "At " + value.when, detail: "then " + value.id } : path.join(".") === "spec.steps.1" ? { label: value.id, value: "then dusk" } : path.join(".") === "spec.steps.2" ? {} : undefined);
   const m = await mount(h(YamlEditor, { title: "Note", name: "note.yaml", text, source: { summary } }));
   await showForm(m);
   const rows = rowsOf(m);
   assert.equal(rows[0].querySelector(".ui-form-item-name").textContent, "At dawnthen s1");
   assert.equal(rows[0].querySelector(".ui-form-item-name small").textContent, "then s1");
-  assert.equal(rows[0].querySelector(".ui-form-item-sum"), null, "the app's words stand alone");
+  assert.equal(rows[0].querySelector(".ui-form-item-sum"), null, "no value, no chip");
   assert.equal(rows[0].getAttribute("aria-label"), "At dawn, then s1");
-  assert.equal(rows[1].getAttribute("aria-label"), "s2, when dusk", "no words, the generic row");
+  assert.equal(rows[1].querySelector(".ui-form-item-sum").textContent, "then dusk", "its value is the chip at the right");
+  assert.equal(rows[1].getAttribute("aria-label"), "s2, then dusk");
+  assert.equal(rows[2].getAttribute("aria-label"), "s3, when noon", "an empty answer is no words, the generic row");
   m.done();
 });
 
@@ -1055,7 +1106,7 @@ test("an error's popup stays inside the editor, so it never covers the error lis
   await onRose();
   assert.equal(tip().style.top, "", "with no room under its line it stands over it");
   assert.equal(tip().style.bottom, "calc(100% - 123.2px)");
-  assert.equal(tip().style.maxHeight, "123px", "never taller than the room over the line");
+  assert.equal(tip().style.maxHeight, "76px", "never taller than the room over the line, and short of the caret's line");
   await caretAt(4);
   await onRose();
   assert.notEqual(tip().style.top, "", "the caret's line just over it stays clear, so it stands under");
