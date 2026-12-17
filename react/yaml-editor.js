@@ -494,11 +494,21 @@ function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, su
   // offering is the section whose "+ add a field" list is open; editing the text field being typed in, which stays a row while emptied so it is not lost mid-word.
   const [offering, setOffering] = useState("");
   const [editing, setEditing] = useState("");
+  // wasLong is whether the field being typed in was a text area when it took the focus, so it stays one until the focus leaves it.
+  const wasLong = useRef(false);
   // opened is the item open in each list of sections, by the list's path: one at a time, with the list's length then, so an edit that adds or drops items closes it.
   const [opened, setOpened] = useState({});
   // fresh is the row an add opened, given the focus once it is drawn.
   const fresh = useRef("");
   const box = useRef(null);
+  // An open "+ add a field" list closes on a press outside it.
+  useEffect(() => {
+    if (!offering || !box.current) return undefined;
+    const page = box.current.ownerDocument;
+    const away = (e) => { if (!(e.target.closest && e.target.closest(".ui-form-more"))) setOffering(""); };
+    page.addEventListener("mousedown", away);
+    return () => page.removeEventListener("mousedown", away);
+  }, [offering]);
   useEffect(() => {
     if (!fresh.current || !box.current) return;
     const row = box.current.ownerDocument.getElementById(fresh.current);
@@ -537,13 +547,20 @@ function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, su
     room(d, [...path, key]);
     d.setIn([...path, key], d.createNode(blank(at([...path, key]))));
   });
-  // addField writes a field added from "+ add a field": a value to choose or type as "key:" with nothing after it, so none is chosen for the user; a const, a section or a list as addKey does.
+  // addField writes a field added from "+ add a field" with a value its schema takes: its default, else its first value or the app's first suggestion, else a number's minimum or 0, else as a new item's first value.
   const addField = (path, key) => {
     const its = at([...path, key]);
     const said = facts(its);
     const kind = kindOf(its, said, null);
-    if (kind === "section" || kind === "list" || (kind === "choice" && said.values.length === 1)) return addKey(path, key);
-    put([...path, key], Object.assign(new Scalar(null), { source: "" }));
+    const given = its.map(({ s }) => s).find((s) => own(s, "default"));
+    const app = kind === "text" || kind === "colour" ? ((values && values([...path, key])) || [])[0] : undefined;
+    const number = kind === "text" && said.types.length > 0 && said.types.every((t) => t === "integer" || t === "number");
+    const least = its.map(({ s }) => s.minimum).find((n) => typeof n === "number");
+    const first = given ? given.default : app ? app.value : number ? (least === undefined ? 0 : least) : blank(its);
+    change((d) => {
+      room(d, [...path, key]);
+      d.setIn([...path, key], d.createNode(first));
+    });
   };
   // titleOf is the title the schemas give a place, if any.
   const titleOf = (list) => list.map(({ s }) => s.title).find((v) => typeof v === "string");
@@ -583,7 +600,11 @@ function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, su
     const { hint, more, described } = about;
     // A number shows as written, so "1e3" or "1.50" stays in the field as typed.
     const value = isScalar(node) && node.value !== null && node.value !== undefined ? String(typeof node.value === "number" && node.source ? node.source : node.value) : "";
-    const field = (...control) => h("div", { key: fid, className: "ui-field ui-form-row" }, h("label", { htmlFor: fid, id: fid + "-label" }, title), keyOf(path, numbered, undefined, title), ...control, hint, more);
+    // A written key its parent does not require is removed only by its row's Remove; a list item, a choice (its Clear) and a section are not.
+    const parentSaid = path.length ? facts(at(path.slice(0, -1))) : null;
+    const removable = parentSaid && typeof path[path.length - 1] === "string" && !parentSaid.required.has(path[path.length - 1]) && node !== undefined && ["text", "colour", "switch"].includes(kind);
+    const removeOf = () => (removable ? h("button", { type: "button", className: "ui-form-remove", title: "Remove", "aria-label": "Remove " + title, onClick: () => remove(path) }, "\u2715") : null);
+    const field = (...control) => h("div", { key: fid, className: "ui-field ui-form-row" }, h("label", { htmlFor: fid, id: fid + "-label" }, title), keyOf(path, numbered, undefined, title), ...control, removeOf(), hint, more);
     // A section or list written as another shape is not the form's to overwrite, so it is shown with no fields, as a choice shows a value it does not know.
     const asWritten = (fits) => (unset(node) || fits(node) ? null : h("span", { className: "ui-hint" }, "As written in YAML; edit it there."));
     if (kind === "section") {
@@ -627,12 +648,18 @@ function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, su
       // The top's card is headed by the document's name, so its add is named by it too.
       const named$ = same(path, topPath) ? (envelope ? name : titleOf(list) || name) : title || name;
       const open$ = offering === where;
-      const more$ = kept || !unwritten.length ? [] : [h("div", { key: "more", className: "ui-form-add ui-form-more" },
+      // Escape anywhere in it and the focus leaving it close the list.
+      const more$ = kept || !unwritten.length ? [] : [h("div", { key: "more", className: "ui-form-add ui-form-more",
+        onKeyDown: (e) => { if (open$ && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOffering(""); } },
+        onBlur: (e) => { if (open$ && !e.currentTarget.contains(e.relatedTarget)) setOffering(""); } },
         h(Button, { label: "+ add a field", variant: "quiet", size: "sm", "aria-label": "Add a field to " + named$, "aria-expanded": String(open$), "aria-controls": open$ ? listId : undefined, onClick: () => setOffering(open$ ? "" : where) }),
-        open$ ? h("ul", { className: "ui-form-offer", id: listId, "aria-label": "Fields to add",
-          onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOffering(""); } } }, unwritten.map((o) => h("li", { key: o.key },
-          h("button", { type: "button", title: o.doc || undefined, "aria-label": "Add " + o.key + " to " + named$, onClick: () => { addField(path, o.key); setOffering(""); fresh.current = id + "-at-" + [...path, o.key].join("-").replace(/[^\w-]/g, "_"); } },
-            h("code", null, o.key), o.title && o.title !== o.key ? h("span", null, o.title) : null, o.doc ? h("small", null, o.doc) : null)))) : null)];
+        open$ ? h("ul", { className: "ui-form-offer", id: listId }, unwritten.map((o) => {
+          const oid = listId + "-" + o.key.replace(/[^\w-]/g, "_");
+          // A press on an offer keeps the focus where it is, so the list is not closed under the press.
+          return h("li", { key: o.key }, h("button", { type: "button", title: o.doc || undefined, "aria-label": "Add " + o.key + " to " + named$, "aria-describedby": o.doc ? oid + "-help" : undefined,
+            onMouseDown: (e) => e.preventDefault(), onClick: () => { addField(path, o.key); setOffering(""); fresh.current = id + "-at-" + [...path, o.key].join("-").replace(/[^\w-]/g, "_"); } },
+          h("code", null, o.key), o.title && o.title !== o.key ? h("span", null, o.title) : null, o.doc ? h("small", { id: oid + "-help" }, o.doc) : null));
+        })) : null)];
       if (same(path, topPath)) {
         // The top's own fields are one card under the document's title, before its sections.
         const loose = [...(Array.isArray(fields) ? fields.filter((f) => f.type !== "fieldset") : []), ...more$];
@@ -651,14 +678,16 @@ function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, su
       const where = JSON.stringify(path);
       const open = opened[where] && opened[where].n === items.length ? opened[where].i : -1;
       const shown = rowed ? items.map((_, i) => {
-        const item = isMap(items[i]) ? items[i].toJSON() : null;
-        // The app may word the row itself: its label as the name and its detail in grey under it.
-        const worded = summary && summary([...path, i], item);
-        const row = worded ? { name: worded.label || itemOf(item, named(i)).name, small: worded.detail || "", sum: "" } : itemOf(item, named(i));
+        const item = items[i] && typeof items[i].toJSON === "function" ? items[i].toJSON() : null;
+        // The app may word the row itself: its label as the name, its detail in grey under it and its value as the chip at the right; an answer with none of them is the generic row.
+        const said$ = summary && summary([...path, i], item);
+        const worded = said$ && ["label", "detail", "value"].some((k) => said$[k] !== undefined) ? said$ : null;
+        const plain = itemOf(item, named(i));
+        const row = worded ? { name: worded.label || plain.name, small: worded.detail || "", sum: worded.value === undefined ? "" : worded.value } : plain;
         const iid = fid + "-" + i;
         const on = open === i;
         return h("div", { key: i, className: "ui-form-item" },
-          h("button", { type: "button", className: "ui-form-item-row", id: iid + "-row", "aria-label": [row.name, row.small, row.sum].filter(Boolean).join(", "), "aria-expanded": String(on), "aria-controls": on ? id + "-at-" + [...path, i].join("-").replace(/[^\w-]/g, "_") : undefined,
+          h("button", { type: "button", className: "ui-form-item-row", id: iid + "-row", "aria-label": [row.name, row.small, typeof row.sum === "string" ? row.sum : ""].filter(Boolean).join(", "), "aria-expanded": String(on), "aria-controls": on ? id + "-at-" + [...path, i].join("-").replace(/[^\w-]/g, "_") : undefined,
             onClick: () => setOpened({ ...opened, [where]: { i: on ? -1 : i, n: items.length } }) },
           h("span", { className: "ui-form-item-name" }, row.name, row.small ? h("small", null, row.small) : null),
           row.sum ? h("span", { className: "ui-form-item-sum" }, row.sum) : null, h("span", { className: "ui-form-item-arrow", "aria-hidden": "true" }, on ? "▾" : "▸")),
@@ -707,16 +736,16 @@ function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, su
     }
     // The app's values for a place the schema lists none for are offered in the field, a colour's with its swatch.
     const offered = (values && values(path)) || [];
+    // An emptied text is written "", and an emptied number "key:" with nothing after it, so the key keeps its place and comment; only Remove takes the key away.
     const write = (text) => {
-      const v = text === "" ? undefined : typed(said, text);
-      if (v !== undefined) return put(path, v);
-      // An emptied key is not set; an emptied list item stays, empty, so the items after it keep their place.
-      return typeof path[path.length - 1] === "number" ? put(path, Object.assign(new Scalar(null), { source: "" })) : remove(path);
+      const v = typed(said, text);
+      return put(path, v !== undefined ? v : Object.assign(new Scalar(null), { source: "" }));
     };
-    // A text the schema calls long (markdown, or plain text of many lines), or one that already has a new line, is a text area that grows with it.
-    const long = kind === "text" && !offered.length && (value.includes("\n") || list.some(({ s }) => longTypes.includes(s.contentMediaType) || s.format === "markdown"));
-    // A text field emptied while typed in stays a row until the focus leaves it.
-    const typing = { onFocus: () => setEditing(JSON.stringify(path)), onBlur: () => setEditing("") };
+    // A text the schema calls long (markdown, or plain text of many lines), or one that already has a new line, is a text area that grows with it; it is told when the field takes the focus, so it never turns into a line under the caret.
+    const here$ = JSON.stringify(path);
+    const longNow = kind === "text" && !offered.length && (value.includes("\n") || list.some(({ s }) => longTypes.includes(s.contentMediaType) || s.format === "markdown"));
+    const long = editing === here$ ? wasLong.current : longNow;
+    const typing = { onFocus: () => { if (editing !== here$) wasLong.current = longNow; setEditing(here$); }, onBlur: () => setEditing("") };
     const input = long ? h("div", { className: "ui-input ui-form-long", ...typing }, h("textarea", { id: fid, value, rows: Math.max(3, value.split("\n").length), "aria-describedby": described, spellCheck: false, autoComplete: "off", onChange: (e) => write(e.target.value) }))
       : offered.length ? h(Combo, { id: fid, value, options: offered, described, onValue: write, ...typing })
       : h("div", { className: "ui-input", ...typing }, h("input", { id: fid, type: "text", value, "aria-describedby": described, spellCheck: false, autoComplete: "off", onChange: (e) => write(e.target.value) }));
@@ -1021,7 +1050,10 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
     // With no layout (no height) there is no box to keep it in.
     const flip = keep && m.height > 0 && here < popRoom * m.lh && there > here && !near(over ? "down" : "up");
     const up = over !== flip;
-    const most = keep && m.height > 0 ? { maxHeight: Math.floor(Math.max(m.lh, up ? y : below)) + "px" } : {};
+    // On the caret line's side it stops short of that line.
+    const caretY = m.top + caretRow * m.lh - m.scrollTop;
+    const toCaret = caretRow < 0 || caretRow === row ? Infinity : up && caretRow < row ? y - caretY - m.lh : !up && caretRow > row ? caretY - y - m.lh : Infinity;
+    const most = keep && m.height > 0 ? { maxHeight: Math.floor(Math.max(0, Math.min(Math.max(m.lh, up ? y : below), toCaret))) + "px" } : {};
     return { left: "max(0px, min(" + x + "px, calc(100% - 18rem)))", ...(up ? { bottom: "calc(100% - " + y + "px)" } : { top: y + m.lh + "px" }), ...most };
   };
   // pointed: the pointer over the text names a row and column of the shown text, read once a frame and kept only when they change.
