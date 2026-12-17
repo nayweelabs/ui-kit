@@ -29,6 +29,7 @@ func Handler() http.Handler {
 		"/products": func(r *http.Request) (kit.Page, error) { return products(tpl, r) },
 		"/admin":    func(r *http.Request) (kit.Page, error) { return admin(tpl, r) },
 		"/lazy":     func(r *http.Request) (kit.Page, error) { return lazy(tpl, r) },
+		"/brand":    func(r *http.Request) (kit.Page, error) { return brand(tpl) },
 	}
 	mux.HandleFunc("GET /part/{name}", func(w http.ResponseWriter, r *http.Request) { part(tpl, w, r) })
 	for path, build := range pages {
@@ -62,7 +63,7 @@ func bar(current string) kit.Bar {
 	link := func(label, href string) kit.Link { return kit.Link{Label: label, Href: href, Current: href == current} }
 	return kit.Bar{
 		App: "UI kit", Sub: "preview", Href: "/",
-		Pages:  []kit.Link{link("Gallery", "/"), link("Control room", "/focus"), link("Products", "/products"), link("Left rail", "/admin"), link("Lazy", "/lazy")},
+		Pages:  []kit.Link{link("Gallery", "/"), link("Control room", "/focus"), link("Products", "/products"), link("Left rail", "/admin"), link("Lazy", "/lazy"), link("Brand", "/brand")},
 		Status: []kit.Status{{Tone: "good", Label: "local"}},
 		Lights: []kit.Light{barLight()},
 	}
