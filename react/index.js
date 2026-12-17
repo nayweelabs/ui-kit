@@ -829,8 +829,8 @@ function readYaml(text) {
 }
 
 // yamlHere gives the caret's note and suggestions (put in from `from`); a line still being typed has no node yet, so its place comes from indentation.
-// appValues(path) gives the app's values for a place whose schema lists none.
-function yamlHere(text, caret, bundle, appValues, read = readYaml(text)) {
+// appValues(path) gives the app's values for a place whose schema lists none; appKeys(path) the keys the app knows there, after the schema's.
+function yamlHere(text, caret, bundle, appValues, appKeys, read = readYaml(text)) {
   const { lines, doc, value } = read;
   const at = (path) => schemaAt(bundle, path, value);
   const entries = [];
@@ -866,17 +866,18 @@ function yamlHere(text, caret, bundle, appValues, read = readYaml(text)) {
   const keys = (path) => {
     const said = facts(at(path));
     const written = keysOf(path);
-    return said.names.filter((n) => !written.has(n) && fits(n)).map((n) => {
+    const known = ((appKeys && appKeys(path)) || []).filter((o, i, all) => o && typeof o.value === "string" && !said.names.includes(o.value) && all.findIndex((x) => x && x.value === o.value) === i);
+    return [...said.names.filter((n) => !written.has(n) && fits(n)).map((n) => {
       const its = facts(at([...path, n]));
       return { label: n, insert: n + ": ", description: its.description, type: its.types.join(" or ") };
-    });
+    }), ...known.filter((o) => !written.has(o.value) && (fits(o.value) || fits(o.label || ""))).map((o) => ({ label: o.label || o.value, insert: o.value + ": ", description: o.doc || "", swatch: o.swatch, icon: o.icon, type: "" }))];
   };
   const values = (path) => {
     const said = facts(at(path));
     const space = before.endsWith(":") ? " " : "";
     const app = (!said.values.length && appValues && appValues(path)) || [];
     const type = said.types.join(" or ");
-    return [...app.filter((o) => fits(o.value) || fits(o.label || "")).map((o) => ({ label: o.label || o.value, insert: space + o.value, description: o.doc || "", swatch: o.swatch, type })), ...unique([...said.values, ...said.examples]).filter((v) => v === null || typeof v !== "object").map((v) => stringify(v).trimEnd())
+    return [...app.filter((o) => fits(o.value) || fits(o.label || "")).map((o) => ({ label: o.label || o.value, insert: space + o.value, description: o.doc || "", swatch: o.swatch, icon: o.icon, type })), ...unique([...said.values, ...said.examples]).filter((v) => v === null || typeof v !== "object").map((v) => stringify(v).trimEnd())
       // A multi-line value is a block scalar, which cannot be put in at the caret on one line.
       .filter((label) => !label.includes("\n") && fits(label)).map((label) => ({ label, insert: space + label, description: "", type }))];
   };
@@ -1061,6 +1062,23 @@ function addOf(title, key) {
   return one ? "+ add " + (/^[aeiou]/.test(one) ? "an " : "a ") + one : "+ add";
 }
 
+// firstSentence is a description's first sentence, the hint under a field; the whole text is its help popup.
+const firstSentence = (text) => (text.match(/^[\s\S]*?[.!?](?=\s|$)/) || [text])[0];
+// glyphOf draws a value's icon, a short glyph the app gives.
+const glyphOf = (icon) => h("span", { className: "ui-form-glyph", "aria-hidden": "true" }, icon);
+// nameKeys are the fields that name a list item, first found first: its row shows it as the label.
+const nameKeys = ["id", "name", "key", "title"];
+// shortOf is a value told short for a list item's row: a text as written, a map as its "key: value" pairs, a list as its count.
+const shortOf = (v) => (Array.isArray(v) ? v.length + (v.length === 1 ? " item" : " items") : v && typeof v === "object" ? Object.entries(v).map(([k, x]) => k + ": " + (x && typeof x === "object" ? "\u2026" : String(x))).join(", ") : String(v));
+// itemOf is a list item's row: its name (the first named field, else fallback), the first other field in grey, the rest at the right.
+function itemOf(v, fallback) {
+  const o = v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  const by = nameKeys.find((k) => typeof o[k] === "string" || typeof o[k] === "number");
+  const rest = Object.entries(o).filter(([k]) => k !== by).map(([k, x]) => k + " " + shortOf(x));
+  if (!(v && typeof v === "object")) rest.push(v === null || v === undefined ? "" : shortOf(v));
+  return { name: by ? String(o[by]) : fallback, small: rest.length > 1 ? rest[0] : "", sum: (rest.length > 1 ? rest.slice(1) : rest).filter(Boolean).join(" \u00b7 ") };
+}
+
 // Combo is a text field with the app's values in a list under it, each with its swatch and doc: typing narrows the list, the arrows choose, Enter puts the chosen in and Escape closes it.
 function Combo({ id, value, options, described, onValue }) {
   const [open, setOpen] = useState(false);
@@ -1071,6 +1089,7 @@ function Combo({ id, value, options, described, onValue }) {
   const showing = open && list.length > 0;
   const chosen = Math.min(active, list.length - 1);
   const swatch = options.find((o) => o.value === value && o.swatch);
+  const icon = options.find((o) => o.value === value && o.icon);
   const take = (o) => {
     onValue(o.value);
     setOpen(false);
@@ -1092,23 +1111,28 @@ function Combo({ id, value, options, described, onValue }) {
       setOpen(false);
     }
   };
-  return h("div", { className: "ui-input ui-combo" }, swatch ? swatchOf(swatch.swatch) : null,
+  return h("div", { className: "ui-input ui-combo" }, swatch ? swatchOf(swatch.swatch) : null, icon ? glyphOf(icon.icon) : null,
     h("input", { id, type: "text", value, role: "combobox", "aria-expanded": String(showing), "aria-controls": showing ? id + "-values" : undefined, "aria-autocomplete": "list", "aria-activedescendant": showing ? id + "-value-" + chosen : undefined,
       "aria-describedby": described, spellCheck: false, autoComplete: "off", onKeyDown: keys, onBlur: () => setOpen(false),
       onChange: (e) => { onValue(e.target.value); setOpen(true); setAll(false); setActive(0); } }),
     h("button", { className: "ui-combo-open", type: "button", tabIndex: -1, "aria-label": "Show the values", onMouseDown: (e) => e.preventDefault(), onClick: () => { setOpen(!showing); setAll(true); setActive(0); } }, "\u25be"),
     showing ? h("ul", { className: "ui-combo-list", id: id + "-values", role: "listbox", "aria-label": "Values" }, list.map((o, i) => h("li", { key: i, id: id + "-value-" + i, role: "option", "aria-selected": String(i === chosen),
-      onMouseDown: (e) => e.preventDefault(), onClick: () => take(o) }, o.swatch ? swatchOf(o.swatch) : null, h("code", null, o.value), o.label && o.label !== o.value ? h("span", null, o.label) : null,
+      onMouseDown: (e) => e.preventDefault(), onClick: () => take(o) }, o.swatch ? swatchOf(o.swatch) : null, o.icon ? glyphOf(o.icon) : null, h("code", null, o.value), o.label && o.label !== o.value ? h("span", null, o.label) : null,
     o.doc ? h("span", { className: "ui-combo-doc" }, o.doc) : null))) : null);
 }
 
 // DocumentForm draws the text as fields from its schema, each section a card headed by its title with its YAML key at the right; every change goes into the text through yaml's Document, so comments and order stay.
-// values(path) gives the app's suggestions for a place whose schema lists no values.
-function DocumentForm({ id, name, text, bundle, values, onText }) {
+// values(path) gives the app's suggestions for a place whose schema lists no values; keys(path) the keys the app knows there, icons(path) a section's header glyph.
+// A document of apiVersion, kind and spec (an envelope) shows spec's sections at the top, its fixed apiVersion and kind in the top line and metadata after them.
+function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, onText }) {
   const [naming, setNaming] = useState({ at: "", key: "" });
+  // opened is the item open in each list of sections, by the list's path: one at a time.
+  const [opened, setOpened] = useState({});
   const doc = parseDocument(text);
   const value = valueOf(doc);
   const at = (path) => schemaAt(bundle, path, value);
+  const envelope = ["apiVersion", "kind", "spec"].every((k) => facts(at([])).names.includes(k));
+  const topPath = envelope ? ["spec"] : [];
   const change = (write) => {
     const next = parseDocument(text, { customTags: [asTyped] });
     write(next);
@@ -1139,33 +1163,62 @@ function DocumentForm({ id, name, text, bundle, values, onText }) {
   // keyOf is the YAML key shown beside a title, small and mono; a list item has none.
   // A map's or list's key says how many it holds ("rules · 30").
   const keyOf = (path, numbered, count) => (!numbered && path.length ? h("code", { className: "ui-form-key" }, String(path[path.length - 1]), count === undefined ? null : " · " + count) : null);
-  // card is a section's card: the header (title, the YAML key at the right), its hint, then its rows.
-  const card = (fid, title, key, hint, described, ...rows) => h("fieldset", { key: fid, className: "ui-card ui-form-sec", id: fid, "aria-describedby": described },
-    h("legend", { className: "ui-form-head" }, title), key, hint, ...rows);
+  // help is a description as a hint, its first sentence, with the whole text in a popup when there is more; described names the whole text.
+  const help = (fid, text) => {
+    if (!text) return { hint: null, more: null, described: undefined };
+    const short = firstSentence(text);
+    return { hint: h("span", { className: "ui-hint", id: fid + "-hint" }, short), more: short === text ? null : h("span", { className: "ui-form-help", id: fid + "-help", role: "tooltip" }, text),
+      described: fid + (short === text ? "-hint" : "-help") };
+  };
+  // tile is the app's glyph for a section's header, if it gives one.
+  const tile = (path) => {
+    const glyph = icons && icons(path);
+    return glyph ? h("span", { className: "ui-form-tile", "aria-hidden": "true" }, glyph) : null;
+  };
+  // card is a section's card: the header (its glyph, title, the YAML key at the right), its hint, then its rows.
+  const card = (fid, path, title, key, said, ...rows) => h("fieldset", { key: fid, className: "ui-card ui-form-sec", id: fid, "aria-describedby": said.described },
+    h("legend", { className: "ui-form-head" }, tile(path), title), key, said.hint, said.more, ...rows);
   // The top's card is a group, not a fieldset, as it holds the document rather than one of its sections.
-  const top = (fid, title, hint, described, ...rows) => h("div", { key: fid, className: "ui-card ui-form-sec", id: fid, role: "group", "aria-labelledby": fid + "-head", "aria-describedby": described },
-    h("div", { className: "ui-form-head", id: fid + "-head" }, title), hint, ...rows);
-  // place draws the field at path; a numbered label (a list item's) wins over the schema's title, so items differ.
-  const place = (path, label, numbered) => {
+  const top = (fid, title, said, ...rows) => h("div", { key: fid, className: "ui-card ui-form-sec", id: fid, role: "group", "aria-labelledby": fid + "-head", "aria-describedby": said.described },
+    h("div", { className: "ui-form-head", id: fid + "-head" }, title), said.hint, said.more, ...rows);
+  // fixed is an envelope's apiVersion or kind: as written, else the one value its schema allows.
+  const fixed = (k) => {
+    const node = doc.get(k, true);
+    if (isScalar(node) && node.value !== null) return String(node.value);
+    const one = facts(at([k])).values;
+    return one.length === 1 ? String(one[0]) : "";
+  };
+  // place draws the field at path; a numbered label (a list item's) wins over the schema's title, so items differ, and so does a map entry's key, its schema's title then said beside it ("a style").
+  const place = (path, label, numbered, entry) => {
     const list = at(path);
     const said = facts(list);
     const node = path.length ? doc.getIn(path, true) : doc.contents;
     const kind = kindOf(list, said, node);
     const fid = id + "-at-" + path.join("-").replace(/[^\w-]/g, "_");
-    const title = (!numbered && titleOf(list)) || label;
+    const title = (!numbered && !entry && titleOf(list)) || label;
+    const kind$ = entry && titleOf(list) ? (/^[aeiou]/i.test(titleOf(list)) ? "an " : "a ") + titleOf(list).toLowerCase() : "";
     // facts falls back to the title for a description, which is no hint under the label that says it.
-    const hint = said.description && ![title, titleOf(list)].includes(said.description) ? h("span", { className: "ui-hint", id: fid + "-hint" }, said.description) : null;
-    const described = hint ? fid + "-hint" : undefined;
+    const about = help(fid, said.description && ![title, titleOf(list)].includes(said.description) ? said.description : "");
+    const { hint, more, described } = about;
     // A number shows as written, so "1e3" or "1.50" stays in the field as typed.
     const value = isScalar(node) && node.value !== null && node.value !== undefined ? String(typeof node.value === "number" && node.source ? node.source : node.value) : "";
-    const field = (...control) => h("div", { key: fid, className: "ui-field ui-form-row" }, h("label", { htmlFor: fid, id: fid + "-label" }, title), keyOf(path, numbered), ...control, hint);
+    const field = (...control) => h("div", { key: fid, className: "ui-field ui-form-row" }, h("label", { htmlFor: fid, id: fid + "-label" }, title), keyOf(path, numbered), ...control, hint, more);
     // A section or list written as another shape is not the form's to overwrite, so it is shown with no fields, as a choice shows a value it does not know.
     const asWritten = (fits) => (unset(node) || fits(node) ? null : h("span", { className: "ui-hint" }, "As written in YAML; edit it there."));
     if (kind === "section") {
       const kept = asWritten(isMap);
       const written = isMap(node) ? node.items.filter((p) => isScalar(p.key)).map((p) => String(p.key.value)) : [];
-      const keys = [...said.names, ...written.filter((k) => !said.names.includes(k) && at([...path, k]).length)];
-      const fields = kept || keys.map((k) => place([...path, k], k));
+      // The app's keys come after the schema's, each once.
+      const known = [...new Map(((appKeys && appKeys(path)) || []).filter((o) => o && typeof o.value === "string" && !said.names.includes(o.value)).map((o) => [o.value, o])).values()];
+      const keys = [...said.names, ...written.filter((k) => !said.names.includes(k) && (at([...path, k]).length || known.some((o) => o.value === k)))];
+      if (!path.length && envelope) {
+        // An envelope's apiVersion and kind are fixed, so they are shown, not offered; spec's sections come first and metadata after them.
+        const line = h("div", { key: fid + "-doc", className: "ui-form-doc", id: fid }, hint, more,
+          h("span", { className: "ui-form-fixed" }, ["kind", "apiVersion"].map((k) => (fixed(k) ? h("code", { key: k, title: k }, fixed(k)) : null))));
+        const others = keys.filter((k) => !["apiVersion", "kind", "spec", "metadata"].includes(k)).map((k) => place([k], k));
+        return [line, ...[].concat(place(["spec"], "spec")), keys.includes("metadata") ? place(["metadata"], "metadata") : null, ...others];
+      }
+      const fields = kept || keys.map((k) => place([...path, k], k, false, isMapOf(list) && !said.names.includes(k)));
       const where = JSON.stringify(path);
       const asking = naming.at === where;
       const named = naming.key.trim();
@@ -1182,21 +1235,40 @@ function DocumentForm({ id, name, text, bundle, values, onText }) {
         h(Button, { label: "Cancel", variant: "quiet", size: "sm", onClick: () => setNaming({ at: "", key: "" }) }))
         : h("div", { className: "ui-form-add" }, h(Button, { label: addOf(list.map(({ s }) => s.additionalProperties && s.additionalProperties.title).find((v) => typeof v === "string"), path[path.length - 1]), variant: "quiet", size: "sm",
           "aria-label": "Add a key to " + title, onClick: () => setNaming({ at: where, key: "" }) }));
-      if (!path.length) {
+      // A key the app knows and the text lacks is one press away.
+      const more$ = kept ? [] : known.filter((o) => !written.includes(o.value)).map((o) => h("div", { key: "add-" + o.value, className: "ui-form-add" },
+        h(Button, { label: "+ add " + (/^[aeiou]/i.test(o.value) ? "an " : "a ") + o.value, variant: "quiet", size: "sm", title: o.doc || undefined, "aria-label": "Add " + o.value + " to " + (title || name), onClick: () => addKey(path, o.value) })));
+      if (same(path, topPath)) {
         // The top's own fields are one card under the document's title, before its sections.
-        const loose = Array.isArray(fields) ? fields.filter((f) => f.type !== "fieldset") : [];
+        const loose = [...(Array.isArray(fields) ? fields.filter((f) => f.type !== "fieldset") : []), ...more$];
         const cards = Array.isArray(fields) ? fields.filter((f) => f.type === "fieldset") : [fields];
-        return [loose.length || adding ? top(fid, titleOf(list) || name, hint, described, ...loose, adding) : null, ...cards];
+        return [loose.length || adding ? top(fid, envelope ? name : titleOf(list) || name, envelope ? help(fid, "") : about, ...loose, adding) : null, ...cards];
       }
-      return card(fid, title, keyOf(path, numbered, isMapOf(list) && !kept ? written.length : undefined), hint, described, fields, adding);
+      return card(fid, path, title, kind$ ? h("code", { className: "ui-form-key" }, kind$) : keyOf(path, numbered, isMapOf(list) && !kept ? written.length : undefined), about, fields, ...more$, adding);
     }
     if (kind === "list") {
       const kept = asWritten(isSeq);
       const items = isSeq(node) ? node.items : [];
-      return card(fid, title, keyOf(path, numbered, kept ? undefined : items.length), hint, described,
-        kept || items.map((_, i) => place([...path, i], (titleOf(at([...path, i])) || "Item") + " " + (i + 1), true)),
-        kept ? null : h("div", { className: "ui-form-add" }, h(Button, { label: addOf(titleOf(at([...path, items.length])), path[path.length - 1]), variant: "quiet", size: "sm", "aria-label": "Add to " + title,
-          onClick: () => add(path, blank(at([...path, items.length]))) })));
+      const next = at([...path, items.length]);
+      const named = (i) => (titleOf(at([...path, i])) || "Item") + " " + (i + 1);
+      // A list of sections is one row per item, its name, the first other field in grey and the rest at the right; a press opens its fields under it.
+      const rowed = !kept && (items.length ? items.every((n) => isMap(n) || unset(n)) : kindOf(next, facts(next), null) === "section");
+      const where = JSON.stringify(path);
+      const open = opened[where] ?? -1;
+      const shown = rowed ? items.map((_, i) => {
+        const row = itemOf(isMap(items[i]) ? items[i].toJSON() : null, named(i));
+        const iid = fid + "-" + i;
+        const on = open === i;
+        return h("div", { key: i, className: "ui-form-item" },
+          h("button", { type: "button", className: "ui-form-item-row", id: iid + "-row", "aria-expanded": String(on), "aria-controls": on ? id + "-at-" + [...path, i].join("-").replace(/[^\w-]/g, "_") : undefined,
+            onClick: () => setOpened({ ...opened, [where]: on ? -1 : i }) },
+          h("span", { className: "ui-form-item-name" }, row.name, row.small ? h("small", null, row.small) : null),
+          row.sum ? h("span", { className: "ui-form-item-sum" }, row.sum) : null, h("span", { className: "ui-form-item-arrow", "aria-hidden": "true" }, on ? "▾" : "▸")),
+          on ? place([...path, i], named(i), true) : null);
+      }) : kept || items.map((_, i) => place([...path, i], named(i), true));
+      return card(fid, path, title, keyOf(path, numbered, kept ? undefined : items.length), about, shown,
+        kept ? null : h("div", { className: "ui-form-add" }, h(Button, { label: addOf(titleOf(next), path[path.length - 1]), variant: "quiet", size: "sm", "aria-label": "Add to " + title,
+          onClick: () => { add(path, blank(next)); if (rowed) setOpened({ ...opened, [where]: items.length }); } })));
     }
     if (kind === "switch") {
       const on = isScalar(node) && node.value === true;
@@ -1205,6 +1277,8 @@ function DocumentForm({ id, name, text, bundle, values, onText }) {
     if (kind === "choice") {
       const chosen = isScalar(node) ? said.values.findIndex((v) => v === node.value) : -1;
       const other = node && chosen < 0;
+      // A const is the one value the place may hold, so it has nothing to clear.
+      const constant = said.values.length === 1 && list.some(({ s }) => own(s, "const"));
       if (said.values.length <= segMost) {
         // A few values side by side, a radio group: one tab stop (the chosen value, else the first), the arrows move and choose, and Clear unsets.
         // A value the schema does not list shows as written.
@@ -1224,7 +1298,7 @@ function DocumentForm({ id, name, text, bundle, values, onText }) {
             return h("button", { key: i, type: "button", role: "radio", "aria-checked": String(i === chosen), tabIndex: i === Math.max(chosen, 0) ? 0 : -1, "data-value": shown,
               onClick: () => (i === chosen ? undefined : put(path, v)) }, shown);
           })),
-        node ? h(Button, { label: "Clear", variant: "quiet", size: "sm", "aria-label": "Clear " + title, onClick: () => remove(path) }) : null));
+        node && !constant ? h(Button, { label: "Clear", variant: "quiet", size: "sm", "aria-label": "Clear " + title, onClick: () => remove(path) }) : null));
       }
       return field(h("select", { className: "ui-select", id: fid, "aria-describedby": described, value: other ? "other" : chosen < 0 ? "" : String(chosen),
         onChange: (e) => (e.target.value === "" ? remove(path) : put(path, said.values[Number(e.target.value)])) },
@@ -1254,7 +1328,9 @@ function DocumentForm({ id, name, text, bundle, values, onText }) {
   return h("div", { className: "ui-section", id: id + "-form", role: "group", "aria-label": name + " as a form" }, place([], ""));
 }
 
-const editorHead = (title, path) => h("div", { className: "ui-config-head" }, h("h3", null, title), path ? h("code", { className: "ui-config-path" }, path) : null);
+// editorHead is the editor's one head row: its title (mono when it is the file's name), where the text is kept, then at the right the Form/YAML switch and the app's own controls.
+const editorHead = (title, path, file, ...tools) => h("div", { className: "ui-config-head" }, h("h3", file ? { className: "ui-config-file" } : null, title), path ? h("code", { className: "ui-config-path" }, path) : null,
+  tools.some(Boolean) ? h("div", { className: "ui-config-tools" }, ...tools) : null);
 
 // YamlEditor edits one YAML document in a text area with line numbers; the app gives its text and writes it (onSave), the editor never writes on its own.
 // It reads the schema by kind when the app gives it, else by the text's header (apiVersion and kind), from the app's GET <schemas>?kind=, again when the header changes, and checks the text through POST <schemas>/check
@@ -1262,10 +1338,11 @@ const editorHead = (title, path) => h("div", { className: "ui-config-head" }, h(
 // With no schema (404, an older app) it is a plain editor; a failed or refused check never blocks. Save and Reload are off without onSave and onReload.
 // onSave(text, replaces) gets the text and the text it replaces, and answers { text } (saved, as it is now), { errors } (a 400's problems, drawn at their at[].line), { changed } (a 409's detail,
 // with Save again and Reload) or { problem }; onReload() answers { text } or { problem }, asked first when the text was edited. The schema also draws a Form view, unless form is false.
+// keys(path) adds the keys the app knows for a place to the schema's, icons(path) gives a Form section's header glyph, and actions are the app's own controls at the right of the head.
 // note, top, after and children are the app's own lines: under the head, first in the form, after the buttons, and after the form; saveOff names the line that says why Save is off.
 // errors and changed are ConfigEditor's: a refused save drawn as the Go partial's cases do.
 export function YamlEditor({ id = "document", title, path, name, what = name, text: given = "", schemas = "/api/schemas", kind, form: formOn = true, onSave, onReload, busy: held,
-  values, onDirty, note, top, after, saveOff, errors: refused = [], changed: stale = "", children }) {
+  values, keys: appKeys, icons, actions, onDirty, note, top, after, saveOff, errors: refused = [], changed: stale = "", children }) {
   const [base, setBase] = useState(given);
   const [text, setText] = useState(given);
   const [refusal, setRefusal] = useState({ text: given, errors: refused });
@@ -1421,12 +1498,12 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   const textCaret = caret === null ? null : textOffset(text, folds, Math.min(caret, shown.length));
   const here = useMemo(() => {
     try {
-      return read && showing === "yaml" && textCaret !== null ? yamlHere(text, textCaret, bundle, values, read) : null;
+      return read && showing === "yaml" && textCaret !== null ? yamlHere(text, textCaret, bundle, values, appKeys, read) : null;
     } catch {
       // The note and suggestions are help only, so a schema they cannot read leaves the editor as without one.
       return null;
     }
-  }, [read, showing, textCaret, values]);
+  }, [read, showing, textCaret, values, appKeys]);
   // A suggestion that is already what was typed offers nothing, and would take Enter from the new line.
   const offers = here ? here.suggestions.filter((sg) => sg.insert.trim() !== here.word) : [];
   const open = live && asked && offers.length > 0;
@@ -1519,7 +1596,7 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
     const line = rows[row] ? rows[row].text : "";
     const y = Math.max(0, Math.min(m.top + row * m.lh - m.scrollTop, m.height ? m.height - m.lh : Infinity));
     const x = Math.max(0, m.x + m.left + cellsTo(line, col) * m.ch - m.scrollLeft);
-    return { left: "min(" + x + "px, calc(100% - 18rem))", ...(over ? { bottom: "calc(100% - " + y + "px)" } : { top: y + m.lh + "px" }) };
+    return { left: "max(0px, min(" + x + "px, calc(100% - 18rem)))", ...(over ? { bottom: "calc(100% - " + y + "px)" } : { top: y + m.lh + "px" }) };
   };
   // pointed: the pointer over the text names a row and column of the shown text, read once a frame and kept only when they change.
   const pointed = (e) => {
@@ -1543,8 +1620,26 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   };
   const viewStart = (row) => rows.slice(0, row).reduce((n, r) => n + r.text.length + 1, 0);
   const caretRow = caret === null ? -1 : rowAtViewOffset(shown, Math.min(caret, shown.length));
+  // underOf is the letters an error underlines on a shown row ({ from, to }), as badOf picks its tokens; null on a row with no error.
+  const underOf = (row) => {
+    const line = tokens[row];
+    if (!line || !rows[row] || !at[rows[row].line + 1]) return null;
+    const bad = badOf(line);
+    let col = 0;
+    let from = -1;
+    let to = -1;
+    line.forEach((t, j) => {
+      if (bad.has(j)) [from, to] = [from < 0 ? col : from, col + t.text.length];
+      col += t.text.length;
+    });
+    return from < 0 ? null : { from, to };
+  };
+  // The error popup shows while the pointer rests on its underline, else for the caret's own line while no suggestions show.
+  const hoverUnder = live && hover ? underOf(hover.row) : null;
+  const byPointer = Boolean(hoverUnder && hover.col >= hoverUnder.from && hover.col < hoverUnder.to);
+  const wrongRow = !live ? undefined : byPointer ? hover.row : !open && caretRow >= 0 && caretRow < rows.length && at[rows[caretRow].line + 1] ? caretRow : undefined;
   // The tip is the key under the pointer, else (for the keyboard) the key the caret is in or just after while no suggestions show.
-  const pointedAt = hover && rows[hover.row] ? textOffset(text, folds, viewStart(hover.row) + hover.col) : null;
+  const pointedAt = hover && rows[hover.row] && !byPointer ? textOffset(text, folds, viewStart(hover.row) + hover.col) : null;
   const tip = useMemo(() => {
     try {
       if (!read) return null;
@@ -1561,8 +1656,8 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
     }
     return null;
   }, [read, pointedAt, inside, open, textCaret, caretRow]);
-  // The error popup stands over the line the pointer rests on, else over the caret's line.
-  const wrongRow = live ? [hover ? hover.row : -1, caretRow].find((r) => r >= 0 && r < rows.length && at[rows[r].line + 1]) : undefined;
+  // The error popup stands under its line from the error's column, or over it when the caret's line (or the caret's tip) is below, so it never covers the caret's line or the suggestions under it.
+  const wrongSpot = wrongRow === undefined ? null : spot(wrongRow, (underOf(wrongRow) || { from: rows[wrongRow].text.match(/^\s*/)[0].length }).from, caretRow > wrongRow || Boolean(tip && tip.row === wrongRow));
   const errorCount = errors.length + problems.length;
   const checkedNow = bundle && checked && checked.text === text;
   const edits = useMemo(() => (live && dirty ? changesOf(base, text) : 0), [live, dirty, base, text]);
@@ -1582,15 +1677,14 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
   const described = [errors.length ? id + "-errors" : "", blocked ? id + "-problems" : "", here && here.note ? id + "-here" : ""].filter(Boolean).join(" ") || undefined;
   const lineList = (list) => list.map((e, i) => h("li", { key: i }, e.line ? h(Fragment, null, h("button", { className: "ui-config-at", type: "button", onClick: () => jump(e.line) }, "Line " + e.line), " ") : null, e.detail));
-  return h("section", { className: "ui-config", "aria-label": title }, editorHead(title, path),
+  return h("section", { className: "ui-config", "aria-label": title }, editorHead(title, path, title === name,
+    bundle && formOn ? h("div", { className: "ui-seg", role: "group", "aria-label": "Edit as" }, viewButton("form", "Form"), viewButton("yaml", "YAML")) : null, actions),
     note ? h("p", { className: "ui-config-note" }, note) : null,
     h("form", { className: "ui-config-form", method: "dialog", autoComplete: "off", "aria-label": "Edit " + what, "aria-busy": busyMark, onSubmit: save },
       top,
-      // The block keeps the switch as wide as its buttons, as the form's grid would stretch it.
-      bundle && formOn ? h("div", null, h("div", { className: "ui-seg", role: "group", "aria-label": "Edit as" }, viewButton("form", "Form"), viewButton("yaml", "YAML"))) : null,
       unread && unread.text === text ? h("div", { className: "ui-box", "data-tone": "warn", role: "status" },
         "The form cannot show this text: ", unread.line ? "YAML stops reading at line " + unread.line : "it is not valid YAML", ". Mend it here, then switch to Form.") : null,
-      showing === "form" ? h(DocumentForm, { id, name, text, bundle, values, onText: setText }) : h("div", { className: "ui-config-edit" },
+      showing === "form" ? h(DocumentForm, { id, name, text, bundle, values, keys: appKeys, icons, onText: setText }) : h("div", { className: "ui-config-edit" },
         gutterLines,
         // The fold buttons are for the mouse; the keys fold from the text area, so the buttons stay out of the tab order.
         live && foldMarks,
@@ -1609,12 +1703,12 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
         open ? h("div", { className: "ui-config-pop", style: spot(caretRow, Math.max(0, caret - (shown.lastIndexOf("\n", caret - 1) + 1) - here.word.length)) },
           h("ul", { className: "ui-config-hints", id: id + "-hints", role: "listbox", "aria-label": plural(offers.length, "suggestion") }, offers.map((sg, i) => h("li", { key: i, id: id + "-hint-" + i, className: "ui-config-hint", role: "option",
             "aria-selected": String(i === chosen), title: sg.description || undefined, onMouseDown: (e) => e.preventDefault(), onClick: () => pick(sg) },
-            sg.swatch ? swatchOf(sg.swatch) : null, h("code", null, sg.label), sg.type ? h("span", { className: "ui-config-type" }, sg.type) : null))),
+            sg.swatch ? swatchOf(sg.swatch) : null, sg.icon ? glyphOf(sg.icon) : null, h("code", null, sg.label), sg.type ? h("span", { className: "ui-config-type" }, sg.type) : null))),
           offers[chosen].description ? h("p", { className: "ui-config-doc" }, offers[chosen].description) : null) : null,
         tip ? h("div", { className: "ui-config-tip", id: id + "-tip", role: "tooltip", style: spot(tip.row, tip.col) }, h("div", null, h("code", null, tip.key), tip.types.length ? h("span", { className: "ui-config-type" }, tip.types.join(" or ")) : null),
           tip.description ? h("p", null, tip.description) : null, tip.example ? h("p", null, "Example: ", h("code", null, tip.example)) : null) : null,
         // The error is read from the lists under the editor; the popup shows it where the line is.
-        wrongRow !== undefined ? h("div", { className: "ui-config-tip", "data-tone": "bad", "aria-hidden": "true", style: spot(wrongRow, rows[wrongRow].text.match(/^\s*/)[0].length, true) }, at[rows[wrongRow].line + 1]) : null),
+        wrongSpot ? h("div", { className: "ui-config-tip", "data-tone": "bad", "aria-hidden": "true", style: wrongSpot }, at[rows[wrongRow].line + 1]) : null),
       // The caret's place in the schema is read out with the text area; the pointer's popup shows it.
       here && here.note ? h("p", { className: "ui-config-here ui-sr", id: id + "-here" }, h("code", null, here.note.path), here.note.types.length ? " · " + here.note.types.join(" or ") : null,
         here.note.description ? " · " + here.note.description : null, here.note.values.length ? [" · one of ", here.note.values.map((v, i) => h(Fragment, { key: i }, i ? ", " : null, h("code", null, v)))] : null) : null,
