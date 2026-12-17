@@ -14,31 +14,43 @@ const lineErrors = (errors) => errors.flatMap((p) => {
 // checkPause is how long typing rests before the text is checked, or its new header's schema read, so the server is not asked at every key.
 const checkPause = 300;
 
-// readBundle reads a schema bundle ({ schema, schemas, ... }) from url, answered as kind, or null when it fails, as on an older app with no such route, so the editor stays plain.
-async function readBundle(url, kind) {
+// fetchSchema is the default schema function: the bundle ({ schema, schemas, ... }) for kind ("<apiVersion>:<kind>") from the app's GET <base>?kind= (contracts' DocumentSchema),
+// or undefined when it fails, as on an older app with no such route, so the editor stays plain. An app can wrap it.
+export async function fetchSchema(kind, base = "/api/schemas") {
   try {
-    const res = await fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } });
+    const res = await fetch(base + "?kind=" + encodeURIComponent(kind), { credentials: "same-origin", headers: { Accept: "application/json" } });
     const answer = res.ok ? await res.json() : null;
-    const data = answer && answer.kind === kind && answer.data;
-    return data && typeof data.schema === "string" && data.schemas && typeof data.schemas === "object" ? data : null;
+    return (answer && answer.kind === "DocumentSchema" && answer.data) || undefined;
   } catch {
-    return null;
+    return undefined;
   }
 }
 
-// checkAt asks url for text's problems ({ problems: [{ line, detail }] }), answered as kind; a refusal with problems (such as a header that names another kind than the one asked) is { refused: its detail };
-// anything else that fails is null. Neither turns Save off, as the browser validates nothing. It changes nothing, so it never asks.
-async function checkAt(url, kind, text) {
+// fetchCheck is the default check function: text's problems ([{ line, detail }]) from the app's POST <base>/check (contracts' DocumentCheck), with ?kind= when kind is given,
+// so the server refuses a header that names another; such a refusal rejects with an Error of its detail; anything else that fails is undefined. It changes nothing, so it never asks.
+export async function fetchCheck(text, kind, base = "/api/schemas") {
+  let answer, res;
   try {
-    const res = await fetch(url, { method: "POST", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
-    const answer = await res.json().catch(() => null);
-    if (!res.ok) return answer && Array.isArray(answer.errors) && answer.errors.length ? { refused: problemOf(res, answer) } : null;
-    const data = answer && answer.kind === kind && answer.data;
-    return data && Array.isArray(data.problems) ? { problems: data.problems.map((p) => ({ line: p.line || 0, detail: p.detail || "" })) } : null;
+    res = await fetch(base + "/check" + (kind ? "?kind=" + encodeURIComponent(kind) : ""), { method: "POST", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+    answer = await res.json().catch(() => null);
   } catch {
-    return null;
+    return undefined;
   }
+  if (!res.ok) {
+    if (answer && Array.isArray(answer.errors) && answer.errors.length) throw new Error(problemOf(res, answer));
+    return undefined;
+  }
+  const data = answer && answer.kind === "DocumentCheck" && answer.data;
+  return data && Array.isArray(data.problems) ? data.problems : undefined;
 }
+
+// bundleOf is a schema bundle the Form and suggestions can read, else null, whoever gave it.
+const bundleOf = (data) => (data && typeof data.schema === "string" && data.schemas && typeof data.schemas === "object" ? data : null);
+
+// checkedOf is a check's answer as the editor keeps it: { problems } from a list, { refused: its words } from a rejection (a note; neither turns Save off, as the browser validates nothing), null for none.
+const checkedOf = (asked) => Promise.resolve().then(asked).then(
+  (list) => (Array.isArray(list) ? { problems: list.map((p) => ({ line: (p && p.line) || 0, detail: (p && p.detail) || "" })) } : null),
+  (err) => ({ refused: (err && err.message) || String(err) }));
 
 // headerOf is the document a text names in its header: "<apiVersion>:<kind>", or the kind alone (the app's default version), or "" for a headerless text.
 function headerOf(text) {
@@ -51,15 +63,6 @@ function headerOf(text) {
   const kind = word("kind");
   return kind ? (word("apiVersion") ? word("apiVersion") + ":" + kind : kind) : "";
 }
-
-// byKind is the app's schema and check routes for a document (mankit's GET <base>?kind=<apiVersion>:<kind>, POST <base>/check, contracts' DocumentSchema and DocumentCheck).
-// The app's kind is sent on both, header or not, so the server decides when the header names another; without it the text's header names the schema, and with neither there is none.
-// key names the schema, so a new header reads it again.
-const byKind = (base, kind) => (text) => {
-  const key = kind || headerOf(text);
-  const ask = kind ? "?kind=" + encodeURIComponent(kind) : "";
-  return key ? { key, read: () => readBundle(base + "?kind=" + encodeURIComponent(key), "DocumentSchema"), check: (t) => checkAt(base + "/check" + ask, "DocumentCheck", t) } : null;
-};
 
 const own = (o, k) => !!o && typeof o === "object" && Object.hasOwn(o, k);
 const unique = (values) => [...new Map(values.map((v) => [JSON.stringify(v), v])).values()];
@@ -413,14 +416,8 @@ const isMapOf = (list) => list.some(({ s }) => (s.patternProperties && typeof s.
 const segMost = 5;
 // swatchOf draws a suggestion's colour.
 const swatchOf = (colour) => h("i", { className: "ui-form-swatch", "aria-hidden": "true", style: { background: colour } });
-// addOf is what a section's "+ add" says: the item named from its schema's title, else from the key in the singular when that is clear ("styles" a style), else nothing.
-function addOf(title, key) {
-  const one = typeof title === "string" && title ? title.toLowerCase() : typeof key === "string" && /[^su]s$/.test(key) && !/[^aeiou]is$/.test(key) ? (/ies$/.test(key) ? key.slice(0, -3) + "y" : /(x|ch|sh|ss)es$/.test(key) ? key.slice(0, -2) : key.slice(0, -1)) : "";
-  return one ? "+ add " + (/^[aeiou]/.test(one) ? "an " : "a ") + one : "+ add";
-}
-
-// firstSentence is a description's first sentence, the hint under a field; the whole text is its help popup.
-const firstSentence = (text) => (text.match(/^[\s\S]*?[.!?](?=\s|$)/) || [text])[0];
+// addOf is what a "+ add" says: the item named by its schema's singular title, else nothing, as a key's own word may be a plural ("+ add a notes").
+const addOf = (title) => (typeof title === "string" && title ? "+ add " + (/^[aeiou]/i.test(title) ? "an " : "a ") + title.toLowerCase() : "+ add");
 // glyphOf draws a value's icon, a short glyph the app gives.
 const glyphOf = (icon) => h("span", { className: "ui-form-glyph", "aria-hidden": "true" }, icon);
 // nameKeys are the fields that name a list item, first found first: its row shows it as the label.
@@ -520,13 +517,8 @@ function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, on
   // keyOf is the YAML key shown beside a title, small and mono; a list item has none.
   // A map's or list's key says how many it holds ("rules · 30").
   const keyOf = (path, numbered, count) => (!numbered && path.length ? h("code", { className: "ui-form-key" }, String(path[path.length - 1]), count === undefined ? null : " · " + count) : null);
-  // help is a description as a hint, its first sentence, with the whole text in a popup when there is more; described names the whole text.
-  const help = (fid, text) => {
-    if (!text) return { hint: null, more: null, described: undefined };
-    const short = firstSentence(text);
-    return { hint: h("span", { className: "ui-hint", id: fid + "-hint" }, short), more: short === text ? null : h("span", { className: "ui-form-help", id: fid + "-help", role: "tooltip" }, text),
-      described: fid + (short === text ? "-hint" : "-help") };
-  };
+  // help is a description in a popup on its label, so only errors show under the controls; described names it.
+  const help = (fid, text) => (text ? { hint: null, more: h("span", { className: "ui-form-help", id: fid + "-help", role: "tooltip" }, text), described: fid + "-help" } : { hint: null, more: null, described: undefined });
   // tile is the app's glyph for a section's header, if it gives one.
   const tile = (path) => {
     const glyph = icons && icons(path);
@@ -538,13 +530,6 @@ function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, on
   // The top's card is a group, not a fieldset, as it holds the document rather than one of its sections.
   const top = (fid, title, said, ...rows) => h("div", { key: fid, className: "ui-card ui-form-sec", id: fid, role: "group", "aria-labelledby": fid + "-head", "aria-describedby": said.described },
     h("div", { className: "ui-form-head", id: fid + "-head" }, title), said.hint, said.more, ...rows);
-  // fixed is an envelope's apiVersion or kind: as written, else the one value its schema allows.
-  const fixed = (k) => {
-    const node = doc.get(k, true);
-    if (isScalar(node) && node.value !== null) return String(node.value);
-    const one = facts(at([k])).values;
-    return one.length === 1 ? String(one[0]) : "";
-  };
   // place draws the field at path; a numbered label (a list item's) wins over the schema's title, so items differ, and so does a map entry's key, its schema's title then said beside it ("a style").
   const place = (path, label, numbered, entry) => {
     const list = at(path);
@@ -569,11 +554,9 @@ function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, on
       const known = [...new Map(((appKeys && appKeys(path)) || []).filter((o) => o && typeof o.value === "string" && !said.names.includes(o.value)).map((o) => [o.value, o])).values()];
       const keys = [...said.names, ...written.filter((k) => !said.names.includes(k) && (at([...path, k]).length || known.some((o) => o.value === k)))];
       if (!path.length && envelope) {
-        // An envelope's apiVersion and kind are fixed, so they are shown, not offered; spec's sections come first and metadata after them.
-        const line = h("div", { key: fid + "-doc", className: "ui-form-doc", id: fid }, hint, more,
-          h("span", { className: "ui-form-fixed" }, ["kind", "apiVersion"].map((k) => (fixed(k) ? h("code", { key: k, title: k }, fixed(k)) : null))));
+        // An envelope's apiVersion and kind are fixed, so the head shows them, never a field; spec's sections come first and metadata after them.
         const others = keys.filter((k) => !["apiVersion", "kind", "spec", "metadata"].includes(k)).map((k) => place([k], k));
-        return [line, ...[].concat(place(["spec"], "spec")), keys.includes("metadata") ? place(["metadata"], "metadata") : null, ...others];
+        return [...[].concat(place(["spec"], "spec")), keys.includes("metadata") ? place(["metadata"], "metadata") : null, ...others];
       }
       const fields = kept || keys.map((k) => place([...path, k], k, false, isMapOf(list) && !said.names.includes(k)));
       const where = JSON.stringify(path);
@@ -590,16 +573,16 @@ function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, on
           } })),
         h(Button, { label: "Add", size: "sm", disabled: !named || written.includes(named), onClick: () => { addKey(path, named); setNaming({ at: "", key: "" }); } }),
         h(Button, { label: "Cancel", variant: "quiet", size: "sm", onClick: () => setNaming({ at: "", key: "" }) }))
-        : h("div", { className: "ui-form-add" }, h(Button, { label: addOf(list.map(({ s }) => s.additionalProperties && s.additionalProperties.title).find((v) => typeof v === "string"), path[path.length - 1]), variant: "quiet", size: "sm",
+        : h("div", { className: "ui-form-add" }, h(Button, { label: addOf(list.map(({ s }) => s.additionalProperties && s.additionalProperties.title).find((v) => typeof v === "string")), variant: "quiet", size: "sm",
           "aria-label": "Add a key to " + title, onClick: () => setNaming({ at: where, key: "" }) }));
       // A key the app knows and the text lacks is one press away.
       const more$ = kept ? [] : known.filter((o) => !written.includes(o.value)).map((o) => h("div", { key: "add-" + o.value, className: "ui-form-add" },
-        h(Button, { label: "+ add " + (/^[aeiou]/i.test(o.value) ? "an " : "a ") + o.value, variant: "quiet", size: "sm", title: o.doc || undefined, "aria-label": "Add " + o.value + " to " + (title || name), onClick: () => addKey(path, o.value) })));
+        h(Button, { label: titleOf(at([...path, o.value])) ? addOf(titleOf(at([...path, o.value]))) : h(Fragment, null, "+ add ", h("code", null, o.value)), variant: "quiet", size: "sm", title: o.doc || undefined, "aria-label": "Add " + o.value + " to " + (title || name), onClick: () => addKey(path, o.value) })));
       if (same(path, topPath)) {
         // The top's own fields are one card under the document's title, before its sections.
         const loose = [...(Array.isArray(fields) ? fields.filter((f) => f.type !== "fieldset") : []), ...more$];
         const cards = Array.isArray(fields) ? fields.filter((f) => f.type === "fieldset") : [fields];
-        return [loose.length || adding ? top(fid, envelope ? name : titleOf(list) || name, envelope ? help(fid, "") : about, ...loose, adding) : null, ...cards];
+        return [loose.length || adding ? top(fid, envelope ? name : titleOf(list) || name, about, ...loose, adding) : null, ...cards];
       }
       return card(fid, path, title, kind$ ? h("code", { className: "ui-form-key" }, kind$) : keyOf(path, numbered, isMapOf(list) && !kept ? written.length : undefined), about, fields, ...more$, adding);
     }
@@ -624,7 +607,7 @@ function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, on
           on ? place([...path, i], named(i), true) : null);
       }) : kept || items.map((_, i) => place([...path, i], named(i), true));
       return card(fid, path, title, keyOf(path, numbered, kept ? undefined : items.length), about, shown,
-        kept ? null : h("div", { className: "ui-form-add" }, h(Button, { label: addOf(titleOf(next), path[path.length - 1]), variant: "quiet", size: "sm", "aria-label": "Add to " + title,
+        kept ? null : h("div", { className: "ui-form-add" }, h(Button, { label: addOf(titleOf(next)), variant: "quiet", size: "sm", "aria-label": "Add to " + title,
           onClick: () => { add(path, blank(next)); if (rowed) setOpened({ ...opened, [where]: items.length }); } })));
     }
     if (kind === "switch") {
@@ -685,21 +668,38 @@ function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, on
   return h("div", { className: "ui-section", id: id + "-form", role: "group", "aria-label": name + " as a form" }, place([], ""));
 }
 
+// fixedOf is an envelope's kind and apiVersion for the head, as written, else the one value its schema allows; none for another document.
+function fixedOf(bundle, text) {
+  const doc = parseDocument(text);
+  const value = valueOf(doc);
+  if (!["apiVersion", "kind", "spec"].every((k) => facts(schemaAt(bundle, [], value)).names.includes(k))) return null;
+  const word = (k) => {
+    const node = doc.get(k, true);
+    if (isScalar(node) && node.value !== null) return String(node.value);
+    const one = facts(schemaAt(bundle, [k], value)).values;
+    return one.length === 1 ? String(one[0]) : "";
+  };
+  return h("span", { className: "ui-form-fixed" }, ["kind", "apiVersion"].map((k) => (word(k) ? h("code", { key: k, title: k }, word(k)) : null)));
+}
+
 // editorHead is the editor's one head row: its title (mono when it is the file's name), where the text is kept, then at the right the Form/YAML switch and the app's own controls.
 export const editorHead = (title, path, file, ...tools) => h("div", { className: "ui-config-head" }, h("h3", file ? { className: "ui-config-file" } : null, title), path ? h("code", { className: "ui-config-path" }, path) : null,
   tools.some(Boolean) ? h("div", { className: "ui-config-tools" }, ...tools) : null);
 
 // YamlEditor edits one YAML document in a text area with line numbers; the app gives its text and writes it (onSave), the editor never writes on its own.
-// It reads the schema by kind when the app gives it, else by the text's header (apiVersion and kind), from the app's GET <schemas>?kind=, again when the header changes, and checks the text through POST <schemas>/check
-// (with ?kind= when given, so the server refuses a header that names another, shown as a note) after a pause in typing: problems mark their lines and keep Save off.
-// With no schema (404, an older app) it is a plain editor; a failed or refused check never blocks. Save and Reload are off without onSave and onReload.
+// It makes no calls itself: schema(kind) gives the schema for kind when the app gives it, else for the text's header (apiVersion and kind), again when the header changes, and check(text, kind) the text's problems
+// after a pause in typing (a rejection, such as a header that names another kind, is shown as a note): problems mark their lines and keep Save off. Without them it uses fetchSchema and fetchCheck at schemas;
+// the functions win when both are given. With no schema (undefined, an older app) it is a plain editor; a failed or refused check never blocks. Save and Reload are off without onSave and onReload.
 // onSave(text, replaces) gets the text and the text it replaces, and answers { text } (saved, as it is now), { errors } (a 400's problems, drawn at their at[].line), { changed } (a 409's detail,
 // with Save again and Reload) or { problem }; onReload() answers { text } or { problem }, asked first when the text was edited. The schema also draws a Form view, unless form is false.
+// source is the app's own data: values(path) the values for a place whose schema lists none (the loose values prop is the older form; source.values wins),
 // keys(path) adds the keys the app knows for a place to the schema's, icons(path) gives a Form section's header glyph, and actions are the app's own controls at the right of the head.
 // note, top, after and children are the app's own lines: under the head, first in the form, after the buttons, and after the form; saveOff names the line that says why Save is off.
 // errors and changed are ConfigEditor's: a refused save drawn as the Go partial's cases do.
-export function YamlEditor({ id = "document", title, path, name, what = name, text: given = "", schemas = "/api/schemas", kind, form: formOn = true, onSave, onReload, busy: held,
-  values, keys: appKeys, icons, actions, onDirty, note, top, after, saveOff, errors: refused = [], changed: stale = "", children }) {
+export function YamlEditor({ id = "document", title, path, name, what = name, text: given = "", schemas = "/api/schemas", schema: schemaFn, check: checkFn, kind, form: formOn = true, onSave, onReload, busy: held,
+  source = {}, values: looseValues, actions, onDirty, note, top, after, saveOff, errors: refused = [], changed: stale = "", children }) {
+  const values = source.values || looseValues;
+  const { keys: appKeys, icons } = source;
   const [base, setBase] = useState(given);
   const [text, setText] = useState(given);
   const [refusal, setRefusal] = useState({ text: given, errors: refused });
@@ -732,14 +732,14 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   const pointer = useRef(null);
   const checks = useRef(0);
   const moveTo = useRef(null);
-  const route = useMemo(() => byKind(schemas, kind)(text), [schemas, kind, text]);
-  const key = route ? route.key : "";
+  // key names the schema: the app's kind, header or not, so the server decides when the header names another; without it the text's header, so a new header reads it again.
+  const key = useMemo(() => kind || headerOf(text), [kind, text]);
   // A schema read for another header is not this text's, so the editor is plain until its own comes.
-  const bundle = route && schema.key === key ? schema.bundle : null;
+  const bundle = key && schema.key === key ? schema.bundle : null;
   useEffect(() => {
-    if (!route) return;
+    if (!key) return;
     let live = true;
-    const read = () => route.read().then((got) => live && setSchema({ key, bundle: got }));
+    const read = () => Promise.resolve(key).then(schemaFn || ((k) => fetchSchema(k, schemas))).then(bundleOf, () => null).then((got) => live && setSchema({ key, bundle: got }));
     // The first schema is read at once; a header being typed is read when typing rests.
     const first = schema.key === "";
     if (first) read();
@@ -750,12 +750,13 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
     if (!bundle) return;
     const n = ++checks.current;
     const wait = setTimeout(async () => {
-      const got = await route.check(text);
+      const got = await checkedOf(() => (checkFn || ((t, k) => fetchCheck(t, k, schemas)))(text, kind));
       if (n === checks.current) setChecked(got && { text, ...got });
     }, checkPause);
     return () => clearTimeout(wait);
   }, [bundle, text]);
   const showing = bundle && formOn ? view : "yaml";
+  const fixed = useMemo(() => (bundle ? fixedOf(bundle, text) : null), [bundle, text]);
   useEffect(() => {
     if (moveTo.current === null || !area.current) return;
     area.current.focus();
@@ -1034,7 +1035,7 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
   const described = [errors.length ? id + "-errors" : "", blocked ? id + "-problems" : "", here && here.note ? id + "-here" : ""].filter(Boolean).join(" ") || undefined;
   const lineList = (list) => list.map((e, i) => h("li", { key: i }, e.line ? h(Fragment, null, h("button", { className: "ui-config-at", type: "button", onClick: () => jump(e.line) }, "Line " + e.line), " ") : null, e.detail));
-  return h("section", { className: "ui-config", "aria-label": title }, editorHead(title, path, title === name,
+  return h("section", { className: "ui-config", "aria-label": title }, editorHead(title, path, title === name, fixed,
     bundle && formOn ? h("div", { className: "ui-seg", role: "group", "aria-label": "Edit as" }, viewButton("form", "Form"), viewButton("yaml", "YAML")) : null, actions),
     note ? h("p", { className: "ui-config-note" }, note) : null,
     h("form", { className: "ui-config-form", method: "dialog", autoComplete: "off", "aria-label": "Edit " + what, "aria-busy": busyMark, onSubmit: save },

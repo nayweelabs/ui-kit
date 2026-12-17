@@ -2,10 +2,10 @@
 // types are in index.d.ts. Each wrapper draws the same markup as the Go partial of the same name; kit.css does the rest.
 import { Component, createElement as h, Fragment, useEffect, useId, useRef, useState } from "react";
 import { Button, Dialog, problemOf, said, useModal } from "./parts.js";
-import { editorHead, YamlEditor } from "./yaml-editor.js";
+import { editorHead, fetchCheck, fetchSchema, YamlEditor } from "./yaml-editor.js";
 
 export { Button, Dialog };
-export { YamlEditor };
+export { fetchCheck, fetchSchema, YamlEditor };
 
 const cx = (...names) => names.filter(Boolean).join(" ");
 const tone = (t) => (t ? t : undefined);
