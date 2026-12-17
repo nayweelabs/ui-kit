@@ -414,13 +414,13 @@ test("the Form offers the app's values in a combobox with their swatches and doc
   m.done();
 });
 
-test("a map's and a list's key says how many they hold, and their add names the item from the schema's title, else says only add", async () => {
+test("a map's and a list's key says how many they hold, and their add names the item from the schema's title, else from the key in the singular", async () => {
   schemaApp(plans);
   const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText + "styles:\n  a:\n    fill: moss\n  b:\n    fill: sky\nsteps:\n  - name: dig\n" }));
   await showForm(m);
   assert.equal(m.box.querySelector("#document-at-styles > .ui-form-key").textContent, "styles · 2");
   assert.equal(m.box.querySelector("#document-at-steps > .ui-form-key").textContent, "steps · 1");
-  assert.equal(buttonNamed(m, "Add a key to Styles").textContent, "+ add", "a key's own word may be a plural, so it is not guessed from");
+  assert.equal(buttonNamed(m, "Add a key to Styles").textContent, "+ add a style");
   assert.equal(buttonNamed(m, "Add to Steps").textContent, "+ add a step");
   assert.equal(m.box.querySelector("#document-at-look > .ui-form-key").textContent, "look", "a section of fixed keys has no count");
   m.done();
@@ -678,6 +678,7 @@ test("a field's and a section's description is a popup on the label, never a hin
   const styles = m.box.querySelector("#document-at-spec-styles");
   assert.equal(styles.querySelector(":scope > .ui-hint"), null);
   assert.equal(styles.querySelector(":scope > .ui-form-help").textContent, "How things look. Each style names a fill and an icon.");
+  assert.equal(styles.querySelector(":scope > legend").tabIndex, 0, "a section's head with help takes the focus, so the keyboard reaches its help");
   assert.ok(buttonNamed(m, "Clear Mood"), "an optional choice keeps its Clear");
   assert.equal(buttonNamed(m, "Clear Tone"), null, "a const has nothing to clear");
   m.done();
@@ -689,6 +690,7 @@ test("a list of sections is one row per item, named by its id with its fields su
   await showForm(m);
   assert.deepEqual(rowsOf(m).map((r) => [r.querySelector(".ui-form-item-name").firstChild.textContent, r.querySelector("small")?.textContent, r.querySelector(".ui-form-item-sum")?.textContent, r.getAttribute("aria-expanded")]),
     [["r1", "when rain", "style oak · weight 2", "false"], ["r2", undefined, "when sun", "false"]]);
+  assert.equal(rowsOf(m)[0].getAttribute("aria-label"), "r1, when rain, style oak · weight 2", "a reader hears the row's parts apart");
   assert.equal(m.box.querySelector("#document-at-spec-rules-0"), null, "items are closed at first");
   await act(async () => rowsOf(m)[0].click());
   assert.equal(rowsOf(m)[0].getAttribute("aria-expanded"), "true");
@@ -699,6 +701,11 @@ test("a list of sections is one row per item, named by its id with its fields su
   await act(async () => buttonNamed(m, "Add to Rules").click());
   assert.equal(buttonNamed(m, "Add to Rules").textContent, "+ add a rule");
   assert.deepEqual(rowsOf(m).map((r) => r.getAttribute("aria-expanded")), ["false", "false", "true"], "the new item opens");
+  assert.equal(document.activeElement, rowsOf(m)[2], "the focus moves to the new item's row");
+  await showYaml(m);
+  await type(m.box.querySelector("textarea"), shelfText.replace("    - id: r1\n      when: rain\n      style: oak\n      weight: 2\n", ""));
+  await showForm(m);
+  assert.deepEqual(rowsOf(m).map((r) => r.getAttribute("aria-expanded")), ["false"], "an edit that drops items closes the open one, so another never opens in its place");
   assert.equal(m.box.querySelector("#document-at-spec-styles-oak").tagName, "FIELDSET", "a map's entries stay cards");
   assert.equal(m.box.querySelector("#document-at-spec-styles-oak > legend").textContent, "oak", "an entry is headed by its key");
   assert.equal(m.box.querySelector("#document-at-spec-styles-oak > .ui-form-key").textContent, "a style", "then what it is");
@@ -751,6 +758,8 @@ test("an error's popup shows on its underline and stands under its line from the
   await ask(area);
   assert.ok(m.box.querySelector(".ui-config-hints"), "the suggestions are open");
   assert.equal(tip(), null, "open suggestions hide the caret's error");
+  await onRose();
+  assert.equal(tip(), null, "and the pointer's, so no popup covers their list");
   m.done();
 });
 
@@ -771,6 +780,7 @@ test("the app's keys (source.keys) join the schema's after them, each once: in t
   await key(area, { key: "Escape" });
   await showForm(m);
   assert.deepEqual([...m.box.querySelectorAll("#document-form .ui-form-add button")].map((b) => b.textContent), ["+ add shade"], "a key with no schema title is named as written, never guessed into a noun");
+  assert.equal(buttonNamed(m, "Add shade to bed.yaml").title, "How much sun", "a key given twice is kept as first given, as in the YAML's suggestions");
   assert.ok(labels(m).includes("edge"), "a written key the app knows is a field");
   await act(async () => buttonNamed(m, "Add shade to bed.yaml").click());
   assert.ok(labels(m).includes("shade"), "the added key is a field");

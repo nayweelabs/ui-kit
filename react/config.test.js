@@ -452,7 +452,7 @@ test("with a schema the Form view draws a field of each kind, labelled from the 
   assert.equal(sections[0].querySelector(".ui-form-help").textContent, "How each change asks.");
   assert.equal(fieldOf(m, "Move").querySelector("[aria-checked=true]").textContent, "yes-no");
   assert.equal(fieldOf(m, "Item 1").querySelector("input").value, "alpha.example");
-  assert.equal(sections[1].querySelector(".ui-form-add button").textContent, "+ add", "with no title for the items the add names none");
+  assert.equal(sections[1].querySelector(".ui-form-add button").textContent, "+ add a host", "the add names the item from the key, in the singular");
   assert.equal(sections[1].querySelector(".ui-form-key").textContent, "hosts · 1", "a list's key says how many it holds");
   m.done();
 });
