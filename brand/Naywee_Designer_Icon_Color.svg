@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160"><defs>
+                <linearGradient id="layer" x1=".08" y1="0" x2=".94" y2="1"><stop offset="0" stop-color="#CDC4FF"/><stop offset=".43" stop-color="#947BFF"/><stop offset="1" stop-color="#5545D5"/></linearGradient>
+                <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#D9CDFF"/><stop offset="1" stop-color="#8A73FF"/></linearGradient>
+            </defs><path d="M 80 76 Q 82 76 86 78 L 131 104 Q 137 108 130 112 L 84 139 Q 80 142 76 139 L 30 112 Q 23 108 30 104 L 74 78 Q 78 76 80 76 Z" fill="url(#layer)" fill-opacity="0.63" stroke="url(#edge)" stroke-width="2.6" stroke-linejoin="round" />
+<path d="M 31 107 L 79 82 L 129 107" fill="none" stroke="#E5DEFF" stroke-opacity=".53" stroke-width="2"/>
+<path d="M 80 52 Q 82 52 86 54 L 131 80 Q 137 84 130 88 L 84 115 Q 80 118 76 115 L 30 88 Q 23 84 30 80 L 74 54 Q 78 52 80 52 Z" fill="url(#layer)" fill-opacity="0.78" stroke="url(#edge)" stroke-width="2.6" stroke-linejoin="round" />
+<path d="M 31 83 L 79 58 L 129 83" fill="none" stroke="#E5DEFF" stroke-opacity=".53" stroke-width="2"/>
+<path d="M 80 28 Q 82 28 86 30 L 131 56 Q 137 60 130 64 L 84 91 Q 80 94 76 91 L 30 64 Q 23 60 30 56 L 74 30 Q 78 28 80 28 Z" fill="url(#layer)" fill-opacity="1.0" stroke="url(#edge)" stroke-width="2.6" stroke-linejoin="round" />
+<path d="M 31 59 L 79 34 L 129 59" fill="none" stroke="#E5DEFF" stroke-opacity=".53" stroke-width="2"/></svg>

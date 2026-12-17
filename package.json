@@ -4,6 +4,7 @@
   "description": "The org's shared UI kit: tokens, CSS, fonts, kit.js and thin React wrappers.",
   "type": "module",
   "exports": {
+    "./brand/*": "./brand/*",
     "./css/kit.css": "./css/kit.css",
     "./css/tokens.css": "./css/tokens.css",
     "./tokens.json": "./tokens/tokens.json",
@@ -13,7 +14,7 @@
       "default": "./react/index.js"
     }
   },
-  "files": ["css", "fonts", "js", "react/index.js", "react/parts.js", "react/yaml-editor.js", "react/yaml-text.js", "react/index.d.ts", "tokens/tokens.json"],
+  "files": ["brand", "css", "fonts", "js", "react/index.js", "react/parts.js", "react/yaml-editor.js", "react/yaml-text.js", "react/index.d.ts", "tokens/tokens.json"],
   "sideEffects": ["*.css", "js/kit.js"],
   "peerDependencies": {
     "react": ">=18",
@@ -31,6 +32,6 @@
     "yaml": "^2.9.1"
   },
   "scripts": {
-    "test": "node --test react/index.test.js react/confirm.test.js react/license.test.js react/config.test.js react/yaml-editor.test.js react/yaml-view.test.js react/yaml-fold.test.js react/cli-only.test.js test/kit.test.js && tsc -p react"
+    "test": "node --test react/index.test.js react/confirm.test.js react/license.test.js react/config.test.js react/yaml-editor.test.js react/yaml-view.test.js react/yaml-fold.test.js react/cli-only.test.js test/kit.test.js test/brand.test.js && tsc -p react"
   }
 }
