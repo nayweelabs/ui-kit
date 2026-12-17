@@ -94,9 +94,27 @@ func TestEveryBrandFileIsServedWithItsContentType(t *testing.T) {
 	}
 }
 
-func TestBrandFileIsUnderThePrefix(t *testing.T) {
-	if got := kit.BrandFile("favicon.svg"); got != "/ui-kit/brand/favicon.svg" {
-		t.Errorf("BrandFile = %q", got)
+func TestBrandFileIsUnderTheAssetsTheKitIsServedAt(t *testing.T) {
+	for got, want := range map[string]string{
+		kit.BrandFile("favicon.svg"):                                   "/ui-kit/brand/favicon.svg",
+		kit.Page{}.BrandFile("favicon.svg"):                            "/ui-kit/brand/favicon.svg",
+		kit.Page{Assets: "/static/kit"}.BrandFile("favicon.svg"):       "/static/kit/brand/favicon.svg",
+		kit.Page{Assets: "/static/kit/"}.BrandFile("site.webmanifest"): "/static/kit/brand/site.webmanifest",
+	} {
+		if got != want {
+			t.Errorf("BrandFile = %q, want %q", got, want)
+		}
+	}
+}
+
+// A path that climbs out of brand/ is refused, not served from where it lands.
+func TestAssetsRefuseAPathThatClimbsOutOfItsFolder(t *testing.T) {
+	for _, p := range []string{"/ui-kit/brand/../partials/basics.html", "/ui-kit/brand/../kit.go", "/ui-kit/css/../brand/favicon.svg", "/ui-kit/brand/"} {
+		w := httptest.NewRecorder()
+		kit.Assets().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://example.test"+p, nil))
+		if w.Code != http.StatusNotFound {
+			t.Errorf("%s: status %d, want 404", p, w.Code)
+		}
 	}
 }
 
@@ -120,8 +138,10 @@ func TestBrandHeadDrawsNayweeByDefaultAndAProductsOwnSet(t *testing.T) {
 	designer := `<link rel="icon" href="/static/kit/brand/Naywee_Designer_AppIcon_32.png" sizes="32x32">` + "\n" +
 		`<link rel="icon" href="/static/kit/brand/Naywee_Designer_Icon_Color.svg" type="image/svg+xml">` + "\n" +
 		`<link rel="apple-touch-icon" href="/static/kit/brand/Naywee_Designer_AppIcon_180.png">`
-	if got := head(kit.Page{Brand: "designer", Assets: "/static/kit"}); got != designer {
-		t.Errorf("designer draws:\n%s\nwant:\n%s", got, designer)
+	for _, brand := range []string{"designer", "Designer", "DESIGNER"} {
+		if got := head(kit.Page{Brand: brand, Assets: "/static/kit"}); got != designer {
+			t.Errorf("%s draws:\n%s\nwant:\n%s", brand, got, designer)
+		}
 	}
 }
 

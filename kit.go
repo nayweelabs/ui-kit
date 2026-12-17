@@ -49,18 +49,25 @@ var contentTypes = map[string]string{
 	".webmanifest": "application/manifest+json",
 }
 
-func servable(path string) bool {
+func servable(p string) bool {
+	// Only a clean path is served: /brand/../partials/x never reaches partials/, and a folder (a trailing /) is never listed.
+	clean := path.Clean(p)
 	for _, dir := range []string{"/brand/", "/css/", "/fonts/", "/js/"} {
-		if strings.HasPrefix(path, dir) && len(path) > len(dir) && !strings.HasSuffix(path, "/") {
+		if strings.HasPrefix(clean, dir) && len(clean) > len(dir) && clean == p {
 			return true
 		}
 	}
 	return false
 }
 
-// BrandFile is the URL path one file of brand/ is served at: kit.BrandFile("favicon.svg") is "/ui-kit/brand/favicon.svg".
+// BrandFile is the URL path one file of brand/ is served at under Prefix: kit.BrandFile("favicon.svg") is "/ui-kit/brand/favicon.svg". An app that serves the kit under Page.Assets uses Page.BrandFile.
 func BrandFile(name string) string {
-	return Prefix + "brand/" + name
+	return Page{}.BrandFile(name)
+}
+
+// BrandFile is the URL path one file of brand/ is served at under p's Assets: with Assets "/static/kit", "/static/kit/brand/favicon.svg".
+func (p Page) BrandFile(name string) string {
+	return assetsOf(p) + "brand/" + name
 }
 
 // brandIcons are the favicon links "ui/brand-head" draws; Manifest is only Naywee's, as site.webmanifest names Naywee.
@@ -118,16 +125,15 @@ func Funcs() template.FuncMap {
 		"last":   func(i, n int) bool { return i == n-1 },
 		"pct":    func(f float64) string { return fmt.Sprintf("%.2f%%", f*100) },
 		"assets": assetsOf,
-		// brandIcons is p.Brand's favicon set under p's Assets; a brand without its own set draws Naywee's.
+		// brandIcons is p.Brand's favicon set under p's Assets, in any case; a brand without its own set draws Naywee's.
 		"brandIcons": func(p Page) brandIcons {
-			b, ok := brands[p.Brand]
+			b, ok := brands[strings.ToLower(p.Brand)]
 			if !ok {
 				b = brands[""]
 			}
-			dir := assetsOf(p) + "brand/"
-			b.SVG, b.Icon, b.Apple = dir+b.SVG, dir+b.Icon, dir+b.Apple
+			b.SVG, b.Icon, b.Apple = p.BrandFile(b.SVG), p.BrandFile(b.Icon), p.BrandFile(b.Apple)
 			if b.Manifest != "" {
-				b.Manifest = dir + b.Manifest
+				b.Manifest = p.BrandFile(b.Manifest)
 			}
 			return b
 		},
