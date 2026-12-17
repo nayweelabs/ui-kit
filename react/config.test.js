@@ -460,9 +460,9 @@ test("with a schema the Form view draws a field of each kind, labelled from the 
   await act(async () => m.box.querySelector('#config-file-form button[aria-label="Add a field to config.yaml"]').click());
   assert.deepEqual([...m.box.querySelectorAll(".ui-form-offer button")].map((b) => b.getAttribute("aria-label")), ["Add port to config.yaml", "Add ratio to config.yaml", "Add ink to config.yaml"], "fields not written are offered, not drawn");
   await act(async () => m.box.querySelector('#config-file-form button[aria-label="Add port to config.yaml"]').click());
-  assert.equal(fieldOf(m, "Port").querySelector("input").value, "");
+  assert.equal(fieldOf(m, "Port").querySelector("input").value, "0", "an added number starts at its minimum, else 0, so the schema takes it");
   await addField(m, "config.yaml", "ink");
-  assert.equal(fieldOf(m, "Ink").querySelector("input[type=color]").hasAttribute("data-empty"), true, "format color makes one too, drawn empty while unset");
+  assert.equal(fieldOf(m, "Ink").querySelector("input[type=color]").hasAttribute("data-empty"), true, "format color makes one too, drawn empty while it holds no colour");
   m.done();
 });
 
@@ -481,9 +481,13 @@ test("editing fields writes the YAML text and keeps its comments and order", asy
   m.done();
 });
 
-test("clearing a number field takes its key out of the text", async () => {
+test("emptying a number field keeps its key, and Remove takes the key out of the text", async () => {
   const m = await formEdit("name: Alpha\nport: 7790\n");
   await type(fieldOf(m, "Port").querySelector("input"), "");
+  await toYaml(m);
+  assert.equal(m.box.querySelector("textarea").value, "name: Alpha\nport:\n", "emptied, the key stays in its place");
+  await toForm(m);
+  await act(async () => fieldOf(m, "Port").querySelector('button[aria-label="Remove Port"]').click());
   await toYaml(m);
   assert.equal(m.box.querySelector("textarea").value, "name: Alpha\n");
   m.done();
