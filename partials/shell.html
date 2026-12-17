@@ -5,6 +5,7 @@
 <script src="{{assets .}}js/kit.js"></script>
 {{- end}}
 
+{{/* The favicons of Page.Brand. A page sets Page.Brand; it never puts a favicon in Page.Head. */}}
 {{define "ui/brand-head" -}}
 {{with brandIcons . -}}
 <link rel="icon" href="{{.Icon}}" sizes="32x32">

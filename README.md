@@ -141,7 +141,7 @@ Put `class="ui-page"` on `<body>`. The wrappers are plain ES modules with types;
 
 ### Partials
 
-Shell: `ui/shell`, `ui/assets`, `ui/brand-head` (the favicons of `kit.Page.Brand`: Naywee's, or `designer` or `fleet`), `ui/preview-banner`, `ui/bar`, `ui/bar-action`, `ui/light`, `ui/rail`, `ui/page-header`, `ui/footer`.
+Shell: `ui/shell`, `ui/assets`, `ui/brand-head` (the favicons of `kit.Page.Brand`: Naywee's, or `designer` or `fleet`; set `Page.Brand`, never put a favicon in `Page.Head`), `ui/preview-banner`, `ui/bar`, `ui/bar-action`, `ui/light`, `ui/rail`, `ui/page-header`, `ui/footer`.
 Parts: `ui/product-card`, `ui/product-row`, `ui/products`, `ui/pr-item`, `ui/pr-list`, `ui/milestones`, `ui/status`, `ui/pill`, `ui/count`, `ui/section`, `ui/error`, `ui/notice`, `ui/empty`, `ui/table`, `ui/ticket`, `ui/button`, `ui/field`, `ui/toolbar`, `ui/view-toggle`, `ui/tabs`, `ui/crumb`, `ui/dialog`, `ui/confirm-settings`, `ui/locations`, `ui/license`, `ui/license-features`, `ui/license-add`, `ui/config-editor`, `ui/drawer`, `ui/star`, `ui/skeleton`.
 Pieces they share: `ui/icon`, `ui/num`, `ui/fact`, `ui/cell`, `ui/read-at`.
 

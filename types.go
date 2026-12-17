@@ -500,8 +500,8 @@ type Page struct {
 	Lang   string
 	Title  string
 	Assets string
-	Brand  string // whose favicons the shell draws ("ui/brand-head"): "" for Naywee's, "designer" or "fleet" for that product's own; any other draws Naywee's
-	Head   template.HTML
+	Brand  string        // whose favicons the shell draws ("ui/brand-head"): "" for Naywee's, "designer" or "fleet" (any case) for that product's own; any other draws Naywee's
+	Head   template.HTML // more of <head>; never a favicon, which comes from Brand
 	Wide   bool
 	Bar    Bar
 	Rail   []RailGroup
