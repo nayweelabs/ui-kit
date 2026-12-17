@@ -1,7 +1,7 @@
 // YamlEditor edits one YAML document: its own module, so an app can give it the schema, the check and its own data as functions; it makes no calls itself but through the default fetchers below.
 import { createElement as h, Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import { isMap, isScalar, isSeq, LineCounter, parseDocument, Scalar, stringify } from "yaml";
-import { Button, Dialog, problemOf, said } from "./parts.js";
+import { Button, Dialog, editorHead, problemOf, said } from "./parts.js";
 import { foldedEdit, foldRows, headerFor, highlightYaml, rowAtViewOffset, textOffset, toggleComment, viewOffsetOfLine, viewText } from "./yaml-text.js";
 
 // lineErrors are a refused save's problems as the Config file section lists them: each place of each problem with that problem's own detail, line 0 for a place with none.
@@ -681,10 +681,6 @@ function fixedOf(bundle, text) {
   };
   return h("span", { className: "ui-form-fixed" }, ["kind", "apiVersion"].map((k) => (word(k) ? h("code", { key: k, title: k }, word(k)) : null)));
 }
-
-// editorHead is the editor's one head row: its title (mono when it is the file's name), where the text is kept, then at the right the Form/YAML switch and the app's own controls.
-export const editorHead = (title, path, file, ...tools) => h("div", { className: "ui-config-head" }, h("h3", file ? { className: "ui-config-file" } : null, title), path ? h("code", { className: "ui-config-path" }, path) : null,
-  tools.some(Boolean) ? h("div", { className: "ui-config-tools" }, ...tools) : null);
 
 // YamlEditor edits one YAML document in a text area with line numbers; the app gives its text and writes it (onSave), the editor never writes on its own.
 // It makes no calls itself: schema(kind) gives the schema for kind when the app gives it, else for the text's header (apiVersion and kind), again when the header changes, and check(text, kind) the text's problems

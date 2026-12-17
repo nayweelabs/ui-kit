@@ -34,3 +34,7 @@ export const problemOf = (res, answer) => {
 
 // said is a problem's words in a bad box, or nothing.
 export const said = (problem) => (problem ? h("div", { className: "ui-box", "data-tone": "bad", role: "alert" }, problem) : null);
+
+// editorHead is the editor's one head row: its title (mono when it is the file's name), where the text is kept, then at the right the Form/YAML switch and the app's own controls.
+export const editorHead = (title, path, file, ...tools) => h("div", { className: "ui-config-head" }, h("h3", file ? { className: "ui-config-file" } : null, title), path ? h("code", { className: "ui-config-path" }, path) : null,
+  tools.some(Boolean) ? h("div", { className: "ui-config-tools" }, ...tools) : null);
