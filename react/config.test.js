@@ -432,6 +432,11 @@ const formEdit = async (text) => {
   return m;
 };
 const fieldOf = (m, label) => [...m.box.querySelectorAll("#config-file-form label")].find((l) => l.textContent === label).parentElement;
+// addField adds a field not written from its card's "+ add a field" (the top card is under the file's name).
+async function addField(m, card, key) {
+  await act(async () => m.box.querySelector(`#config-file-form button[aria-label="Add a field to ${card}"]`).click());
+  await act(async () => m.box.querySelector(`#config-file-form button[aria-label="Add ${key} to ${card}"]`).click());
+}
 
 test("with a schema the Form view draws a field of each kind, labelled from the schema, its description in the label's popup", async () => {
   const m = await formEdit(formText);
@@ -440,11 +445,9 @@ test("with a schema the Form view draws a field of each kind, labelled from the 
   assert.equal(fieldOf(m, "Name").querySelector("input").value, "Alpha");
   assert.equal(fieldOf(m, "Name").querySelector(".ui-form-help").textContent, "Shown in the top bar.");
   assert.equal(fieldOf(m, "Name").querySelector(".ui-hint"), null, "only errors show under a control");
-  assert.equal(fieldOf(m, "Port").querySelector("input").value, "");
   assert.deepEqual([...fieldOf(m, "Theme").querySelectorAll("[role=radio]")].map((o) => o.textContent), ["light", "dark"], "a few values are a segmented choice");
   assert.equal(fieldOf(m, "Theme").querySelector("[aria-checked=true]").textContent, "dark");
   assert.equal(fieldOf(m, "Accent").querySelector("input[type=color]").value, "#3a6ea5", "a hex pattern makes a colour field");
-  assert.equal(fieldOf(m, "Ink").querySelector("input[type=color]").hasAttribute("data-empty"), true, "format color makes one too, drawn empty while unset");
   assert.equal(fieldOf(m, "Accent").querySelector("input[type=color]").hasAttribute("data-empty"), false);
   assert.equal(fieldOf(m, "Open at start").querySelector("[role=switch]").getAttribute("aria-checked"), "true");
   const sections = [...m.box.querySelectorAll("#config-file-form fieldset")];
@@ -454,12 +457,19 @@ test("with a schema the Form view draws a field of each kind, labelled from the 
   assert.equal(fieldOf(m, "Item 1").querySelector("input").value, "alpha.example");
   assert.equal(sections[1].querySelector(".ui-form-add button").textContent, "+ add a host", "the add names the item from the key, in the singular");
   assert.equal(sections[1].querySelector(".ui-form-key").textContent, "hosts · 1", "a list's key says how many it holds");
+  await act(async () => m.box.querySelector('#config-file-form button[aria-label="Add a field to config.yaml"]').click());
+  assert.deepEqual([...m.box.querySelectorAll(".ui-form-offer button")].map((b) => b.getAttribute("aria-label")), ["Add port to config.yaml", "Add ratio to config.yaml", "Add ink to config.yaml"], "fields not written are offered, not drawn");
+  await act(async () => m.box.querySelector('#config-file-form button[aria-label="Add port to config.yaml"]').click());
+  assert.equal(fieldOf(m, "Port").querySelector("input").value, "");
+  await addField(m, "config.yaml", "ink");
+  assert.equal(fieldOf(m, "Ink").querySelector("input[type=color]").hasAttribute("data-empty"), true, "format color makes one too, drawn empty while unset");
   m.done();
 });
 
 test("editing fields writes the YAML text and keeps its comments and order", async () => {
   const m = await formEdit(formText);
   await type(fieldOf(m, "Name").querySelector("input"), "Beta");
+  await addField(m, "config.yaml", "port");
   await type(fieldOf(m, "Port").querySelector("input"), "7790");
   await act(async () => fieldOf(m, "Open at start").querySelector("[role=switch]").click());
   await act(async () => fieldOf(m, "Move").querySelector("[data-value=name]").click());
@@ -495,6 +505,7 @@ test("clearing a number in a list keeps the item, empty", async () => {
 test("a number field writes a YAML number as typed", async () => {
   for (const [field, typedText] of [["Ratio", "1.50"], ["Ratio", "1e3"], ["Port", "0x10"]]) {
     const m = await formEdit("name: Alpha\n");
+    await addField(m, "config.yaml", field.toLowerCase());
     const input = () => fieldOf(m, field).querySelector("input");
     await type(input(), typedText.slice(0, 2));
     assert.equal(input().value, typedText.slice(0, 2), "a number still being typed stays as typed");
@@ -513,6 +524,7 @@ test("a new item of a list of sections is written in block style", async () => {
   const m = await edit("hosts: []\n");
   await toForm(m);
   await act(async () => m.box.querySelector("#config-file-at-hosts .ui-form-add button").click());
+  await addField(m, "Item 1", "address");
   await type(fieldOf(m, "Address").querySelector("input"), "alpha.example");
   await toYaml(m);
   assert.equal(m.box.querySelector("textarea").value, "hosts:\n  - address: alpha.example\n");
@@ -533,6 +545,7 @@ test("list items are numbered, under the items' own title when they have one", a
 test("a field under a parent written empty makes the parent a mapping and keeps its comment", async () => {
   for (const [text, want] of [["confirm:\n", "confirm:\n  move: name\n"], ["confirm: # note\n", "confirm:\n  # note\n  move: name\n"]]) {
     const m = await formEdit(text);
+    await addField(m, "Confirm", "move");
     await act(async () => fieldOf(m, "Move").querySelector("[data-value=name]").click());
     await toYaml(m);
     assert.equal(m.box.querySelector("textarea").value, want);
