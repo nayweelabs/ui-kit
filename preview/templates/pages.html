@@ -43,3 +43,23 @@
 <div id="pane-settings" role="tabpanel" aria-labelledby="pane-settings-tab" hidden>{{.Settings}}</div>
 </div>
 {{- end}}
+
+{{define "preview/brand" -}}
+{{- range $l := .Logos}}
+<section class="pv-part" id="{{.ID}}" aria-labelledby="{{.ID}}-h">
+<div class="pv-part-head"><h2 id="{{.ID}}-h">{{.Title}}</h2>{{with .Note}}<p>{{.}}</p>{{end}}</div>
+<div class="pv-themes" data-both>
+<div class="pv-frame pv-brand" data-theme="light"><span class="pv-tag">light</span><div class="pv-logos">{{range .Light}}<img src="{{.}}" alt="{{$l.Alt}}" width="{{$l.Width}}">{{end}}</div></div>
+<div class="pv-frame pv-brand" data-theme="dark"><span class="pv-tag">dark</span><div class="pv-logos">{{range .Dark}}<img src="{{.}}" alt="{{$l.Alt}}" width="{{$l.Width}}">{{end}}</div></div>
+</div>
+</section>
+{{- end}}
+<section class="pv-part" id="favicons" aria-labelledby="favicons-h">
+<div class="pv-part-head"><h2 id="favicons-h">Favicons and app icons</h2><p>Naywee's set by default; Designer and Fleet draw their own app icon.</p></div>
+<div class="pv-themes" data-both>
+{{- range $theme := $.Themes}}
+<div class="pv-frame pv-brand" data-theme="{{$theme}}"><span class="pv-tag">{{$theme}}</span><div class="pv-logos">{{range $.Icons}}<figure class="pv-icon"><img src="{{.Src}}" alt="{{.Alt}}" width="{{.Size}}" height="{{.Size}}"><figcaption><code>{{.Label}}</code></figcaption></figure>{{end}}</div></div>
+{{- end}}
+</div>
+</section>
+{{- end}}

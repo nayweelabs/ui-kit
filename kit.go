@@ -9,24 +9,25 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path"
 	"strings"
 	"sync"
 )
 
 //go:generate go run ./cmd/ui-kit-tokens
 
-//go:embed css fonts js partials
+//go:embed brand css fonts js partials
 var files embed.FS
 
 // Prefix is the path Assets serves the kit's files under.
 const Prefix = "/ui-kit/"
 
-// FS returns the kit's static files: css/, fonts/ and js/.
+// FS returns the kit's static files: brand/, css/, fonts/ and js/.
 func FS() fs.FS {
 	return files
 }
 
-// Assets serves css/, fonts/ and js/ under Prefix: mux.Handle(kit.Prefix, kit.Assets()).
+// Assets serves brand/, css/, fonts/ and js/ under Prefix: mux.Handle(kit.Prefix, kit.Assets()).
 func Assets() http.Handler {
 	static := http.FileServerFS(files)
 	return http.StripPrefix(strings.TrimSuffix(Prefix, "/"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -35,17 +36,57 @@ func Assets() http.Handler {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-cache")
+		if t, ok := contentTypes[path.Ext(r.URL.Path)]; ok {
+			w.Header().Set("Content-Type", t)
+		}
 		static.ServeHTTP(w, r)
 	}))
 }
 
-func servable(path string) bool {
-	for _, dir := range []string{"/css/", "/fonts/", "/js/"} {
-		if strings.HasPrefix(path, dir) && len(path) > len(dir) && !strings.HasSuffix(path, "/") {
+// contentTypes are the types Go's own table lacks, so they do not depend on the machine's mime files.
+var contentTypes = map[string]string{
+	".ico":         "image/x-icon",
+	".webmanifest": "application/manifest+json",
+}
+
+func servable(p string) bool {
+	// Only a clean path is served: /brand/../partials/x never reaches partials/, and a folder (a trailing /) is never listed.
+	clean := path.Clean(p)
+	for _, dir := range []string{"/brand/", "/css/", "/fonts/", "/js/"} {
+		if strings.HasPrefix(clean, dir) && len(clean) > len(dir) && clean == p {
 			return true
 		}
 	}
 	return false
+}
+
+// BrandFile is the URL path one file of brand/ is served at under Prefix: kit.BrandFile("favicon.svg") is "/ui-kit/brand/favicon.svg". An app that serves the kit under Page.Assets uses Page.BrandFile.
+func BrandFile(name string) string {
+	return Page{}.BrandFile(name)
+}
+
+// BrandFile is the URL path one file of brand/ is served at under p's Assets: with Assets "/static/kit", "/static/kit/brand/favicon.svg".
+func (p Page) BrandFile(name string) string {
+	return assetsOf(p) + "brand/" + name
+}
+
+// brandIcons are the favicon links "ui/brand-head" draws; Manifest is only Naywee's, as site.webmanifest names Naywee.
+type brandIcons struct {
+	SVG, Icon, Apple, Manifest string
+}
+
+// brands are the favicon sets of the products with their own logo; every other product draws Naywee's, under "".
+var brands = map[string]brandIcons{
+	"":         {SVG: "favicon.svg", Icon: "favicon.ico", Apple: "apple-touch-icon.png", Manifest: "site.webmanifest"},
+	"designer": {SVG: "Naywee_Designer_Icon_Color.svg", Icon: "Naywee_Designer_AppIcon_32.png", Apple: "Naywee_Designer_AppIcon_180.png"},
+	"fleet":    {SVG: "Naywee_Fleet_Icon_Color.svg", Icon: "Naywee_Fleet_AppIcon_32.png", Apple: "Naywee_Fleet_AppIcon_180.png"},
+}
+
+func assetsOf(p Page) string {
+	if p.Assets == "" {
+		return Prefix
+	}
+	return strings.TrimSuffix(p.Assets, "/") + "/"
 }
 
 // Templates returns a new template set holding every "ui/…" partial and the kit's functions. An app parses its own templates into it: kit.Templates().ParseFS(appFS, "views/*.html").
@@ -81,13 +122,20 @@ func Funcs() template.FuncMap {
 			}
 			return fmt.Sprint(n)
 		},
-		"last": func(i, n int) bool { return i == n-1 },
-		"pct":  func(f float64) string { return fmt.Sprintf("%.2f%%", f*100) },
-		"assets": func(p Page) string {
-			if p.Assets == "" {
-				return Prefix
+		"last":   func(i, n int) bool { return i == n-1 },
+		"pct":    func(f float64) string { return fmt.Sprintf("%.2f%%", f*100) },
+		"assets": assetsOf,
+		// brandIcons is p.Brand's favicon set under p's Assets, in any case; a brand without its own set draws Naywee's.
+		"brandIcons": func(p Page) brandIcons {
+			b, ok := brands[strings.ToLower(p.Brand)]
+			if !ok {
+				b = brands[""]
 			}
-			return strings.TrimSuffix(p.Assets, "/") + "/"
+			b.SVG, b.Icon, b.Apple = p.BrandFile(b.SVG), p.BrandFile(b.Icon), p.BrandFile(b.Apple)
+			if b.Manifest != "" {
+				b.Manifest = p.BrandFile(b.Manifest)
+			}
+			return b
 		},
 		// lazySection is a lazy section's placeholder: its head and skeleton, without Src.
 		"lazySection": func(s Section) Section {

@@ -33,6 +33,7 @@ func TestEveryPageDraws(t *testing.T) {
 		"/focus":               "Road to public",
 		"/products":            "Is it current, is anything open",
 		"/admin":               `class="ui-rail"`,
+		"/brand":               `<img src="/ui-kit/brand/Naywee_Designer_Lockup_Color_Light.svg" alt="Naywee Designer" width="260">`,
 		"/preview/preview.css": ".pv-part",
 		"/ui-kit/css/kit.css":  ".ui-card",
 	} {
