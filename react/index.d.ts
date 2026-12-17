@@ -109,8 +109,8 @@ export interface SaveProblem { detail?: string; message?: string; at?: SavePlace
 /** One value or key the app offers for a place: value is written, label shows (default value), swatch is a CSS colour and icon a short glyph or the app's own drawing (such as an SVG element)
  * shown beside it in the YAML view's suggestions and the Form's combobox, doc says what it means. */
 export interface Suggestion { value: string; label?: string; swatch?: string; icon?: string | ReactNode; doc?: string }
-/** How the app words a list item's row in the Form: label is its name (default the generic name), detail the grey line under it. */
-export interface ItemSummary { label?: string; detail?: string }
+/** How the app words a list item's row in the Form: label is its name (default the generic name), detail the grey line under it, value the chip at the right (none without it). */
+export interface ItemSummary { label?: string; detail?: string; value?: string | ReactNode }
 /** What the app's save or reload answers: the text as it is now, a 400's problems, a 409's detail, or any other problem's detail; nothing leaves the editor as it is. */
 export type SaveAnswer = { text: string } | { errors: SaveProblem[] } | { changed: string } | { problem: string } | void;
 /** One problem a check finds, as the app's check route (DocumentCheck) answers it: the line it is on (0 for none) and what is wrong. */
@@ -120,8 +120,8 @@ export interface SchemaBundle { schema: string; schemas: Record<string, object>;
 /** The app's own data for the editor. values gives the suggestions for a place (its keys and list indexes from the document root) whose schema lists no values; the YAML view lists them
  * and the Form's field is a combobox of them, with a swatch when one is given. keys gives the keys the app knows for a place beyond the schema's: they follow the schema's keys in the YAML view's
  * suggestions, each once, and the Form's card offers each one not written, with the schema's unset fields, under its one "+ add a field". icons gives a section's header glyph (a short text or emoji)
- * or drawing (such as an SVG element), drawn in a tile before its title; a section with none has no tile. summary words a list item's row from its place and its value (the item as plain data);
- * an item it gives nothing for keeps the generic row: its id or name, the first other field in grey and the rest at the right. */
+ * or drawing (such as an SVG element), drawn in a tile before its title; a section with none has no tile. summary words a list item's row from its place and its value (the item as plain data, null when unset);
+ * an item it gives nothing for (undefined, or none of label, detail and value) keeps the generic row: its id or name, the first other field in grey and the rest at the right. */
 export interface YamlEditorSource { values?: (path: (string | number)[]) => Suggestion[] | undefined; keys?: (path: (string | number)[]) => Suggestion[] | undefined; icons?: (path: (string | number)[]) => string | ReactNode | undefined;
   summary?: (path: (string | number)[], value: unknown) => ItemSummary | undefined }
 /** title heads the section, path shows where the text is kept, name names the text (its file name), what names the document in the texts (default name).
@@ -133,8 +133,9 @@ export interface YamlEditorSource { values?: (path: (string | number)[]) => Sugg
  * The YAML view lists suggestions at the caret (the arrows choose, Enter or Tab puts one in, Escape closes the list), shows a key's type, description and example under the pointer, underlines each error on its line,
  * counts the errors or changes at its foot, and has Cancel, which puts back the text it was given or last saved; an error's popup stays inside the editor, over its line when there is no room under it.
  * The Form's maps and lists count their items, and their add names the item from the schema. A card shows only its written and required fields, and offers the rest under "+ add a field";
- * a field cleared or emptied (once left) is removed with its key. A key is not repeated beside a title that says the same. Markdown (contentMediaType text/markdown or format markdown),
- * text/plain-multiline and a value with a new line are a growing text area, written as a block scalar.
+ * an added field starts with its schema's default, else its first value or the app's first suggestion, else a number's minimum or 0, false or "". An emptied text is written "" (a number "key:")
+ * in its place; a key its parent does not require is taken away only by its row's Remove (a choice's Clear). A key is not repeated beside a title that is the same text (a capital letter makes it other).
+ * Markdown (contentMediaType text/markdown or format markdown), text/plain-multiline and a value with a new line are a growing text area, written as a block scalar; a field keeps its shape while it is typed in.
  * source is the app's own data (values, keys, icons, summary). values is the older form of source.values and keeps working; source.values wins when both are given.
  * actions are the app's own controls, drawn at the right end of the head row after the Form/YAML switch; the head's title is in mono when it is the file's name, and an envelope's kind and apiVersion stand before the switch.
  * onDirty is told whether the text differs from the text the editor was given or last saved, each time that changes, so the app can ask before it closes the editor. */
