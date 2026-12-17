@@ -500,6 +500,7 @@ type Page struct {
 	Lang   string
 	Title  string
 	Assets string
+	Brand  string // whose favicons the shell draws ("ui/brand-head"): "" for Naywee's, "designer" or "fleet" for that product's own; any other draws Naywee's
 	Head   template.HTML
 	Wide   bool
 	Bar    Bar

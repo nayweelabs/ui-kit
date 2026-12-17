@@ -1,8 +1,18 @@
-{{/* The shell: preview banner (builds that are not a release), top bar, optional left rail (apps over 6 pages), page header, sections, footer status bar. */}}
+{{/* The shell: favicons of the page's brand, preview banner (builds that are not a release), top bar, optional left rail (apps over 6 pages), page header, sections, footer status bar. */}}
 
 {{define "ui/assets" -}}
 <link rel="stylesheet" href="{{assets .}}css/kit.css">
 <script src="{{assets .}}js/kit.js"></script>
+{{- end}}
+
+{{define "ui/brand-head" -}}
+{{with brandIcons . -}}
+<link rel="icon" href="{{.Icon}}" sizes="32x32">
+<link rel="icon" href="{{.SVG}}" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{.Apple}}">
+{{- with .Manifest}}
+<link rel="manifest" href="{{.}}">{{end}}
+{{- end}}
 {{- end}}
 
 {{define "ui/shell" -}}
@@ -13,6 +23,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{{if .Header.Title}}{{.Header.Title}} · {{end}}{{orDefault .Bar.App .Title}}</title>
 {{template "ui/assets" .}}
+{{template "ui/brand-head" .}}
 {{- with .Full}}
 <noscript><meta http-equiv="refresh" content="0; url={{.}}"></noscript>{{end}}
 {{.Head}}
