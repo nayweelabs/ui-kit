@@ -10,14 +10,14 @@ go run ./cmd/ui-kit-preview            # http://127.0.0.1:7790
 go run ./cmd/ui-kit-preview -addr 127.0.0.1:7791
 ```
 
-The gallery shows every part in every state, light on the left and dark on the right (`/?themes=one` for one theme, `/?part=pr-item` for one part). Three example pages are built only from the kit: `/focus` (the control room), `/products` (cards or list, filtered on the server) and `/admin` (the left rail, tabs and live dialogs).
+The gallery shows every part in every state, light on the left and dark on the right (`/?themes=one` for one theme, `/?part=pr-item` for one part). Three example pages are built only from the kit: `/focus` (the control room), `/products` (cards or list, filtered on the server) and `/admin` (the left rail, tabs and live dialogs). `/brand` shows every logo on light and dark, and the favicons.
 
 ## In a Go app
 
 ```go
 import kit "go.naywee.com/ui-kit"
 
-mux.Handle(kit.Prefix, kit.Assets())                         // /ui-kit/css, /ui-kit/fonts, /ui-kit/js
+mux.Handle(kit.Prefix, kit.Assets())                         // /ui-kit/brand, /ui-kit/css, /ui-kit/fonts, /ui-kit/js
 tpl := template.Must(kit.Templates().ParseFS(views, "views/*.html"))
 ```
 
@@ -126,6 +126,7 @@ Put `class="ui-page"` on `<body>`. The wrappers are plain ES modules with types;
 
 | Path | Holds |
 |---|---|
+| `brand/` | the Naywee, Designer and Fleet logos and favicons, served as `/ui-kit/brand/<file>` and `@naywee/ui-kit/brand/<file>`; its README says which file is for which surface |
 | `tokens/tokens.json` | every token, written once |
 | `css/tokens.css` | the `--ui-*` properties, generated from `tokens.json` |
 | `css/kit.css` | the shell and every part; imports `tokens.css` and the fonts |
@@ -140,7 +141,7 @@ Put `class="ui-page"` on `<body>`. The wrappers are plain ES modules with types;
 
 ### Partials
 
-Shell: `ui/shell`, `ui/assets`, `ui/preview-banner`, `ui/bar`, `ui/bar-action`, `ui/light`, `ui/rail`, `ui/page-header`, `ui/footer`.
+Shell: `ui/shell`, `ui/assets`, `ui/brand-head` (the favicons of `kit.Page.Brand`: Naywee's, or `designer` or `fleet`), `ui/preview-banner`, `ui/bar`, `ui/bar-action`, `ui/light`, `ui/rail`, `ui/page-header`, `ui/footer`.
 Parts: `ui/product-card`, `ui/product-row`, `ui/products`, `ui/pr-item`, `ui/pr-list`, `ui/milestones`, `ui/status`, `ui/pill`, `ui/count`, `ui/section`, `ui/error`, `ui/notice`, `ui/empty`, `ui/table`, `ui/ticket`, `ui/button`, `ui/field`, `ui/toolbar`, `ui/view-toggle`, `ui/tabs`, `ui/crumb`, `ui/dialog`, `ui/confirm-settings`, `ui/locations`, `ui/license`, `ui/license-features`, `ui/license-add`, `ui/config-editor`, `ui/drawer`, `ui/star`, `ui/skeleton`.
 Pieces they share: `ui/icon`, `ui/num`, `ui/fact`, `ui/cell`, `ui/read-at`.
 
