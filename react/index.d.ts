@@ -122,7 +122,8 @@ export interface YamlEditorSource { values?: (path: (string | number)[]) => Sugg
 /** title heads the section, path shows where the text is kept, name names the text (its file name), what names the document in the texts (default name).
  * The editor makes no calls itself: schema(kind) gives the schema for kind when the kind prop is given, else for the text's header ("<apiVersion>:<kind>"), asked again when the header changes; check(text, kind)
  * gives the text's problems, with the kind prop when given; a rejection (such as a header that names another kind) is shown as a note and Save stays on. Without them it uses fetchSchema and fetchCheck at
- * schemas (default /api/schemas); when both a function and schemas are given, the function wins. With no schema (undefined) it is a plain editor. text is read once, when the editor mounts; onReload's answer replaces it.
+ * schemas (default /api/schemas); when both a function and schemas are given, the function wins.
+ * schema is asked again only when the kind or the header changes, and check only when the text or the schema does: a new function alone is not asked, so the app need not memoise them. With no schema (undefined) it is a plain editor. text is read once, when the editor mounts; onReload's answer replaces it.
  * The editor never writes: onSave gets the text and the text it replaces; Save and Reload are off without them. busy marks a save the app has out. form: false keeps the Form view off.
  * The YAML view lists suggestions at the caret (the arrows choose, Enter or Tab puts one in, Escape closes the list), shows a key's type, description and example under the pointer, underlines each error on its line,
  * counts the errors or changes at its foot, and has Cancel, which puts back the text it was given or last saved. The Form's maps and lists count their items, and their add names the item from the schema.
@@ -139,7 +140,7 @@ export interface YamlEditorSource { values?: (path: (string | number)[]) => Sugg
  * A problem's popup shows while the pointer is on its underline, and for the caret's line while no suggestions are open; it stands under the problem's line from its column, or over it when the caret's line is below.
  * In the Form, a choice of up to five values is a radio group the arrow keys move through, with Clear to unset it; a const has no Clear.
  * A document of apiVersion, kind and spec (an envelope) shows spec's sections at the top, its apiVersion and kind read-only in the head row, and metadata after them.
- * A field's or section's description pops up on its label; only errors show under the controls. A "+ add" names the item by its schema's title, else says only "+ add". A list of sections is one row per item (its id, name, key or title, and its other fields in short);
+ * A field's or section's description pops up on its label; only errors show under the controls. A "+ add" names the item by its schema's title, else by its key in the singular when that is clear ("styles" a style), else says only "+ add". A list of sections is one row per item (its id, name, key or title, and its other fields in short);
  * a press opens its fields under it, one item at a time, and add opens the new item.
  * The Form takes the `if`/`then`/`else` branch that holds; an `if` is checked only by `$ref`, `const`, `enum`, `type`, `required`, `properties`,
  * `pattern`, `allOf`, `anyOf`, `oneOf` and `not`, so a keyword other than these (`minimum`, `items`, `minLength`...) always holds.
