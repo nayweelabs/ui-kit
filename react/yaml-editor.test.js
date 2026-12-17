@@ -1,6 +1,7 @@
 // Tests YamlEditor in a browser-like DOM (jsdom): it asks the app's schema and check routes by the text's header, and the app gives the text and writes it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 
 const dom = new JSDOM("<!doctype html><body></body>", { url: "http://localhost/" });
@@ -26,6 +27,9 @@ const type = (el, value) => act(async () => {
 });
 
 // bedSchema and pathSchema are invented DocumentSchema answers (contracts' mankit/v4 document-schema), one per document kind.
+const key = (area, init) => act(async () => area.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })));
+// ask presses Ctrl+Space, which opens the suggestions where no word is typed yet.
+const ask = (area) => key(area, { key: " ", code: "Space", ctrlKey: true });
 const garden = "example/garden/v1";
 const documentSchema = (kind, properties) => {
   const id = `https://schemas.example/garden/v1/${kind.toLowerCase()}.schema.json`;
@@ -215,5 +219,405 @@ test("Save and Reload are off when the app gives no onSave or onReload, and busy
   await press(m.box.querySelector("form"), saveButton(m));
   await settle();
   assert.deepEqual(saves, []);
+  m.done();
+});
+
+// pieceSchema is an invented schema whose fields hang on if/then/else: a Fence has spec.from and spec.to, a Plot spec.rows, and a round spec a radius, else a width.
+const pieceId = "https://schemas.example/garden/v1/piece.schema.json";
+const pieceSchema = (kind) => ({ kind: "DocumentSchema", errors: [], data: { apiVersion: garden, kind, schema: pieceId,
+  schemas: { [pieceId]: JSON.parse(readFileSync(new URL("../testdata/branch-schema.json", import.meta.url), "utf8")) } } });
+const pieces = { [`${garden}:Fence`]: pieceSchema("Fence"), [`${garden}:Plot`]: pieceSchema("Plot") };
+const showForm = (m) => act(async () => m.box.querySelector(".ui-seg button:first-child").click());
+const labels = (m) => [...m.box.querySelectorAll(".ui-field label")].map((l) => l.textContent);
+
+test("the Form takes only the if/then/else branch that holds for the value, nested ones too, and follows the value as it changes", async () => {
+  schemaApp(pieces);
+  const text = `apiVersion: ${garden}\nkind: Plot\nspec:\n  shape: square\n`;
+  const m = await mount(h(YamlEditor, { title: "Piece", name: "piece.yaml", text }));
+  await showForm(m);
+  assert.deepEqual(labels(m), ["apiVersion", "Kind", "Shape", "Width", "Rows"]);
+  await act(async () => m.box.querySelector("[role=radio][data-value=round]").click());
+  assert.ok(labels(m).includes("Radius") && !labels(m).includes("Width"), "a round spec has a radius and no width");
+  await act(async () => m.box.querySelector("[role=radio][data-value=Fence]").click());
+  // A new kind is a new header, so its schema is read when the change rests.
+  await rest();
+  await settle();
+  assert.deepEqual(labels(m), ["apiVersion", "Kind", "Shape", "Radius", "From", "To"]);
+  m.done();
+});
+
+test("a place not written holds no if that needs a key: a new empty document shows no then-fields, and a missing spec takes the else", async () => {
+  schemaApp(pieces);
+  let m = await mount(h(YamlEditor, { title: "Piece", name: "piece.yaml", text: "", kind: `${garden}:Plot` }));
+  await showForm(m);
+  assert.deepEqual(labels(m), ["apiVersion", "Kind", "Shape", "Width"], "no kind written takes neither kind's then, and no shape takes the else");
+  m.done();
+  for (const text of [`apiVersion: ${garden}\nkind: Plot\n`, `apiVersion: ${garden}\nkind: Plot\nspec:\n`]) {
+    m = await mount(h(YamlEditor, { title: "Piece", name: "piece.yaml", text }));
+    await showForm(m);
+    assert.deepEqual(labels(m), ["apiVersion", "Kind", "Shape", "Width", "Rows"], JSON.stringify(text) + ": a spec not written has no shape, so it takes the else");
+    m.done();
+  }
+});
+
+test("the YAML view suggests only the keys of the branch that holds", async () => {
+  schemaApp(pieces);
+  const text = `apiVersion: ${garden}\nkind: Plot\nspec:\n  shape: round\n`;
+  const m = await mount(h(YamlEditor, { title: "Piece", name: "piece.yaml", text }));
+  await type(m.box.querySelector("textarea"), text + "  r");
+  assert.deepEqual([...m.box.querySelectorAll(".ui-config-hint code")].map((c) => c.textContent), ["radius", "rows"]);
+  m.done();
+});
+
+// planSchema is an invented board document with a field of each look the plan draws: a section, a short and a long choice, a switch, a map, a list of sections and a free text.
+const planSchema = documentSchema("Plan", {
+  apiVersion: { type: "string" }, kind: { type: "string" },
+  look: { type: "object", title: "Look", properties: {
+    shade: { title: "Shade", enum: ["light", "mid", "dark"] },
+    size: { title: "Size", enum: ["xs", "s", "m", "l", "xl", "2xl", "3xl"] },
+    bold: { title: "Bold", type: "boolean" },
+    colour: { title: "Colour", type: "string" },
+  } },
+  styles: { type: "object", title: "Styles", additionalProperties: { type: "object", properties: { fill: { title: "Fill", type: "string" } } } },
+  steps: { type: "array", title: "Steps", items: { type: "object", title: "Step", properties: { name: { title: "Name", type: "string" } } } },
+});
+const planText = `apiVersion: ${garden}\nkind: Plan\nlook:\n  shade: mid\n  colour: sky\n`;
+const plans = { [`${garden}:Plan`]: planSchema };
+const fieldOf = (m, label) => [...m.box.querySelectorAll("#document-form label")].find((l) => l.textContent === label).parentElement;
+const textOf = (m) => m.box.querySelector("textarea").value;
+const buttonNamed = (m, label) => m.box.querySelector(`button[aria-label="${label}"]`);
+// appValues gives the app's colours with their swatches, and values for a choice the schema already lists, which must not be used.
+const appValues = (path) => ({ "look.colour": [{ value: "sky", swatch: "#8ab4d8", doc: "a pale blue" }, { value: "moss", label: "Moss", swatch: "#6b8f5e" }], "look.shade": [{ value: "pink" }] })[path.join(".")];
+
+test("the Form draws each section as a card headed by its title with the YAML key at the right, and each field with its key under the label", async () => {
+  schemaApp(plans);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText }));
+  await showForm(m);
+  const look = m.box.querySelector("#document-at-look");
+  assert.equal(look.tagName, "FIELDSET");
+  assert.ok(look.classList.contains("ui-card"));
+  assert.equal(look.querySelector("legend").textContent, "Look");
+  assert.equal(look.querySelector(":scope > .ui-form-key").textContent, "look");
+  assert.equal(fieldOf(m, "Shade").querySelector(".ui-form-key").textContent, "shade");
+  assert.equal(m.box.querySelector("#document-at- .ui-form-head").textContent, "plan.yaml", "the top's own fields are a card under the document's name");
+  m.done();
+});
+
+test("a choice of up to five values is a segmented choice, a longer one a select, and a boolean a switch", async () => {
+  schemaApp(plans);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText }));
+  await showForm(m);
+  const shade = fieldOf(m, "Shade").querySelector("[role=radiogroup]");
+  assert.deepEqual([...shade.querySelectorAll("[role=radio]")].map((b) => [b.textContent, b.getAttribute("aria-checked")]), [["light", "false"], ["mid", "true"], ["dark", "false"]]);
+  assert.equal(shade.getAttribute("aria-labelledby"), fieldOf(m, "Shade").querySelector("label").id);
+  assert.equal(fieldOf(m, "Size").querySelectorAll("select option").length, 8, "Not set and the seven sizes");
+  assert.equal(fieldOf(m, "Bold").querySelector("[role=switch]").getAttribute("aria-checked"), "false");
+  const radios = () => [...fieldOf(m, "Shade").querySelectorAll("[role=radio]")];
+  assert.deepEqual(radios().map((b) => b.tabIndex), [-1, 0, -1], "one tab stop, on the chosen value");
+  await act(async () => shade.querySelector("[data-value=dark]").click());
+  assert.equal(fieldOf(m, "Shade").querySelector("[aria-checked=true]").textContent, "dark");
+  await act(async () => fieldOf(m, "Shade").querySelector("[data-value=dark]").click());
+  assert.equal(fieldOf(m, "Shade").querySelector("[aria-checked=true]").textContent, "dark", "the chosen value chosen again stays chosen");
+  radios()[2].focus();
+  await key(radios()[2], { key: "ArrowRight" });
+  assert.equal(fieldOf(m, "Shade").querySelector("[aria-checked=true]").textContent, "light", "the arrows choose the next value, round the end");
+  assert.equal(document.activeElement, radios()[0]);
+  await key(radios()[0], { key: "ArrowUp" });
+  assert.equal(fieldOf(m, "Shade").querySelector("[aria-checked=true]").textContent, "dark");
+  await act(async () => buttonNamed(m, "Clear Shade").click());
+  assert.equal(fieldOf(m, "Shade").querySelector("[aria-checked=true]") === null, true);
+  assert.equal(buttonNamed(m, "Clear Shade") === null, true, "an unset choice has nothing to clear");
+  assert.deepEqual(radios().map((b) => b.tabIndex), [0, -1, -1], "with none chosen the first is the tab stop");
+  await act(async () => m.box.querySelector(".ui-seg button:last-child").click());
+  assert.equal(textOf(m), `apiVersion: ${garden}\nkind: Plan\nlook:\n  colour: sky\n`, "Clear unsets the value");
+  m.done();
+});
+
+test("a map asks the key to add and writes it, and a list of sections adds a numbered item", async () => {
+  schemaApp(plans);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText }));
+  await showForm(m);
+  await act(async () => buttonNamed(m, "Add a key to Styles").click());
+  await key(m.box.querySelector('input[aria-label="Key to add to Styles"]'), { key: "Escape" });
+  assert.equal(m.box.querySelector(".ui-form-adding") === null, true, "Escape puts the key away");
+  await act(async () => buttonNamed(m, "Add a key to Styles").click());
+  const add = () => [...m.box.querySelectorAll(".ui-form-adding button")].find((b) => b.textContent === "Add");
+  assert.equal(add().disabled, true, "no key, nothing to add");
+  await type(m.box.querySelector('input[aria-label="Key to add to Styles"]'), "accent");
+  await act(async () => add().click());
+  await type(fieldOf(m, "Fill").querySelector("input"), "moss");
+  assert.equal(m.box.querySelector("#document-at-styles-accent legend").textContent, "accent");
+  await act(async () => buttonNamed(m, "Add to Steps").click());
+  assert.equal(m.box.querySelector("#document-at-steps-0 legend").textContent, "Step 1");
+  await act(async () => m.box.querySelector(".ui-seg button:last-child").click());
+  assert.equal(textOf(m), planText + "styles:\n  accent:\n    fill: moss\nsteps:\n  - {}\n");
+  m.done();
+});
+
+test("the app's values are suggested in YAML with their swatch and doc, only where the schema lists none, and picking one writes it", async () => {
+  schemaApp(plans);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText, values: appValues }));
+  const area = m.box.querySelector("textarea");
+  await type(area, planText.replace("colour: sky\n", "colour:"));
+  await ask(area);
+  const hints = () => [...m.box.querySelectorAll(".ui-config-hint")];
+  assert.deepEqual(hints().map((b) => [b.querySelector("code").textContent, b.title]), [["sky", "a pale blue"], ["Moss", ""]]);
+  assert.equal(hints()[0].querySelector(".ui-form-swatch").style.background, "rgb(138, 180, 216)");
+  await act(async () => hints()[1].click());
+  assert.equal(area.value, planText.replace("colour: sky\n", "colour: moss"));
+  await type(area, `apiVersion: ${garden}\nkind: Plan\nlook:\n  shade:`);
+  await ask(area);
+  assert.deepEqual(hints().map((b) => b.querySelector("code").textContent), ["light", "mid", "dark"], "the schema's values win");
+  m.done();
+});
+
+test("the Form offers the app's values in a combobox with their swatches and docs: typing narrows them, the arrows choose and Enter puts one in", async () => {
+  schemaApp(plans);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText, values: appValues }));
+  await showForm(m);
+  const input = () => fieldOf(m, "Colour").querySelector("input");
+  const options = () => [...m.box.querySelectorAll(`#${input().getAttribute("aria-controls")} [role=option]`)];
+  assert.equal(input().getAttribute("role"), "combobox");
+  assert.equal(input().getAttribute("aria-expanded"), "false");
+  assert.equal(fieldOf(m, "Colour").querySelector(".ui-input .ui-form-swatch").style.background, "rgb(138, 180, 216)");
+  await act(async () => fieldOf(m, "Colour").querySelector(".ui-combo-open").click());
+  assert.equal(input().getAttribute("aria-expanded"), "true");
+  assert.deepEqual(options().map((o) => o.querySelector("code").textContent), ["sky", "moss"]);
+  assert.equal(options()[0].querySelector(".ui-combo-doc").textContent, "a pale blue");
+  assert.equal(options()[1].querySelector(".ui-form-swatch").style.background, "rgb(107, 143, 94)");
+  await type(input(), "m");
+  assert.deepEqual(options().map((o) => o.querySelector("code").textContent), ["moss"], "typing narrows the values");
+  await key(input(), { key: "Enter" });
+  assert.equal(input().value, "moss");
+  assert.equal(input().getAttribute("aria-expanded"), "false");
+  await key(input(), { key: "ArrowDown" });
+  await key(input(), { key: "ArrowDown" });
+  assert.equal(input().getAttribute("aria-activedescendant"), options()[1].id);
+  await key(input(), { key: "Escape" });
+  assert.equal(input().getAttribute("aria-expanded"), "false");
+  assert.equal(input().getAttribute("aria-controls"), null, "a closed list is named by no control");
+  const enter = new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  await act(async () => input().dispatchEvent(enter));
+  assert.equal(enter.defaultPrevented, true, "Enter with the list closed does not Save");
+  await type(input(), "rose");
+  assert.equal(fieldOf(m, "Colour").querySelector(".ui-form-swatch"), null, "a value the app does not give has no swatch");
+  await act(async () => m.box.querySelector(".ui-seg button:last-child").click());
+  assert.equal(textOf(m), planText.replace("sky", "rose"));
+  m.done();
+});
+
+test("a map's and a list's key says how many they hold, and their add names the item from the schema's title or the key in the singular", async () => {
+  schemaApp(plans);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText + "styles:\n  a:\n    fill: moss\n  b:\n    fill: sky\nsteps:\n  - name: dig\n" }));
+  await showForm(m);
+  assert.equal(m.box.querySelector("#document-at-styles > .ui-form-key").textContent, "styles · 2");
+  assert.equal(m.box.querySelector("#document-at-steps > .ui-form-key").textContent, "steps · 1");
+  assert.equal(buttonNamed(m, "Add a key to Styles").textContent, "+ add a style");
+  assert.equal(buttonNamed(m, "Add to Steps").textContent, "+ add a step");
+  assert.equal(m.box.querySelector("#document-at-look > .ui-form-key").textContent, "look", "a section of fixed keys has no count");
+  m.done();
+});
+
+
+const folding = "look:\n  shade: dark\n  bold: true\ntitle: Plan\n";
+test("a block folds from its gutter button, and an edit of the folded text keeps the lines folded away", async () => {
+  app(notFound);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: folding }));
+  assert.deepEqual([...m.box.querySelectorAll(".ui-config-folds button")].map((b) => [b.getAttribute("aria-label"), b.tabIndex]), [["Fold the block at line 1", -1]]);
+  await act(async () => buttonNamed(m, "Fold the block at line 1").click());
+  assert.equal(textOf(m), "look:\ntitle: Plan\n");
+  assert.deepEqual([...m.box.querySelectorAll(".ui-config-lines li")].map((li) => li.textContent), ["1", "4", "5"]);
+  assert.equal(m.box.querySelector(".ui-yh-fold").textContent, " ⋯ 2 lines");
+  await type(m.box.querySelector("textarea"), "look:\ntitle: Plot\n");
+  await act(async () => buttonNamed(m, "Show the 2 lines under line 1").click());
+  assert.equal(textOf(m), folding.replace("Plan", "Plot"));
+  m.done();
+});
+
+test("Ctrl+Alt+[ folds the block the caret is in and Ctrl+Alt+] opens it; Ctrl+/ comments the caret's lines out and back in", async () => {
+  app(notFound);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: folding }));
+  const area = m.box.querySelector("textarea");
+  area.setSelectionRange(10, 10);
+  await key(area, { key: "[", code: "BracketLeft", ctrlKey: true, altKey: true });
+  assert.equal(area.value, "look:\ntitle: Plan\n");
+  assert.equal(area.selectionStart, 0, "the caret goes to the folded line");
+  await key(area, { key: "]", code: "BracketRight", metaKey: true, altKey: true });
+  assert.equal(area.value, folding);
+  area.setSelectionRange(10, 25);
+  await key(area, { key: "/", ctrlKey: true });
+  assert.equal(area.value, "look:\n  # shade: dark\n  # bold: true\ntitle: Plan\n");
+  await key(area, { key: "/", metaKey: true });
+  assert.equal(area.value, folding);
+  m.done();
+});
+
+test("the YAML view colours keys, values and comments", async () => {
+  app(notFound);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: "# a plan\nsize: 3\nname: \"Plan\"\nbold: true\n" }));
+  const kinds = (kind) => [...m.box.querySelectorAll(".ui-config-hl .ui-yh-" + kind)].map((s) => s.textContent);
+  assert.deepEqual(kinds("key"), ["size", "name", "bold"]);
+  assert.deepEqual(kinds("number"), ["3"]);
+  assert.deepEqual(kinds("string"), ["\"Plan\""]);
+  assert.deepEqual(kinds("literal"), ["true"]);
+  assert.deepEqual(kinds("comment"), ["# a plan"]);
+  assert.equal(m.box.querySelector(".ui-config-hl").textContent, m.box.querySelector("textarea").value, "the colours lie under the text, letter for letter");
+  m.done();
+});
+
+test("a problem's line opens the folds first, so the line can be selected", async () => {
+  app(notFound);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: folding, onSave: async () => ({ errors: [{ detail: "bold is off here", at: [{ line: 3 }] }] }) }));
+  await act(async () => buttonNamed(m, "Fold the block at line 1").click());
+  await press(m.box.querySelector("form"), saveButton(m));
+  await settle();
+  await act(async () => m.box.querySelector(".ui-config-at").click());
+  const area = m.box.querySelector("textarea");
+  assert.equal(area.value, folding);
+  assert.equal(area.value.slice(area.selectionStart, area.selectionEnd), "  bold: true");
+  m.done();
+});
+
+test("onDirty tells the app whether the text differs from the one given or saved", async () => {
+  app(notFound);
+  const heard = [];
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: folding, onDirty: (d) => heard.push(d), onSave: async (text) => ({ text }) }));
+  assert.deepEqual(heard, [false]);
+  const area = m.box.querySelector("textarea");
+  await type(area, folding + "# mine\n");
+  await type(area, folding + "# mine, more\n");
+  assert.deepEqual(heard, [false, true], "said once per change of state, not per key");
+  await type(area, folding);
+  assert.deepEqual(heard, [false, true, false]);
+  await type(area, folding + "# kept\n");
+  await press(m.box.querySelector("form"), saveButton(m));
+  await settle();
+  assert.deepEqual(heard, [false, true, false, true, false], "a saved text is no longer an edit");
+  m.done();
+});
+
+test("the suggestions are a list at the caret: the arrows choose one, Enter or Tab puts it in, Escape closes only the list, and the chosen one's doc is at its foot", async () => {
+  schemaApp(plans);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText, values: appValues }));
+  const area = m.box.querySelector("textarea");
+  const options = () => [...m.box.querySelectorAll(".ui-config-pop [role=option]")];
+  const chosen = () => m.box.querySelector(".ui-config-pop [aria-selected=true] code").textContent;
+  await type(area, planText.replace("colour: sky\n", "colour:"));
+  assert.equal(m.box.querySelector(".ui-config-pop") === null, true, "no word typed, no list");
+  await ask(area);
+  assert.equal(m.box.querySelector(".ui-config-pop [role=listbox]").id, area.getAttribute("aria-controls"));
+  assert.equal(area.getAttribute("aria-activedescendant"), options()[0].id);
+  assert.equal(m.box.querySelector(".ui-config-doc").textContent, "a pale blue");
+  assert.deepEqual(options().map((o) => o.querySelector(".ui-config-type").textContent), ["string", "string"], "each says its type at the right");
+  await key(area, { key: "ArrowDown" });
+  assert.equal(chosen(), "Moss");
+  assert.equal(m.box.querySelector(".ui-config-doc") === null, true, "a value with no doc has no foot");
+  await key(area, { key: "ArrowDown" });
+  assert.equal(chosen(), "sky", "the arrows go round");
+  await key(area, { key: "ArrowUp" });
+  await key(area, { key: "Enter" });
+  assert.equal(area.value, planText.replace("colour: sky\n", "colour: moss"));
+  assert.equal(m.box.querySelector(".ui-config-pop") === null, true, "a value as written offers nothing");
+  await type(area, planText.replace("  colour: sky\n", "  "));
+  await ask(area);
+  assert.deepEqual(options().map((o) => [o.querySelector("code").textContent, (o.querySelector(".ui-config-type") || {}).textContent]), [["size", undefined], ["bold", "boolean"], ["colour", "string"]], "a choice with no type names none");
+  let heard = 0;
+  const outside = () => heard++;
+  document.addEventListener("keydown", outside);
+  await key(area, { key: "Escape" });
+  document.removeEventListener("keydown", outside);
+  assert.equal(m.box.querySelector(".ui-config-pop") === null, true);
+  assert.equal(heard, 0, "Escape closes the list and nothing else");
+  await act(async () => area.focus());
+  await act(async () => {
+    area.setSelectionRange(area.value.length - 1, area.value.length - 1);
+    area.dispatchEvent(new window.KeyboardEvent("keyup", { bubbles: true }));
+  });
+  await act(async () => {
+    area.setSelectionRange(area.value.length, area.value.length);
+    area.dispatchEvent(new window.KeyboardEvent("keyup", { bubbles: true }));
+  });
+  assert.equal(m.box.querySelector(".ui-config-pop") === null, true, "focus and caret moves open no list");
+  for (const name of ["Enter", "Tab"]) {
+    const press = new window.KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
+    await act(async () => area.dispatchEvent(press));
+    assert.equal(press.defaultPrevented, false, "with no list " + name + " is the text area's own");
+  }
+  await type(area, planText.replace("  colour: sky\n", "  s"));
+  assert.deepEqual(options().map((o) => o.querySelector("code").textContent), ["size"]);
+  await key(area, { key: "Tab" });
+  assert.equal(area.value, planText.replace("  colour: sky\n", "  size: "), "a typed word opens the list, and Tab puts one in");
+  m.done();
+});
+
+// a key with a description and an example, for the pointer's popup.
+const signSchema = documentSchema("Bed", { apiVersion: { type: "string" }, kind: { type: "string" }, plant: { type: "string", description: "What grows in the bed.", examples: ["fern"] } });
+
+test("the pointer on a key shows its name, type, description and example in a popup", async () => {
+  schemaApp({ [`${garden}:Bed`]: signSchema });
+  const m = await mount(h(YamlEditor, { title: "Bed", name: "bed.yaml", text: bed }));
+  await settle();
+  const area = m.box.querySelector("textarea");
+  // With no layout the editor counts 7.2px a letter and 19.2px a line, inside 8px and 10px of padding.
+  const point = (row, col) => act(async () => area.dispatchEvent(new window.MouseEvent("mousemove", { bubbles: true, clientX: 10 + col * 7.2 + 1, clientY: 8 + row * 19.2 + 4 })));
+  await point(2, 1);
+  const tip = m.box.querySelector(".ui-config-tip[role=tooltip]");
+  assert.equal(tip.querySelector("code").textContent, "plant");
+  assert.equal(tip.querySelector(".ui-config-type").textContent, "string");
+  assert.deepEqual([...tip.querySelectorAll("p")].map((p) => p.textContent), ["What grows in the bed.", "Example: fern"]);
+  await point(1, 1);
+  assert.equal(m.box.querySelector(".ui-config-tip code").textContent, "kind", "the popup follows the pointer");
+  await point(2, 9);
+  assert.equal(m.box.querySelector(".ui-config-tip") === null, true, "a value is no key");
+  await point(2, 1);
+  await point(2, 30);
+  assert.equal(m.box.querySelector(".ui-config-tip") === null, true, "past the line's end is no key");
+  await act(async () => {
+    area.focus();
+    area.setSelectionRange(bed.indexOf("plant") + 5, bed.indexOf("plant") + 5);
+    area.dispatchEvent(new window.KeyboardEvent("keyup", { bubbles: true }));
+  });
+  assert.equal(m.box.querySelector(".ui-config-tip[role=tooltip] code").textContent, "plant", "the caret at a key shows the same help, for the keyboard");
+  await act(async () => area.blur());
+  assert.equal(m.box.querySelector(".ui-config-tip") === null, true, "and it goes with the focus");
+  m.done();
+});
+
+test("an error underlines its value and shows in a popup on its line; the foot counts errors or changes, and Cancel puts the given text back", async () => {
+  schemaApp({ [`${garden}:Bed`]: bedSchema }, (text) => (text.includes("rose") ? [{ line: 3, path: "/plant", detail: "plant must be fern or moss" }] : []));
+  const heard = [];
+  const m = await mount(h(YamlEditor, { title: "Bed", name: "bed.yaml", text: bed, onSave: () => {}, onDirty: (d) => heard.push(d) }));
+  await settle();
+  const area = m.box.querySelector("textarea");
+  const cancel = () => [...m.box.querySelectorAll(".ui-config-acts button")].find((b) => b.textContent === "Cancel");
+  const state = () => m.box.querySelector(".ui-config-state");
+  assert.equal(cancel().disabled, true);
+  assert.equal(state() === null, true, "an unchanged text says nothing");
+  await type(area, bed.replace("fern", "rose"));
+  await rest();
+  await settle();
+  assert.deepEqual([...m.box.querySelectorAll(".ui-yh-bad")].map((s) => s.textContent), ["rose"]);
+  assert.equal(state().textContent, "1 errorSave waits until it is fixed");
+  assert.equal(state().querySelector(".ui-pill").getAttribute("data-tone"), "bad");
+  assert.equal(saveButton(m).disabled, true);
+  assert.equal(m.box.querySelector(".ui-config-tip[data-tone=bad]") === null, true, "the popup waits for the pointer or the caret");
+  await act(async () => area.dispatchEvent(new window.MouseEvent("mousemove", { bubbles: true, clientX: 30, clientY: 8 + 2 * 19.2 + 4 })));
+  assert.equal(m.box.querySelector(".ui-config-tip[data-tone=bad]").textContent, "plant must be fern or moss");
+  await act(async () => area.dispatchEvent(new window.MouseEvent("mouseleave", { bubbles: false })));
+  await act(async () => {
+    area.setSelectionRange(bed.length - 3, bed.length - 3);
+    area.dispatchEvent(new window.KeyboardEvent("keyup", { bubbles: true }));
+  });
+  assert.equal(m.box.querySelector(".ui-config-tip[data-tone=bad]").textContent, "plant must be fern or moss", "the caret on the line shows it too");
+  await type(area, bed.replace("fern", "moss") + "# mine\n");
+  await rest();
+  await settle();
+  assert.equal(state().textContent, "no errors · 2 changes");
+  assert.equal(saveButton(m).disabled, false);
+  await act(async () => cancel().click());
+  assert.equal(area.value, bed);
+  assert.equal(state() === null, true);
+  assert.equal(cancel().disabled, true);
+  assert.deepEqual(heard, [false, true, false], "Cancel ends the edit");
   m.done();
 });

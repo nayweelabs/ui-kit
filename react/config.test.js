@@ -261,7 +261,9 @@ const schemaApp = (check, given = bundle) => {
 const fileCheck = (...problems) => [200, { kind: "DocumentCheck", data: { apiVersion: "example/app/config/v1", kind: "Config", problems }, errors: [] }];
 const rest = () => act(async () => { await new Promise((r) => setTimeout(r, 350)); });
 const saveButton = (m) => m.box.querySelector(".ui-config-acts button[type=submit]");
-const hints = (m) => [...m.box.querySelectorAll(".ui-config-hints button")].map((b) => b.querySelector("code").textContent);
+const hints = (m) => [...m.box.querySelectorAll(".ui-config-hint code")].map((c) => c.textContent);
+// ask presses Ctrl+Space, which opens the suggestions where no word is typed yet.
+const ask = (m) => act(async () => m.box.querySelector("textarea").dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: " ", code: "Space", ctrlKey: true })));
 const edit = async (text) => {
   door();
   const m = await mount(h(ConfigEditor, { file: { ...file, text: "" } }));
@@ -347,9 +349,12 @@ test("a check that fails never turns Save off", async () => {
 test("on a new line the suggestions are the keys not yet written there, required first, from both schemas", async () => {
   schemaApp(() => fileCheck());
   const m = await edit("port: 7790\n");
+  assert.deepEqual(hints(m), [], "a new line opens no list until a word is typed or Ctrl+Space asks");
+  await ask(m);
   assert.deepEqual(hints(m), ["theme", "confirm", "hosts"]);
   assert.equal(m.box.querySelector(".ui-config-hint").getAttribute("title"), "Colour scheme of the pages.");
   await type(m.box.querySelector("textarea"), "port: 7790\nconfirm:\n  ");
+  await ask(m);
   assert.deepEqual(hints(m), ["move", "delete"], "under a key the suggestions are that key's own, through its $ref");
   await type(m.box.querySelector("textarea"), "port: 7790\nconfirm:\n  move: name\n  d");
   assert.deepEqual(hints(m), ["delete"], "a typed start narrows them");
@@ -359,13 +364,15 @@ test("on a new line the suggestions are the keys not yet written there, required
 test("at a value the suggestions are its allowed values and examples, and picking one writes it at the caret", async () => {
   schemaApp(() => fileCheck());
   const m = await edit("theme:");
+  await ask(m);
   assert.deepEqual(hints(m), ["light", "dark"]);
-  await act(async () => [...m.box.querySelectorAll(".ui-config-hint")].find((b) => b.textContent === "dark").click());
+  await act(async () => [...m.box.querySelectorAll(".ui-config-hint")].find((b) => b.querySelector("code").textContent === "dark").click());
   const area = m.box.querySelector("textarea");
   assert.equal(area.value, "theme: dark");
   assert.equal(document.activeElement, area);
   assert.equal(area.selectionStart, "theme: dark".length);
   await type(area, "port: ");
+  await ask(m);
   assert.deepEqual(hints(m), ["7790"]);
   m.done();
 });
@@ -373,6 +380,7 @@ test("at a value the suggestions are its allowed values and examples, and pickin
 test("a multi-line example is never a suggestion, as it cannot be written on the caret's line", async () => {
   schemaApp(() => fileCheck());
   const m = await edit("confirm:\n  delete:");
+  await ask(m);
   assert.deepEqual(hints(m), ["name", "yes-no", "never"]);
   m.done();
 });
@@ -432,8 +440,8 @@ test("with a schema the Form view draws a field of each kind, labelled and hinte
   assert.equal(fieldOf(m, "Name").querySelector("input").value, "Alpha");
   assert.equal(fieldOf(m, "Name").querySelector(".ui-hint").textContent, "Shown in the top bar.");
   assert.equal(fieldOf(m, "Port").querySelector("input").value, "");
-  assert.deepEqual([...fieldOf(m, "Theme").querySelectorAll("option")].map((o) => o.textContent), ["Not set", "light", "dark"]);
-  assert.equal(fieldOf(m, "Theme").querySelector("select").selectedOptions[0].textContent, "dark");
+  assert.deepEqual([...fieldOf(m, "Theme").querySelectorAll("[role=radio]")].map((o) => o.textContent), ["light", "dark"], "a few values are a segmented choice");
+  assert.equal(fieldOf(m, "Theme").querySelector("[aria-checked=true]").textContent, "dark");
   assert.equal(fieldOf(m, "Accent").querySelector("input[type=color]").value, "#3a6ea5", "a hex pattern makes a colour field");
   assert.equal(fieldOf(m, "Ink").querySelector("input[type=color]").hasAttribute("data-empty"), true, "format color makes one too, drawn empty while unset");
   assert.equal(fieldOf(m, "Accent").querySelector("input[type=color]").hasAttribute("data-empty"), false);
@@ -441,9 +449,10 @@ test("with a schema the Form view draws a field of each kind, labelled and hinte
   const sections = [...m.box.querySelectorAll("#config-file-form fieldset")];
   assert.deepEqual(sections.map((f) => f.querySelector("legend").textContent), ["Confirm", "Hosts"]);
   assert.equal(sections[0].querySelector(".ui-hint").textContent, "How each change asks.");
-  assert.equal(fieldOf(m, "Move").querySelector("select").selectedOptions[0].textContent, "yes-no");
+  assert.equal(fieldOf(m, "Move").querySelector("[aria-checked=true]").textContent, "yes-no");
   assert.equal(fieldOf(m, "Item 1").querySelector("input").value, "alpha.example");
-  assert.equal(sections[1].querySelector("button").textContent, "+ add");
+  assert.equal(sections[1].querySelector(".ui-form-add button").textContent, "+ add a host", "the add names the item from the key, in the singular");
+  assert.equal(sections[1].querySelector(".ui-form-key").textContent, "hosts · 1", "a list's key says how many it holds");
   m.done();
 });
 
@@ -452,8 +461,7 @@ test("editing fields writes the YAML text and keeps its comments and order", asy
   await type(fieldOf(m, "Name").querySelector("input"), "Beta");
   await type(fieldOf(m, "Port").querySelector("input"), "7790");
   await act(async () => fieldOf(m, "Open at start").querySelector("[role=switch]").click());
-  const move = fieldOf(m, "Move").querySelector("select");
-  await act(async () => { move.value = "0"; move.dispatchEvent(new window.Event("change", { bubbles: true })); });
+  await act(async () => fieldOf(m, "Move").querySelector("[data-value=name]").click());
   await act(async () => [...m.box.querySelectorAll("#config-file-form fieldset")][1].querySelector("button").click());
   await type(fieldOf(m, "Item 2").querySelector("input"), "beta.example");
   await toYaml(m);
@@ -503,7 +511,7 @@ test("a new item of a list of sections is written in block style", async () => {
   schemaApp(() => fileCheck(), sections);
   const m = await edit("hosts: []\n");
   await toForm(m);
-  await act(async () => m.box.querySelector("#config-file-at-hosts button").click());
+  await act(async () => m.box.querySelector("#config-file-at-hosts .ui-form-add button").click());
   await type(fieldOf(m, "Address").querySelector("input"), "alpha.example");
   await toYaml(m);
   assert.equal(m.box.querySelector("textarea").value, "hosts:\n  - address: alpha.example\n");
@@ -524,8 +532,7 @@ test("list items are numbered, under the items' own title when they have one", a
 test("a field under a parent written empty makes the parent a mapping and keeps its comment", async () => {
   for (const [text, want] of [["confirm:\n", "confirm:\n  move: name\n"], ["confirm: # note\n", "confirm:\n  # note\n  move: name\n"]]) {
     const m = await formEdit(text);
-    const move = fieldOf(m, "Move").querySelector("select");
-    await act(async () => { move.value = "0"; move.dispatchEvent(new window.Event("change", { bubbles: true })); });
+    await act(async () => fieldOf(m, "Move").querySelector("[data-value=name]").click());
     await toYaml(m);
     assert.equal(m.box.querySelector("textarea").value, want);
     m.done();
