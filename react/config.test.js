@@ -433,12 +433,13 @@ const formEdit = async (text) => {
 };
 const fieldOf = (m, label) => [...m.box.querySelectorAll("#config-file-form label")].find((l) => l.textContent === label).parentElement;
 
-test("with a schema the Form view draws a field of each kind, labelled and hinted from the schema", async () => {
+test("with a schema the Form view draws a field of each kind, labelled from the schema, its description in the label's popup", async () => {
   const m = await formEdit(formText);
   assert.deepEqual([...m.box.querySelectorAll(".ui-seg button")].map((b) => [b.textContent, b.getAttribute("aria-pressed")]), [["Form", "true"], ["YAML", "false"]]);
   assert.equal(m.box.querySelector("textarea"), null);
   assert.equal(fieldOf(m, "Name").querySelector("input").value, "Alpha");
-  assert.equal(fieldOf(m, "Name").querySelector(".ui-hint").textContent, "Shown in the top bar.");
+  assert.equal(fieldOf(m, "Name").querySelector(".ui-form-help").textContent, "Shown in the top bar.");
+  assert.equal(fieldOf(m, "Name").querySelector(".ui-hint"), null, "only errors show under a control");
   assert.equal(fieldOf(m, "Port").querySelector("input").value, "");
   assert.deepEqual([...fieldOf(m, "Theme").querySelectorAll("[role=radio]")].map((o) => o.textContent), ["light", "dark"], "a few values are a segmented choice");
   assert.equal(fieldOf(m, "Theme").querySelector("[aria-checked=true]").textContent, "dark");
@@ -448,10 +449,10 @@ test("with a schema the Form view draws a field of each kind, labelled and hinte
   assert.equal(fieldOf(m, "Open at start").querySelector("[role=switch]").getAttribute("aria-checked"), "true");
   const sections = [...m.box.querySelectorAll("#config-file-form fieldset")];
   assert.deepEqual(sections.map((f) => f.querySelector("legend").textContent), ["Confirm", "Hosts"]);
-  assert.equal(sections[0].querySelector(".ui-hint").textContent, "How each change asks.");
+  assert.equal(sections[0].querySelector(".ui-form-help").textContent, "How each change asks.");
   assert.equal(fieldOf(m, "Move").querySelector("[aria-checked=true]").textContent, "yes-no");
   assert.equal(fieldOf(m, "Item 1").querySelector("input").value, "alpha.example");
-  assert.equal(sections[1].querySelector(".ui-form-add button").textContent, "+ add a host", "the add names the item from the key, in the singular");
+  assert.equal(sections[1].querySelector(".ui-form-add button").textContent, "+ add", "with no title for the items the add names none");
   assert.equal(sections[1].querySelector(".ui-form-key").textContent, "hosts · 1", "a list's key says how many it holds");
   m.done();
 });

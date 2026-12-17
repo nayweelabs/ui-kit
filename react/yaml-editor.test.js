@@ -9,7 +9,7 @@ Object.assign(globalThis, { window: dom.window, document: dom.window.document, F
 globalThis.HTMLElement = dom.window.HTMLElement;
 const { createElement: h, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
-const { YamlEditor } = await import("./index.js");
+const { YamlEditor, fetchSchema } = await import("./index.js");
 
 async function mount(el) {
   const box = document.body.appendChild(document.createElement("div"));
@@ -229,7 +229,7 @@ const pieceSchema = (kind) => ({ kind: "DocumentSchema", errors: [], data: { api
 const pieces = { [`${garden}:Fence`]: pieceSchema("Fence"), [`${garden}:Plot`]: pieceSchema("Plot") };
 const showForm = (m) => act(async () => m.box.querySelector(".ui-seg button:first-child").click());
 const showYaml = (m) => act(async () => m.box.querySelector(".ui-seg button:last-child").click());
-// fixedOf reads the envelope's read-only kind and apiVersion from the Form's top line.
+// fixedOf reads the envelope's read-only kind and apiVersion from the head.
 const fixedOf = (m) => [...m.box.querySelectorAll(".ui-form-fixed code")].map((c) => c.title + "=" + c.textContent);
 const labels = (m) => [...m.box.querySelectorAll(".ui-field label")].map((l) => l.textContent);
 
@@ -414,13 +414,13 @@ test("the Form offers the app's values in a combobox with their swatches and doc
   m.done();
 });
 
-test("a map's and a list's key says how many they hold, and their add names the item from the schema's title or the key in the singular", async () => {
+test("a map's and a list's key says how many they hold, and their add names the item from the schema's title, else says only add", async () => {
   schemaApp(plans);
   const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText + "styles:\n  a:\n    fill: moss\n  b:\n    fill: sky\nsteps:\n  - name: dig\n" }));
   await showForm(m);
   assert.equal(m.box.querySelector("#document-at-styles > .ui-form-key").textContent, "styles · 2");
   assert.equal(m.box.querySelector("#document-at-steps > .ui-form-key").textContent, "steps · 1");
-  assert.equal(buttonNamed(m, "Add a key to Styles").textContent, "+ add a style");
+  assert.equal(buttonNamed(m, "Add a key to Styles").textContent, "+ add", "a key's own word may be a plural, so it is not guessed from");
   assert.equal(buttonNamed(m, "Add to Steps").textContent, "+ add a step");
   assert.equal(m.box.querySelector("#document-at-look > .ui-form-key").textContent, "look", "a section of fixed keys has no count");
   m.done();
@@ -649,12 +649,13 @@ const shelves = { [`${garden}:Shelf`]: shelfSchema };
 const shelfText = `apiVersion: ${garden}\nkind: Shelf\nmetadata:\n  name: north\nspec:\n  mood: calm\n  tone: warm\n  styles:\n    oak:\n      fill: "#a0522d"\n      icon: leaf\n  rules:\n    - id: r1\n      when: rain\n      style: oak\n      weight: 2\n    - id: r2\n      when: sun\n`;
 const rowsOf = (m) => [...m.box.querySelectorAll(".ui-form-item-row")];
 
-test("an envelope's Form shows spec's sections at the top, kind and apiVersion read-only in the top line, and metadata after them; a plain document keeps its fields", async () => {
+test("an envelope's Form shows spec's sections at the top, kind and apiVersion read-only in the head, and metadata after them; a plain document keeps its fields", async () => {
   schemaApp(shelves);
   const m = await mount(h(YamlEditor, { title: "Shelf", name: "shelf.yaml", text: shelfText }));
   await showForm(m);
   assert.deepEqual(fixedOf(m), ["kind=Shelf", `apiVersion=${garden}`]);
-  assert.deepEqual([...m.box.querySelectorAll("#document-form > *")].map((e) => e.id), ["document-at-", "document-at-spec", "document-at-spec-styles", "document-at-spec-rules", "document-at-metadata"]);
+  assert.ok(m.box.querySelector(".ui-config-head .ui-form-fixed"), "in the head row");
+  assert.deepEqual([...m.box.querySelectorAll("#document-form > *")].map((e) => e.id), ["document-at-spec", "document-at-spec-styles", "document-at-spec-rules", "document-at-metadata"]);
   assert.equal(labels(m).includes("apiVersion") || labels(m).includes("Kind"), false, "kind and apiVersion are no fields");
   assert.equal(m.box.querySelector("#document-at-spec .ui-form-head").textContent, "shelf.yaml");
   m.done();
@@ -666,16 +667,16 @@ test("an envelope's Form shows spec's sections at the top, kind and apiVersion r
   plain.done();
 });
 
-test("a field and a section show their description's first sentence, the whole text in a popup on the label; a const has no Clear, an optional choice keeps it", async () => {
+test("a field's and a section's description is a popup on the label, never a hint under the control; a const has no Clear, an optional choice keeps it", async () => {
   schemaApp(shelves);
   const m = await mount(h(YamlEditor, { title: "Shelf", name: "shelf.yaml", text: shelfText }));
   await showForm(m);
   const mood = fieldOf(m, "Mood");
-  assert.equal(mood.querySelector(".ui-hint").textContent, "How the shelf feels.");
+  assert.equal(mood.querySelector(".ui-hint"), null, "only errors show under the controls");
   assert.equal(mood.querySelector(".ui-form-help[role=tooltip]").textContent, "How the shelf feels. A calm shelf draws fewer lines.");
   assert.equal(mood.querySelector("[role=radiogroup]").getAttribute("aria-describedby"), "document-at-spec-mood-help");
   const styles = m.box.querySelector("#document-at-spec-styles");
-  assert.equal(styles.querySelector(":scope > .ui-hint").textContent, "How things look.");
+  assert.equal(styles.querySelector(":scope > .ui-hint"), null);
   assert.equal(styles.querySelector(":scope > .ui-form-help").textContent, "How things look. Each style names a fill and an icon.");
   assert.ok(buttonNamed(m, "Clear Mood"), "an optional choice keeps its Clear");
   assert.equal(buttonNamed(m, "Clear Tone"), null, "a const has nothing to clear");
@@ -710,7 +711,7 @@ test("the head is one row: the file's name in mono, where it is kept, then the F
   await settle();
   const head = m.box.querySelector(".ui-config-head");
   assert.equal(head.querySelector("h3").className, "ui-config-file");
-  assert.deepEqual([...head.querySelector(".ui-config-tools").children].map((e) => e.className || e.id), ["ui-seg", "close"]);
+  assert.deepEqual([...head.querySelector(".ui-config-tools").children].map((e) => e.className || e.id), ["ui-form-fixed", "ui-seg", "close"], "the envelope's kind and apiVersion, the switch, the app's controls");
   assert.equal(m.box.querySelectorAll(".ui-seg").length, 1, "the switch is only in the head");
   m.done();
   const named = await mount(h(YamlEditor, { title: "Shelf", name: "shelf.yaml", text: shelfText }));
@@ -753,11 +754,11 @@ test("an error's popup shows on its underline and stands under its line from the
   m.done();
 });
 
-test("the app's keys join the schema's after them, each once: in the YAML's suggestions and as an add in the Form", async () => {
+test("the app's keys (source.keys) join the schema's after them, each once: in the YAML's suggestions and as an add in the Form", async () => {
   schemaApp({ [`${garden}:Bed`]: bedSchema });
   const keys = (path) => (path.length ? undefined : [{ value: "plant" }, { value: "shade", doc: "How much sun" }, { value: "shade" }, { value: "edge" }]);
   const text = `apiVersion: ${garden}\nkind: Bed\n`;
-  const m = await mount(h(YamlEditor, { title: "Bed", name: "bed.yaml", text: text + "edge: 1\n", keys }));
+  const m = await mount(h(YamlEditor, { title: "Bed", name: "bed.yaml", text: text + "edge: 1\n", source: { keys } }));
   await settle();
   const area = m.box.querySelector("textarea");
   await type(area, text + "edge: 1\n");
@@ -769,7 +770,7 @@ test("the app's keys join the schema's after them, each once: in the YAML's sugg
   assert.deepEqual([...m.box.querySelectorAll(".ui-config-hint code")].map((c) => c.textContent), ["plant", "shade"], "the schema's first, the app's once, no key written twice");
   await key(area, { key: "Escape" });
   await showForm(m);
-  assert.deepEqual([...m.box.querySelectorAll("#document-form .ui-form-add button")].map((b) => b.textContent), ["+ add a shade"]);
+  assert.deepEqual([...m.box.querySelectorAll("#document-form .ui-form-add button")].map((b) => b.textContent), ["+ add shade"], "a key with no schema title is named as written, never guessed into a noun");
   assert.ok(labels(m).includes("edge"), "a written key the app knows is a field");
   await act(async () => buttonNamed(m, "Add shade to bed.yaml").click());
   assert.ok(labels(m).includes("shade"), "the added key is a field");
@@ -778,10 +779,10 @@ test("the app's keys join the schema's after them, each once: in the YAML's sugg
   m.done();
 });
 
-test("a section's header shows the app's glyph in a tile, and no tile when it gives none", async () => {
+test("a section's header shows the app's glyph (source.icons) in a tile, and no tile when it gives none", async () => {
   schemaApp(shelves);
   const icons = (path) => (path.join(".") === "spec.styles" ? "🎨" : undefined);
-  const m = await mount(h(YamlEditor, { title: "Shelf", name: "shelf.yaml", text: shelfText, icons }));
+  const m = await mount(h(YamlEditor, { title: "Shelf", name: "shelf.yaml", text: shelfText, source: { icons } }));
   await showForm(m);
   assert.equal(m.box.querySelector("#document-at-spec-styles > legend .ui-form-tile").textContent, "🎨");
   assert.equal(m.box.querySelector("#document-at-spec-rules > legend .ui-form-tile"), null);
@@ -800,5 +801,76 @@ test("a field with the app's values is a combobox with ▾, the chosen value's s
   assert.equal(icon.querySelector(".ui-combo > .ui-form-glyph").textContent, "🍃");
   await act(async () => icon.querySelector(".ui-combo-open").click());
   assert.deepEqual([...icon.querySelectorAll(".ui-combo-list li .ui-form-glyph")].map((g) => g.textContent), ["🍃", "★"]);
+  m.done();
+});
+
+// gardenBundle is bedSchema's data: what an app's own schema function gives.
+const gardenBundle = bedSchema.data;
+
+test("given schema and check functions the editor makes no calls: suggestions, the Form, errors and Save off all come from them", async () => {
+  const sent = app(() => { throw new Error("no fetch"); });
+  const kinds = [];
+  const checks = [];
+  const schema = async (kind) => (kinds.push(kind), kind === `${garden}:Bed` ? gardenBundle : undefined);
+  const check = async (text, kind) => (checks.push([text, kind]), text.includes("rose") ? [{ line: 3, detail: "plant must be fern or moss" }] : []);
+  const m = await mount(h(YamlEditor, { title: "Bed", name: "bed.yaml", text: `apiVersion: ${garden}\nkind: Bed\n`, schema, check, onSave: () => {} }));
+  assert.deepEqual(kinds, [`${garden}:Bed`]);
+  const area = m.box.querySelector("textarea");
+  await act(async () => {
+    area.setSelectionRange(area.value.length, area.value.length);
+    area.dispatchEvent(new window.KeyboardEvent("keyup", { bubbles: true }));
+  });
+  await ask(area);
+  assert.deepEqual([...m.box.querySelectorAll(".ui-config-hint code")].map((c) => c.textContent), ["plant"], "the schema's keys are suggested");
+  await key(area, { key: "Escape" });
+  await type(area, `apiVersion: ${garden}\nkind: Bed\nplant: rose\n`);
+  await rest();
+  await settle();
+  assert.deepEqual(checks.at(-1), [`apiVersion: ${garden}\nkind: Bed\nplant: rose\n`, undefined], "the check gets the text, and the kind only when the app gives one");
+  assert.deepEqual([...m.box.querySelectorAll(".ui-config-lines li[data-tone=bad]")].map((li) => li.getAttribute("title")), ["plant must be fern or moss"]);
+  assert.equal(saveButton(m).disabled, true, "the check's problems turn Save off");
+  await showForm(m);
+  assert.ok(labels(m).includes("Plant"), "the Form is drawn from the schema the function gave");
+  assert.deepEqual(sent, [], "nothing was fetched");
+  m.done();
+});
+
+test("a check function that rejects shows its words as a note and never turns Save off", async () => {
+  app(() => { throw new Error("no fetch"); });
+  const m = await mount(h(YamlEditor, { title: "Bed", name: "bed.yaml", text: bed, schema: async () => gardenBundle, check: async () => { throw new Error("the text names Path, but Bed was asked"); }, onSave: () => {} }));
+  await type(m.box.querySelector("textarea"), bed + "# mine\n");
+  await rest();
+  await settle();
+  assert.equal(m.box.querySelector(".ui-box[data-tone=warn][role=status]").textContent, "the text names Path, but Bed was asked");
+  assert.equal(saveButton(m).disabled, false);
+  m.done();
+});
+
+test("it fetches only what the app gives no function for, and the functions win over the schemas URL; fetchSchema is the default an app can wrap", async () => {
+  const sent = schemaApp({ [`${garden}:Bed`]: bedSchema });
+  const m = await mount(h(YamlEditor, { title: "Bed", name: "bed.yaml", text: bed, schemas: "/garden/api/schemas", schema: (kind) => fetchSchema(kind, "/mine") }));
+  await type(m.box.querySelector("textarea"), bed + "# mine\n");
+  await rest();
+  await settle();
+  assert.deepEqual(asked(sent), [`GET /mine?kind=${encodeURIComponent(garden + ":Bed")}`, "POST /garden/api/schemas/check"], "the wrapped default reads the schema; with no check function the check is fetched");
+  m.done();
+  const none = app(() => [500, undefined]);
+  const both = await mount(h(YamlEditor, { title: "Bed", name: "bed.yaml", text: bed, schemas: "/garden/api/schemas", schema: async () => gardenBundle, check: async () => [] }));
+  await type(both.box.querySelector("textarea"), bed + "# mine\n");
+  await rest();
+  await settle();
+  assert.deepEqual(none, [], "with both functions there is no fetch, even with a schemas URL");
+  both.done();
+});
+
+test("source.values wins over the loose values prop, which keeps working as the older form", async () => {
+  schemaApp(plans);
+  const mine = (path) => (path.join(".") === "look.colour" ? [{ value: "dusk", swatch: "#554488" }] : undefined);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText, values: appValues, source: { values: mine } }));
+  await showForm(m);
+  const colour = fieldOf(m, "Colour").querySelector("input");
+  await act(async () => colour.focus());
+  await act(async () => fieldOf(m, "Colour").querySelector(".ui-combo-open").click());
+  assert.deepEqual([...fieldOf(m, "Colour").querySelectorAll(".ui-combo-list li")].map((li) => li.textContent.trim()), ["dusk"]);
   m.done();
 });
