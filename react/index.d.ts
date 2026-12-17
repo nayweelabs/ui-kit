@@ -106,8 +106,11 @@ export interface ConfigEditorProps extends CliOnlyProps { id?: string; kind?: st
 export interface SavePlace { line?: number; path?: string }
 /** One problem of a 400 (contracts' Problem): its detail and the places it names. */
 export interface SaveProblem { detail?: string; message?: string; at?: SavePlace[] }
-/** One value or key the app offers for a place: value is written, label shows (default value), swatch is a CSS colour and icon a short glyph shown beside it, doc says what it means. */
-export interface Suggestion { value: string; label?: string; swatch?: string; icon?: string; doc?: string }
+/** One value or key the app offers for a place: value is written, label shows (default value), swatch is a CSS colour and icon a short glyph or the app's own drawing (such as an SVG element)
+ * shown beside it in the YAML view's suggestions and the Form's combobox, doc says what it means. */
+export interface Suggestion { value: string; label?: string; swatch?: string; icon?: string | ReactNode; doc?: string }
+/** How the app words a list item's row in the Form: label is its name (default the generic name), detail the grey line under it. */
+export interface ItemSummary { label?: string; detail?: string }
 /** What the app's save or reload answers: the text as it is now, a 400's problems, a 409's detail, or any other problem's detail; nothing leaves the editor as it is. */
 export type SaveAnswer = { text: string } | { errors: SaveProblem[] } | { changed: string } | { problem: string } | void;
 /** One problem a check finds, as the app's check route (DocumentCheck) answers it: the line it is on (0 for none) and what is wrong. */
@@ -116,9 +119,11 @@ export interface DocumentProblem { line: number; detail: string }
 export interface SchemaBundle { schema: string; schemas: Record<string, object>; [field: string]: unknown }
 /** The app's own data for the editor. values gives the suggestions for a place (its keys and list indexes from the document root) whose schema lists no values; the YAML view lists them
  * and the Form's field is a combobox of them, with a swatch when one is given. keys gives the keys the app knows for a place beyond the schema's: they follow the schema's keys in the YAML view's
- * suggestions, each once, and the Form offers each one not written as "+ add a <its schema title>", else "+ add <key>". icons gives a section's header glyph (a short text or emoji), drawn in a tile
- * before its title; a section with none has no tile. */
-export interface YamlEditorSource { values?: (path: (string | number)[]) => Suggestion[] | undefined; keys?: (path: (string | number)[]) => Suggestion[] | undefined; icons?: (path: (string | number)[]) => string | undefined }
+ * suggestions, each once, and the Form's card offers each one not written, with the schema's unset fields, under its one "+ add a field". icons gives a section's header glyph (a short text or emoji)
+ * or drawing (such as an SVG element), drawn in a tile before its title; a section with none has no tile. summary words a list item's row from its place and its value (the item as plain data);
+ * an item it gives nothing for keeps the generic row: its id or name, the first other field in grey and the rest at the right. */
+export interface YamlEditorSource { values?: (path: (string | number)[]) => Suggestion[] | undefined; keys?: (path: (string | number)[]) => Suggestion[] | undefined; icons?: (path: (string | number)[]) => string | ReactNode | undefined;
+  summary?: (path: (string | number)[], value: unknown) => ItemSummary | undefined }
 /** title heads the section, path shows where the text is kept, name names the text (its file name), what names the document in the texts (default name).
  * The editor makes no calls itself: schema(kind) gives the schema for kind when the kind prop is given, else for the text's header ("<apiVersion>:<kind>"), asked again when the header changes; check(text, kind)
  * gives the text's problems, with the kind prop when given; a rejection (such as a header that names another kind) is shown as a note and Save stays on. Without them it uses fetchSchema and fetchCheck at
@@ -126,8 +131,11 @@ export interface YamlEditorSource { values?: (path: (string | number)[]) => Sugg
  * schema is asked again only when the kind or the header changes, and check only when the text or the schema does: a new function alone is not asked, so the app need not memoise them. With no schema (undefined) it is a plain editor. text is read once, when the editor mounts; onReload's answer replaces it.
  * The editor never writes: onSave gets the text and the text it replaces; Save and Reload are off without them. busy marks a save the app has out. form: false keeps the Form view off.
  * The YAML view lists suggestions at the caret (the arrows choose, Enter or Tab puts one in, Escape closes the list), shows a key's type, description and example under the pointer, underlines each error on its line,
- * counts the errors or changes at its foot, and has Cancel, which puts back the text it was given or last saved. The Form's maps and lists count their items, and their add names the item from the schema.
- * source is the app's own data (values, keys, icons). values is the older form of source.values and keeps working; source.values wins when both are given.
+ * counts the errors or changes at its foot, and has Cancel, which puts back the text it was given or last saved; an error's popup stays inside the editor, over its line when there is no room under it.
+ * The Form's maps and lists count their items, and their add names the item from the schema. A card shows only its written and required fields, and offers the rest under "+ add a field";
+ * a field cleared or emptied (once left) is removed with its key. A key is not repeated beside a title that says the same. Markdown (contentMediaType text/markdown or format markdown),
+ * text/plain-multiline and a value with a new line are a growing text area, written as a block scalar.
+ * source is the app's own data (values, keys, icons, summary). values is the older form of source.values and keeps working; source.values wins when both are given.
  * actions are the app's own controls, drawn at the right end of the head row after the Form/YAML switch; the head's title is in mono when it is the file's name, and an envelope's kind and apiVersion stand before the switch.
  * onDirty is told whether the text differs from the text the editor was given or last saved, each time that changes, so the app can ask before it closes the editor. */
 /**
