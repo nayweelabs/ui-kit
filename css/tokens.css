@@ -36,6 +36,7 @@
   --ui-brand-ink:#0B1B2B;
   --ui-brand-teal-text:#007F6D;
   --ui-brand-amber-text:#BB5400;
+  --ui-brand-violet-text:#6655FF;
   color-scheme:light;
 }
 :root {
@@ -68,7 +69,6 @@
   --ui-brand-violet:#7B6CFF;
   --ui-brand-amber:#FFB980;
   --ui-brand-cloud:#F5F8FF;
-  --ui-brand-violet-text:#6655FF;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -107,6 +107,7 @@
     --ui-brand-ink:#F5F8FF;
     --ui-brand-teal-text:#00D6B8;
     --ui-brand-amber-text:#FFB980;
+    --ui-brand-violet-text:#F5F8FF;
     color-scheme:dark;
   }
 }
@@ -146,5 +147,6 @@
   --ui-brand-ink:#F5F8FF;
   --ui-brand-teal-text:#00D6B8;
   --ui-brand-amber-text:#FFB980;
+  --ui-brand-violet-text:#F5F8FF;
   color-scheme:dark;
 }

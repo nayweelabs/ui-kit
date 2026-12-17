@@ -74,7 +74,7 @@ func TestContrast(t *testing.T) {
 		{"ink", "focus-soft"}, {"ink", "good-soft"}, {"ink", "bad-soft"},
 		{"code-ink", "code-bg"}, {"code-key", "code-bg"}, {"code-str", "code-bg"},
 		{"on-preview", "preview"},
-		{"brand-ink", "brand-ground"}, {"brand-teal-text", "brand-ground"}, {"brand-amber-text", "brand-ground"},
+		{"brand-ink", "brand-ground"}, {"brand-teal-text", "brand-ground"}, {"brand-amber-text", "brand-ground"}, {"brand-violet-text", "brand-ground"},
 	}
 	shape := [][2]string{
 		{"focus", "surface"}, {"focus", "bg"}, {"ring", "surface"}, {"ring", "bg"},
