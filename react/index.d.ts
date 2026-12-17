@@ -106,8 +106,8 @@ export interface ConfigEditorProps extends CliOnlyProps { id?: string; kind?: st
 export interface SavePlace { line?: number; path?: string }
 /** One problem of a 400 (contracts' Problem): its detail and the places it names. */
 export interface SaveProblem { detail?: string; message?: string; at?: SavePlace[] }
-/** One value the app offers for a place: value is written, label shows (default value), swatch is a CSS colour shown beside it, doc says what it means. */
-export interface Suggestion { value: string; label?: string; swatch?: string; doc?: string }
+/** One value or key the app offers for a place: value is written, label shows (default value), swatch is a CSS colour and icon a short glyph shown beside it, doc says what it means. */
+export interface Suggestion { value: string; label?: string; swatch?: string; icon?: string; doc?: string }
 /** What the app's save or reload answers: the text as it is now, a 400's problems, a 409's detail, or any other problem's detail; nothing leaves the editor as it is. */
 export type SaveAnswer = { text: string } | { errors: SaveProblem[] } | { changed: string } | { problem: string } | void;
 /** title heads the section, path shows where the text is kept, name names the text (its file name), what names the document in the texts (default name). The schema is read by kind when given, else by the text's header
@@ -117,6 +117,9 @@ export type SaveAnswer = { text: string } | { errors: SaveProblem[] } | { change
  * The YAML view lists suggestions at the caret (the arrows choose, Enter or Tab puts one in, Escape closes the list), shows a key's type, description and example under the pointer, underlines each error on its line,
  * counts the errors or changes at its foot, and has Cancel, which puts back the text it was given or last saved. The Form's maps and lists count their items, and their add names the item from the schema.
  * values gives the app's suggestions for a place (its keys and list indexes from the document root) whose schema lists no values; the YAML view lists them and the Form's field is a combobox of them, with a swatch when one is given.
+ * keys gives the keys the app knows for a place beyond the schema's: they follow the schema's keys in the YAML view's suggestions, each once, and the Form offers each one not written as "+ add a <key>".
+ * icons gives a section's header glyph (a short text or emoji), drawn in a tile before its title; a section with none has no tile.
+ * actions are the app's own controls, drawn at the right end of the head row after the Form/YAML switch; the head's title is in mono when it is the file's name.
  * onDirty is told whether the text differs from the text the editor was given or last saved, each time that changes, so the app can ask before it closes the editor. */
 /**
  * The YAML view colours the text, folds blocks (the gutter's buttons, or Ctrl/Cmd+Alt+[ on the caret's block and Ctrl/Cmd+Alt+] on a folded line)
@@ -125,13 +128,18 @@ export type SaveAnswer = { text: string } | { errors: SaveProblem[] } | { change
  * Enter or Tab puts it in and Escape closes the list. With no list open, Enter and Tab type as they always do.
  * A key's schema help (name, type, description, example) shows under the pointer, and under the caret's key while the text has focus.
  * A problem underlines its value and shows on its line; Save stays off while the text is the one a 400 refused. Cancel puts back the given text.
- * In the Form, a choice of up to five values is a radio group the arrow keys move through, with Clear to unset it.
+ * A problem's popup shows while the pointer is on its underline, and for the caret's line while no suggestions are open; it stands under the problem's line from its column, or over it when the caret's line is below.
+ * In the Form, a choice of up to five values is a radio group the arrow keys move through, with Clear to unset it; a const has no Clear.
+ * A document of apiVersion, kind and spec (an envelope) shows spec's sections at the top, its apiVersion and kind read-only in the top line, and metadata after them.
+ * A field or section shows its description's first sentence; the whole text pops up on its label. A list of sections is one row per item (its id, name, key or title, and its other fields in short);
+ * a press opens its fields under it, one item at a time, and add opens the new item.
  * The Form takes the `if`/`then`/`else` branch that holds; an `if` is checked only by `$ref`, `const`, `enum`, `type`, `required`, `properties`,
  * `pattern`, `allOf`, `anyOf`, `oneOf` and `not`, so a keyword other than these (`minimum`, `items`, `minLength`...) always holds.
  * A place not written yet reads as an empty map.
  */
 export interface YamlEditorProps { id?: string; title: string; path?: string; name: string; what?: string; text?: string; schemas?: string; kind?: string; form?: boolean;
-  values?: (path: (string | number)[]) => Suggestion[] | undefined; onDirty?: (dirty: boolean) => void;
+  values?: (path: (string | number)[]) => Suggestion[] | undefined; keys?: (path: (string | number)[]) => Suggestion[] | undefined; icons?: (path: (string | number)[]) => string | undefined;
+  actions?: ReactNode; onDirty?: (dirty: boolean) => void;
   onSave?: (text: string, replaces: string) => SaveAnswer | Promise<SaveAnswer>; onReload?: () => SaveAnswer | Promise<SaveAnswer>; busy?: boolean; note?: ReactNode; children?: ReactNode }
 export interface LocationsProps { home?: string; items?: Location[] }
 export interface DrawerProps { id: string; title: string; open?: boolean; onClose?: () => void; children?: ReactNode }
