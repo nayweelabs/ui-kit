@@ -13,7 +13,7 @@
       "default": "./react/index.js"
     }
   },
-  "files": ["css", "fonts", "js", "react/index.js", "react/yaml-text.js", "react/index.d.ts", "tokens/tokens.json"],
+  "files": ["css", "fonts", "js", "react/index.js", "react/parts.js", "react/yaml-editor.js", "react/yaml-text.js", "react/index.d.ts", "tokens/tokens.json"],
   "sideEffects": ["*.css", "js/kit.js"],
   "peerDependencies": {
     "react": ">=18",
