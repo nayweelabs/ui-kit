@@ -27,3 +27,8 @@
 .pv-waiting{margin:0;padding-left:1.1em;font-size:var(--ui-text-sm);color:var(--ui-muted);display:grid;gap:3px}
 .pv-tabs{display:grid;gap:var(--ui-space-4)}
 .pv-demo:has(.ui-pop:not([hidden])){min-height:330px;align-items:flex-start;justify-content:flex-end}
+.pv-brand{background:var(--ui-brand-ground);color:var(--ui-brand-ink)}
+.pv-logos{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-space-6)}
+.pv-logos img{max-width:100%;height:auto}
+.pv-icon{margin:0;display:grid;justify-items:center;gap:var(--ui-space-1)}
+.pv-icon code{font-size:var(--ui-text-xs);color:var(--ui-brand-ink)}
