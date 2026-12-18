@@ -46,7 +46,7 @@ const typeIn = (el, value) => act(async () => {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, value);
   el.dispatchEvent(new window.Event("input", { bubbles: true }));
 });
-const rows = (box) => [...box.querySelectorAll(".ui-console-row summary")].map((s) => s.textContent);
+const rows = (box) => [...box.querySelectorAll(".ui-console-line")].map((s) => s.textContent);
 const button = (box, words) => [...box.querySelectorAll("button")].find((b) => b.textContent.startsWith(words));
 const status = async (box) => { await settle(); return box.querySelector("[role=status]").textContent; };
 
@@ -121,8 +121,7 @@ test("a row keeps its element as older rows are let go, and writes its whole eve
   assert.equal(m.box.querySelector(".ui-console-raw"), null);
   await s.send(E, event(3, "builder-ada", "shop.bed.planted", "fern-3"));
   assert.equal(m.box.querySelectorAll(".ui-console-row")[0], second);
-  const details = second.querySelector("details");
-  await act(async () => { details.open = true; details.dispatchEvent(new window.Event("toggle")); });
+  await click(second.querySelector(".ui-console-toggle"));
   assert.match(second.querySelector(".ui-console-raw").textContent, /"id": "run-2"/);
   m.done();
 });
@@ -220,6 +219,41 @@ test("an event's subject is a button when the app gives an action for it, and th
   assert.equal(links.length, 1);
   await click(links[0]);
   assert.deepEqual(picked, ["fern-1"]);
-  assert.equal(m.box.querySelector("details").open, false);
+  assert.equal(m.box.querySelector(".ui-console-raw"), null);
   m.done();
+});
+
+test("the subject's button says its action and sits in no other control, and the row opens by its own button, from the keyboard too", async () => {
+  const s = streams();
+  const picked = [];
+  const m = await mount({ open: s.open, subjectAction: (row) => ({ run: () => picked.push(row.subject), label: `Select ${row.subject} on the board` }) });
+  await s.send(E, event(1, "builder-ada", "shop.bed.planted", "fern-1"));
+  const link = m.box.querySelector(".ui-console-subject-link");
+  assert.equal(link.getAttribute("aria-label"), "Select fern-1 on the board");
+  // No button or summary holds it, so a screen reader reaches it (axe nested-interactive).
+  assert.equal(link.parentElement.closest("button, summary, a"), null);
+  assert.equal(m.box.querySelector("summary, details"), null);
+  const toggle = m.box.querySelector(".ui-console-toggle");
+  assert.equal(toggle.tagName, "BUTTON");
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(toggle.getAttribute("aria-label"), "Show the whole event");
+  // A button is pressed by Enter or Space as a click; both controls are reached by Tab, as buttons are.
+  toggle.focus();
+  assert.equal(document.activeElement, toggle);
+  await click(toggle);
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(m.box.querySelector(".ui-console-raw").id, toggle.getAttribute("aria-controls"));
+  link.focus();
+  assert.equal(document.activeElement, link);
+  await click(link);
+  assert.deepEqual(picked, ["fern-1"]);
+  // The subject's click does not fold the row away.
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  m.done();
+  // A function alone is "Open <subject>".
+  const t = streams();
+  const plain = await mount({ open: t.open, subjectAction: () => () => {} });
+  await t.send(E, event(1, "builder-ada", "shop.bed.planted", "fern-1"));
+  assert.equal(plain.box.querySelector(".ui-console-subject-link").getAttribute("aria-label"), "Open fern-1");
+  plain.done();
 });

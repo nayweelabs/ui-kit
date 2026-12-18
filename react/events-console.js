@@ -117,11 +117,16 @@ function useEvery(value, ms, now) {
 }
 
 // Row is one row; its whole event or record is written out only while it is open.
-function Row({ row, cells }) {
+// Its own button opens it, so a control in a cell, such as the subject's, is never inside another (no button in a summary); a click elsewhere on the line opens it too, for a mouse.
+function Row({ row, cells, noun }) {
   const [open, setOpen] = useState(false);
+  const raw = useId();
+  const toggle = () => setOpen(!open);
   return h("li", { className: "ui-console-row", "data-tone": row.tone || undefined },
-    h("details", { onToggle: (e) => setOpen(e.currentTarget.open) }, h("summary", null, cells(row)),
-      open ? h("pre", { className: "ui-console-raw" }, JSON.stringify(row.raw, null, 2)) : null));
+    h("div", { className: "ui-console-line", onClick: (e) => { if (!e.target.closest("button")) toggle(); } },
+      h("button", { type: "button", className: "ui-console-toggle", "aria-expanded": String(open), "aria-controls": raw, "aria-label": (open ? "Hide the whole " : "Show the whole ") + noun, onClick: toggle }, open ? "▾" : "▸"),
+      cells(row)),
+    open ? h("pre", { className: "ui-console-raw", id: raw }, JSON.stringify(row.raw, null, 2)) : null);
 }
 
 // time is a row's time cell: the clock, the date too when not today, and the millisecond in its tooltip.
@@ -153,11 +158,11 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
       h("span", { className: "ui-grow" }),
       h("span", { className: "ui-console-state", "data-state": state }, stateWords[state]),
       h("span", { className: "ui-toolbar-count", role: "status", "aria-live": "polite" }, count)),
-    h("div", { className: "ui-console-head", "aria-hidden": "true" }, columns.map((c) => h("span", { key: c }, c))),
+    h("div", { className: "ui-console-head", "aria-hidden": "true" }, h("span", null), columns.map((c) => h("span", { key: c }, c))),
     h("ol", { className: "ui-console-list", role: "log", "aria-live": "off", "aria-label": name, ref: listRef, tabIndex: 0,
       onScroll: (e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; } },
       shown.length
-        ? shown.map((r) => h(Row, { key: r.seq, row: r, cells }))
+        ? shown.map((r) => h(Row, { key: r.seq, row: r, cells, noun: tab === "events" ? "event" : "record" }))
         : h("li", { className: "ui-console-none" }, rows.length ? "Nothing matches the filters." : state === "live" ? "Nothing yet: each new one shows here as it happens." : stateWords[state])));
 }
 
@@ -172,12 +177,13 @@ const search = (id, label, value, onChange) => h("label", { className: "ui-searc
 const has = (text, words) => !words || text.toLowerCase().includes(words.toLowerCase());
 const seenValues = (rows, key) => [...new Set(rows.map((r) => r[key]).filter(Boolean))].sort();
 
-// subjectCell is an event's subject: a button when the app gives an action for it, such as selecting the thing on its board, else its text. The click opens no row.
+// subjectCell is an event's subject: a button when the app gives an action for it, such as selecting the thing on its board, else its text. The action is a function, or { run, label } with the words a reader hears, such as "Select fern-1 on the board"; a function is "Open <subject>". The click opens no row.
 const subjectCell = (r, subjectAction) => {
-  const act = subjectAction && r.subject ? subjectAction(r) : undefined;
-  if (!act) return h("span", { className: "ui-console-subject" }, r.subject);
-  const go = (e) => { e.preventDefault(); e.stopPropagation(); act(); };
-  return h("span", { className: "ui-console-subject" }, h("button", { type: "button", className: "ui-console-subject-link", onClick: go, onKeyDown: (e) => { if (e.key === " ") e.stopPropagation(); } }, r.subject));
+  const given = subjectAction && r.subject ? subjectAction(r) : undefined;
+  const run = typeof given === "function" ? given : given && given.run;
+  if (!run) return h("span", { className: "ui-console-subject" }, r.subject);
+  const label = (typeof given === "object" && given.label) || "Open " + r.subject;
+  return h("span", { className: "ui-console-subject" }, h("button", { type: "button", className: "ui-console-subject-link", "aria-label": label, title: label, onClick: () => run() }, r.subject));
 };
 const eventCells = (subjectAction) => (r) => h(Fragment, null, time(r.time),
   h("span", { className: "ui-console-actor" }, r.actor || "–", r.source ? h("span", { className: "ui-console-source" }, r.source) : null),
