@@ -118,25 +118,58 @@ function useEvery(value, ms, now) {
 
 // Row is one row; its whole event or record is written out only while it is open.
 // Its own button opens it, so a control in a cell, such as the subject's, is never inside another (no button in a summary); a click elsewhere on the line opens it too, for a mouse.
-function Row({ row, cells, noun }) {
+// The list is one Tab stop: only the active row's toggle takes Tab, the rest are reached by the arrow keys (Feed's listKeys).
+function Row({ row, cells, about, index, active }) {
   const [open, setOpen] = useState(false);
   const raw = useId();
   const toggle = () => setOpen(!open);
-  return h("li", { className: "ui-console-row", "data-tone": row.tone || undefined },
+  return h("li", { className: "ui-console-row", "data-tone": row.tone || undefined, "data-row": index },
     h("div", { className: "ui-console-line", onClick: (e) => { if (!e.target.closest("button")) toggle(); } },
-      h("button", { type: "button", className: "ui-console-toggle", "aria-expanded": String(open), "aria-controls": raw, "aria-label": (open ? "Hide the whole " : "Show the whole ") + noun, onClick: toggle }, open ? "▾" : "▸"),
+      h("button", { type: "button", className: "ui-console-toggle", tabIndex: active ? 0 : -1, "aria-expanded": String(open), "aria-controls": raw, "aria-label": (open ? "Hide " : "Show ") + about, onClick: toggle }, open ? "▾" : "▸"),
       cells(row)),
     open ? h("pre", { className: "ui-console-raw", id: raw }, JSON.stringify(row.raw, null, 2)) : null);
 }
 
 // time is a row's time cell: the clock, the date too when not today, and the millisecond in its tooltip.
-const time = (at) => h("time", { dateTime: at, title: exact(at) }, clock(at));
+const time = (at) => h("time", { dateTime: at, title: exact(at) }, sr("Time"), clock(at));
+
+// sr is a column's name for a screen reader, read before each cell, as the head row is drawn for the eye alone.
+const sr = (name) => h("span", { className: "ui-sr" }, name + " ");
+
+// listKeys moves inside the list, one Tab stop: Up and Down, Home and End move between rows' toggles, Right to the row's subject and Left back; Enter and Space press the control in focus.
+function listKeys(e, setActive) {
+  const list = e.currentTarget;
+  const at = e.target.closest("[data-row]");
+  if (!at || !e.target.matches("button")) return;
+  const rows = [...list.querySelectorAll("[data-row]")];
+  const i = rows.indexOf(at);
+  const go = (j) => {
+    const to = rows[Math.max(0, Math.min(rows.length - 1, j))];
+    setActive(Number(to.dataset.row));
+    to.querySelector(".ui-console-toggle").focus();
+  };
+  switch (e.key) {
+    case "ArrowDown": go(i + 1); break;
+    case "ArrowUp": go(i - 1); break;
+    case "Home": go(0); break;
+    case "End": go(rows.length - 1); break;
+    case "ArrowRight": { const link = at.querySelector(".ui-console-subject-link"); if (!link) return; link.focus(); break; }
+    case "ArrowLeft": at.querySelector(".ui-console-toggle").focus(); break;
+    case "Enter":
+    case " ": e.target.click(); break;
+    default: return;
+  }
+  e.preventDefault();
+}
 
 // Feed is one tab's panel: its filters, Pause and Continue, Clear, the count and the list. The pause is the console's, kept per tab across tab switches.
-function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, filters, match, columns, cells, locked, countEvery }) {
+function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, filters, match, columns, cells, about, locked, countEvery }) {
   const listRef = useRef(null);
   const atBottom = useRef(true);
   const shown = (paused ? paused.rows : rows).filter(match);
+  // The row whose toggle takes Tab, by its place in the shown list; past the end it is the last.
+  const [active, setActive] = useState(0);
+  const current = Math.min(active, shown.length - 1);
   const arrived = paused ? total - paused.total : 0;
   const all = shown.length === rows.length || paused ? `${shown.length} ${name.toLowerCase()}` : `${shown.length} of ${rows.length} ${name.toLowerCase()}`;
   const count = useEvery(all + (paused ? ` · paused, ${arrived} new` : ""), countEvery, !!paused || state !== "live");
@@ -159,10 +192,12 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
       h("span", { className: "ui-console-state", "data-state": state }, stateWords[state]),
       h("span", { className: "ui-toolbar-count", role: "status", "aria-live": "polite" }, count)),
     h("div", { className: "ui-console-head", "aria-hidden": "true" }, h("span", null), columns.map((c) => h("span", { key: c }, c))),
-    h("ol", { className: "ui-console-list", role: "log", "aria-live": "off", "aria-label": name, ref: listRef, tabIndex: 0,
+    h("ol", { className: "ui-console-list", role: "log", "aria-live": "off", "aria-label": name, ref: listRef,
+      onKeyDown: (e) => listKeys(e, setActive),
+      onFocus: (e) => { const at = e.target.closest("[data-row]"); if (at) setActive(Number(at.dataset.row)); },
       onScroll: (e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; } },
       shown.length
-        ? shown.map((r) => h(Row, { key: r.seq, row: r, cells, noun: tab === "events" ? "event" : "record" }))
+        ? shown.map((r, i) => h(Row, { key: r.seq, row: r, cells, about: about(r), index: i, active: i === current }))
         : h("li", { className: "ui-console-none" }, rows.length ? "Nothing matches the filters." : state === "live" ? "Nothing yet: each new one shows here as it happens." : stateWords[state])));
 }
 
@@ -181,16 +216,19 @@ const seenValues = (rows, key) => [...new Set(rows.map((r) => r[key]).filter(Boo
 const subjectCell = (r, subjectAction) => {
   const given = subjectAction && r.subject ? subjectAction(r) : undefined;
   const run = typeof given === "function" ? given : given && given.run;
-  if (!run) return h("span", { className: "ui-console-subject" }, r.subject);
+  if (!run) return h("span", { className: "ui-console-subject" }, sr("Subject"), r.subject);
   const label = (typeof given === "object" && given.label) || "Open " + r.subject;
-  return h("span", { className: "ui-console-subject" }, h("button", { type: "button", className: "ui-console-subject-link", "aria-label": label, title: label, onClick: () => run() }, r.subject));
+  return h("span", { className: "ui-console-subject" }, sr("Subject"), h("button", { type: "button", className: "ui-console-subject-link", tabIndex: -1, "aria-label": label, title: label, onClick: () => run() }, r.subject));
 };
 const eventCells = (subjectAction) => (r) => h(Fragment, null, time(r.time),
-  h("span", { className: "ui-console-actor" }, r.actor || "–", r.source ? h("span", { className: "ui-console-source" }, r.source) : null),
-  h("code", null, r.type), subjectCell(r, subjectAction), h("span", { className: "ui-pill", "data-tone": r.tone }, r.result));
+  h("span", { className: "ui-console-actor" }, sr("Actor"), r.actor || "–", r.source ? h("span", { className: "ui-console-source" }, r.source) : null),
+  h("code", null, sr("Type"), r.type), subjectCell(r, subjectAction), h("span", { className: "ui-pill", "data-tone": r.tone }, sr("Result"), r.result));
 const logCells = (r) => h(Fragment, null, time(r.time),
-  h("span", { className: "ui-console-level", "data-level": levelOf(r.level) }, r.level),
-  h("span", { className: "ui-console-actor" }, r.actor || "–"), h("span", { className: "ui-console-message" }, r.message));
+  h("span", { className: "ui-console-level", "data-level": levelOf(r.level) }, sr("Level"), r.level),
+  h("span", { className: "ui-console-actor" }, sr("Actor"), r.actor || "–"), h("span", { className: "ui-console-message" }, sr("Message"), r.message));
+// The words a row's toggle says: the event's time and subject, the record's time and level.
+const eventAbout = (r) => `the ${clock(r.time)} event${r.subject ? " for " + r.subject : ""}`;
+const logAbout = (r) => `the ${clock(r.time)} ${r.level || "log"} record`;
 
 export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = "/api/logs", open = openStream, names = [], tab: first = "events", locked = {}, keep = 1000, countEvery = 3000, label = "Console", subjectAction }) {
   const id = useId().replace(/:/g, "");
@@ -235,7 +273,7 @@ export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = 
       tabs.map(([t, name]) => h("button", { key: t, id: `${id}-${t}-tab`, className: "ui-tab", role: "tab", type: "button", "aria-controls": `${id}-${t}`, "aria-selected": String(tab === t), tabIndex: tab === t ? undefined : -1, onClick: () => setTab(t) }, name))),
     tab === "events"
       ? h(Feed, { key: "events", id: `${id}-events`, tab: "events", name: "Events", rows: events, state: eventsState, total: eventsTotal, paused: eventsPaused, setPaused: setEventsPaused, clear: clearEvents,
-        locked: locked.events, countEvery, ...eventsPanel, columns: ["Time", "Actor", "Type", "Subject", "Result"], cells: eventCells(subjectAction) })
+        locked: locked.events, countEvery, ...eventsPanel, columns: ["Time", "Actor", "Type", "Subject", "Result"], cells: eventCells(subjectAction), about: eventAbout })
       : h(Feed, { key: "logs", id: `${id}-logs`, tab: "logs", name: "Logs", rows: logs, state: logsState, total: logsTotal, paused: logsPaused, setPaused: setLogsPaused, clear: clearLogs,
-        locked: locked.logs, countEvery, ...logsPanel, columns: ["Time", "Level", "Actor", "Message"], cells: logCells }));
+        locked: locked.logs, countEvery, ...logsPanel, columns: ["Time", "Level", "Actor", "Message"], cells: logCells, about: logAbout }));
 }

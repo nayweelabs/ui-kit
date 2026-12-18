@@ -64,7 +64,8 @@ test("the events tab lists each event with its actor and source, type, subject a
   await s.send("/api/events?replay=5", event(2, "builder-bo", "shop.stream.gapped", "stream"));
   const list = m.box.querySelector("[role=log]");
   assert.equal(list.getAttribute("aria-live"), "off");
-  assert.equal(list.tabIndex, 0);
+  // One Tab stop: the first row's toggle; every other control of the list is reached by the arrow keys.
+  assert.deepEqual([...list.querySelectorAll("button")].map((b) => b.tabIndex), [0, -1]);
   const [first, second] = rows(m.box);
   assert.match(first, /builder-adaenv.*shop\.bed\.planted.*fern-1.*done/);
   assert.match(second, /shop\.stream\.gapped.*missed/);
@@ -236,7 +237,7 @@ test("the subject's button says its action and sits in no other control, and the
   const toggle = m.box.querySelector(".ui-console-toggle");
   assert.equal(toggle.tagName, "BUTTON");
   assert.equal(toggle.getAttribute("aria-expanded"), "false");
-  assert.equal(toggle.getAttribute("aria-label"), "Show the whole event");
+  assert.equal(toggle.getAttribute("aria-label"), "Show the 09:00:01 event for fern-1");
   // A button is pressed by Enter or Space as a click; both controls are reached by Tab, as buttons are.
   toggle.focus();
   assert.equal(document.activeElement, toggle);
@@ -256,4 +257,50 @@ test("the subject's button says its action and sits in no other control, and the
   await t.send(E, event(1, "builder-ada", "shop.bed.planted", "fern-1"));
   assert.equal(plain.box.querySelector(".ui-console-subject-link").getAttribute("aria-label"), "Open fern-1");
   plain.done();
+});
+
+// keyOn presses key on el as a keyboard does, the event bubbling to the list.
+const keyOn = (el, key) => act(async () => el.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+
+test("the list is one Tab stop: the arrow keys move between rows and to a row's subject, and Enter and Space press", async () => {
+  const s = streams();
+  const picked = [];
+  const m = await mount({ open: s.open, subjectAction: (row) => ({ run: () => picked.push(row.subject), label: `Select ${row.subject} on the board` }) });
+  for (const n of [1, 2, 3]) await s.send(E, event(n, "builder-ada", "shop.bed.planted", `fern-${n}`));
+  const toggles = () => [...m.box.querySelectorAll(".ui-console-toggle")];
+  assert.deepEqual(toggles().map((b) => b.tabIndex), [0, -1, -1]);
+  assert.ok([...m.box.querySelectorAll(".ui-console-subject-link")].every((b) => b.tabIndex === -1));
+  toggles()[0].focus();
+  await keyOn(toggles()[0], "ArrowDown");
+  assert.equal(document.activeElement, toggles()[1]);
+  assert.deepEqual(toggles().map((b) => b.tabIndex), [-1, 0, -1]);
+  await keyOn(toggles()[1], "End");
+  assert.equal(document.activeElement, toggles()[2]);
+  await keyOn(toggles()[2], "Home");
+  assert.equal(document.activeElement, toggles()[0]);
+  // Enter opens the row and Space shuts it, each once.
+  await keyOn(toggles()[0], "Enter");
+  assert.equal(toggles()[0].getAttribute("aria-expanded"), "true");
+  await keyOn(toggles()[0], " ");
+  assert.equal(toggles()[0].getAttribute("aria-expanded"), "false");
+  // Right goes to the row's subject, Space presses it, Left comes back.
+  await keyOn(toggles()[0], "ArrowRight");
+  const link = m.box.querySelectorAll(".ui-console-subject-link")[0];
+  assert.equal(document.activeElement, link);
+  await keyOn(link, " ");
+  await keyOn(link, "Enter");
+  assert.deepEqual(picked, ["fern-1", "fern-1"]);
+  await keyOn(link, "ArrowLeft");
+  assert.equal(document.activeElement, toggles()[0]);
+  m.done();
+});
+
+test("each cell carries its column's name for a screen reader, and a record's toggle names its time and level", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open, tab: "logs" });
+  await s.send(L, record(1, "WARN", 13, "slow disk"), "g:1");
+  const names = [...m.box.querySelectorAll(".ui-console-line .ui-sr")].map((n) => n.textContent.trim());
+  assert.deepEqual(names, ["Time", "Level", "Actor", "Message"]);
+  assert.equal(m.box.querySelector(".ui-console-toggle").getAttribute("aria-label"), "Show the 09:00:01 WARN record");
+  m.done();
 });

@@ -248,7 +248,7 @@ export interface EventsConsoleProps {
   /** How often, in ms, the count (a live region) may change while the list follows; default 3000. */
   countEvery?: number;
   label?: string;
-  /** An action for an event's subject, such as selecting its thing on the board; given one, the subject is a button that runs it, labelled with `label` ("Select fern-1 on the board"), else "Open <subject>". Undefined leaves the subject as text. */
+  /** An action for an event's subject, such as selecting its thing on the board; given one, the subject is a button that runs it, labelled with `label` ("Select fern-1 on the board"), else "Open <subject>". The label must hold the subject's text as shown, so a reader who says what they see can press it (WCAG label in name). Undefined leaves the subject as text. */
   subjectAction?: (row: ConsoleEventRow) => (() => void) | { run: () => void; label: string } | undefined;
 }
 export interface ConsoleEventRow { id: string; time: string; actor: string; source: string; type: string; subject: string; result: string; tone: Tone; raw: unknown }
