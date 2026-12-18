@@ -59,7 +59,8 @@ const E = "/api/events?replay=200", L = "/api/logs";
 test("the events tab lists each event with its actor and source, type, subject and result, in a log the reader reaches by keyboard", async () => {
   const s = streams();
   const m = await mount({ open: s.open, eventsUrl: "/api/events?replay=5", logsUrl: L });
-  assert.deepEqual(Object.keys(s.opened).sort(), ["/api/events?replay=5", L]);
+  // Only the tab shown has a stream open.
+  assert.deepEqual(Object.keys(s.opened), ["/api/events?replay=5"]);
   await s.send("/api/events?replay=5", event(1, "builder-ada", "shop.bed.planted", "fern-1"));
   await s.send("/api/events?replay=5", event(2, "builder-bo", "shop.stream.gapped", "stream"));
   const list = m.box.querySelector("[role=log]");
@@ -335,5 +336,42 @@ test("an empty list is the one Tab stop itself and says it is empty", async () =
   assert.match(list.getAttribute("aria-label"), /^Events: No events yet/);
   await s.send(E, event(1, "builder-ada", "shop.bed.planted", "fern-1"));
   assert.equal(list.getAttribute("tabindex"), null);
+  m.done();
+});
+
+test("a tab's stream is open only while the tab is shown", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open });
+  assert.equal(s.opened[L], undefined);
+  await click(m.box.querySelectorAll("[role=tab]")[1]);
+  assert.equal(s.opened[E].closed, true);
+  assert.equal(s.opened[L].closed, false);
+  await click(m.box.querySelectorAll("[role=tab]")[0]);
+  assert.equal(s.opened[L].closed, true);
+  m.done();
+});
+
+test("a source the app gives feeds a tab in place of a stream of the console's own", async () => {
+  const s = streams();
+  let feed, stopped = false;
+  const m = await mount({ open: s.open, sources: { events: (on) => { feed = on; on.open(); return () => (stopped = true); } } });
+  assert.equal(s.opened[E], undefined);
+  await act(async () => feed.message({ data: JSON.stringify(event(1, "builder-ada", "shop.bed.planted", "fern-1")), lastEventId: "run-1" }));
+  await act(async () => feed.message({ data: JSON.stringify(event(1, "builder-ada", "shop.bed.planted", "fern-1")), lastEventId: "run-1" }));
+  assert.equal(rows(m.box).length, 1);
+  assert.equal(m.box.querySelector(".ui-console-state").textContent, "Live");
+  m.done();
+  assert.equal(stopped, true);
+});
+
+test("a subject's action may show its own text and tooltip, the label holding that text", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open, subjectAction: () => ({ run: () => {}, label: "Select Payments on the board", text: "Payments", title: "garden" }) });
+  await s.send(E, event(1, "builder-ada", "shop.bed.planted", "garden"));
+  const link = m.box.querySelector(".ui-console-subject-link");
+  assert.equal(link.textContent, "Payments");
+  assert.equal(link.title, "garden");
+  assert.ok(link.getAttribute("aria-label").includes(link.textContent));
+  assert.equal(m.box.querySelector(".ui-console-line code").title, "shop.bed.planted");
   m.done();
 });

@@ -48,10 +48,28 @@ export function logRow(r) {
   return { id: "", time: r.timestamp, level, tone: levelTone[levelOf(level)], number: r.severityNumber || 0, actor: typeof attrs.actor === "string" ? attrs.actor : "", message: r.body || "", raw: r };
 }
 
-// useFeed keeps the newest `keep` rows of the stream at url, parsed by row, while it is not locked; it says how the stream stands and how many rows came in all, so a pause counts what arrived though old rows were let go.
+// streamSource is a feed's source from a stream the console opens itself: open(url), its unnamed messages and those of each of names.
+// A source is (handlers) => stop, handlers being { message({ data, lastEventId }), open(), error(closed) }, so an app can feed the console from a stream it already holds (`sources`).
+const streamSource = (open, url, names) => (on) => {
+  let stream;
+  try {
+    stream = open(url);
+  } catch {
+    on.error(true);
+    return () => {};
+  }
+  stream.onopen = () => on.open();
+  stream.onmessage = (m) => on.message(m);
+  if (stream.addEventListener) for (const n of names) stream.addEventListener(n, (m) => on.message(m));
+  // EventSource tries again by itself, with the last id; closed (2) means it gave up.
+  stream.onerror = () => on.error(stream.readyState === 2);
+  return () => stream.close();
+};
+
+// useFeed keeps the newest `keep` rows of its source, parsed by row, while it is shown and not locked; it says how the source stands and how many rows came in all, so a pause counts what arrived though old rows were let go.
 // Each row gets a sequence number for its key. A row whose id the feed already holds is dropped, so a stream opened again, which replays, adds nothing twice.
-// The stream is any message, named or not: names lists the `event:` names besides the unnamed ones (mankit's streams name none).
-function useFeed(open, url, row, keep, locked, names) {
+// The source is the app's when it gives one (`sources`), else a stream of the console's own at url, any message, named or not: names lists the `event:` names besides the unnamed ones (mankit's streams name none).
+function useFeed(open, url, row, keep, locked, names, shown, given) {
   const [feed, setFeed] = useState({ rows: [], total: 0 });
   const [state, setState] = useState("connecting");
   const openRef = useRef(open);
@@ -59,15 +77,12 @@ function useFeed(open, url, row, keep, locked, names) {
   const seen = useRef(new Set());
   const seq = useRef(0);
   const nameList = (names || []).join(" ");
+  const givenRef = useRef(given);
+  givenRef.current = given;
+  const hasGiven = Boolean(given);
   useEffect(() => {
-    if (locked || !url) return undefined;
-    let stream;
-    try {
-      stream = openRef.current(url);
-    } catch {
-      setState("closed");
-      return undefined;
-    }
+    if (locked || !shown || (!url && !hasGiven)) return undefined;
+    const source = givenRef.current || streamSource(openRef.current, url, nameList ? nameList.split(" ") : []);
     const take = (m) => {
       let parsed;
       try {
@@ -87,14 +102,8 @@ function useFeed(open, url, row, keep, locked, names) {
         return { rows, total: now.total + 1 };
       });
     };
-    stream.onopen = () => setState("live");
-    stream.onmessage = take;
-    const named = nameList ? nameList.split(" ") : [];
-    if (stream.addEventListener) for (const n of named) stream.addEventListener(n, take);
-    // EventSource tries again by itself, with the last id, so the list only says so; closed (2) means it gave up.
-    stream.onerror = () => setState(stream.readyState === 2 ? "closed" : "connecting");
-    return () => stream.close();
-  }, [url, keep, locked, row, nameList]);
+    return source({ message: take, open: () => setState("live"), error: (closed) => setState(closed ? "closed" : "connecting") });
+  }, [url, keep, locked, row, nameList, shown, hasGiven]);
   const clear = () => {
     seen.current.clear();
     setFeed((now) => ({ rows: [], total: now.total }));
@@ -229,17 +238,20 @@ const search = (id, label, value, onChange) => h("label", { className: "ui-searc
 const has = (text, words) => !words || text.toLowerCase().includes(words.toLowerCase());
 const seenValues = (rows, key) => [...new Set(rows.map((r) => r[key]).filter(Boolean))].sort();
 
-// subjectCell is an event's subject: a button when the app gives an action for it, such as selecting the thing on its board, else its text. The action is a function, or { run, label } with the words a reader hears, such as "Select fern-1 on the board"; a function is "Open <subject>". The click opens no row.
+// subjectCell is an event's subject: a button when the app gives an action for it, such as selecting the thing on its board, else its text. The action is a function, or { run, label, text, title }:
+// text is what the button shows (the subject when not given), label the words a reader hears, which must hold text ("Select Payments on the board"), title its tooltip (label when not given); a function is "Open <subject>". The click opens no row.
 const subjectCell = (r, subjectAction) => {
   const given = subjectAction && r.subject ? subjectAction(r) : undefined;
   const run = typeof given === "function" ? given : given && given.run;
-  if (!run) return h("span", { className: "ui-console-subject" }, sr("Subject"), r.subject);
-  const label = (typeof given === "object" && given.label) || "Open " + r.subject;
-  return h("span", { className: "ui-console-subject" }, sr("Subject"), h("button", { type: "button", className: "ui-console-subject-link", tabIndex: -1, "aria-label": label, title: label, onClick: () => run() }, r.subject));
+  if (!run) return h("span", { className: "ui-console-subject", title: r.subject }, sr("Subject"), r.subject);
+  const o = typeof given === "object" ? given : {};
+  const text = o.text || r.subject;
+  const label = o.label || "Open " + text;
+  return h("span", { className: "ui-console-subject" }, sr("Subject"), h("button", { type: "button", className: "ui-console-subject-link", tabIndex: -1, "aria-label": label, title: o.title || label, onClick: () => run() }, text));
 };
 const eventCells = (subjectAction) => (r) => h(Fragment, null, time(r.time),
   h("span", { className: "ui-console-actor" }, sr("Actor"), r.actor || "–", r.source ? h("span", { className: "ui-console-source" }, r.source) : null),
-  h("code", null, sr("Type"), r.type), subjectCell(r, subjectAction), h("span", { className: "ui-pill", "data-tone": r.tone }, sr("Result"), r.result));
+  h("code", { title: r.type }, sr("Type"), r.type), subjectCell(r, subjectAction), h("span", { className: "ui-pill", "data-tone": r.tone }, sr("Result"), r.result));
 const logCells = (r) => h(Fragment, null, time(r.time),
   h("span", { className: "ui-console-level", "data-level": levelOf(r.level) }, sr("Level"), r.level),
   h("span", { className: "ui-console-actor" }, sr("Actor"), r.actor || "–"), h("span", { className: "ui-console-message" }, sr("Message"), r.message));
@@ -247,11 +259,12 @@ const logCells = (r) => h(Fragment, null, time(r.time),
 const eventAbout = (r) => `the ${clock(r.time)} event${r.subject ? " for " + r.subject : ""}`;
 const logAbout = (r) => `the ${clock(r.time)} ${r.level || "log"} record`;
 
-export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = "/api/logs", open = openStream, names = [], tab: first = "events", locked = {}, keep = 1000, countEvery = 3000, label = "Console", subjectAction }) {
+export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = "/api/logs", open = openStream, names = [], tab: first = "events", locked = {}, keep = 1000, countEvery = 3000, label = "Console", subjectAction, sources = {} }) {
   const id = useId().replace(/:/g, "");
   const [tab, setTab] = useState(first);
-  const [events, eventsState, eventsTotal, clearEvents] = useFeed(open, eventsUrl, eventRow, keep, locked.events, names);
-  const [logs, logsState, logsTotal, clearLogs] = useFeed(open, logsUrl, logRow, keep, locked.logs, names);
+  // A tab's stream is open only while the tab is shown, so a page holds no stream it does not draw; a source the app gives may be shared with its own reader.
+  const [events, eventsState, eventsTotal, clearEvents] = useFeed(open, eventsUrl, eventRow, keep, locked.events, names, tab === "events", sources.events);
+  const [logs, logsState, logsTotal, clearLogs] = useFeed(open, logsUrl, logRow, keep, locked.logs, names, tab === "logs", sources.logs);
   const [eventsPaused, setEventsPaused] = useState(null);
   const [logsPaused, setLogsPaused] = useState(null);
   const [actor, setActor] = useState("");
