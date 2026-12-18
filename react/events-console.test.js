@@ -31,7 +31,7 @@ const choose = (el, value) => act(async () => {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, value);
   el.dispatchEvent(new window.Event("change", { bubbles: true }));
 });
-const type = (el, value) => act(async () => {
+const typeIn = (el, value) => act(async () => {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, value);
   el.dispatchEvent(new window.Event("input", { bubbles: true }));
 });
@@ -72,7 +72,7 @@ test("the events filters keep one actor, one type and a text", async () => {
   assert.deepEqual(rows(m.box).map((r) => r.includes("moss-3")), [true]);
   await choose(actor, "");
   await choose(type, "");
-  await type(m.box.querySelector("input[type=search]"), "fern");
+  await typeIn(m.box.querySelector("input[type=search]"), "fern");
   assert.equal(rows(m.box).length, 1);
   assert.match(m.box.querySelector("[role=status]").textContent, /^1 of 3 events/);
   m.done();
@@ -110,7 +110,7 @@ test("the logs tab lists time, level, actor and message, keeps a level and above
   assert.match(rows(m.box)[0], /INFO.*builder-ada.*serving on/);
   await choose(m.box.querySelector("select"), "warn");
   assert.equal(rows(m.box).length, 2);
-  await type(m.box.querySelector("input[type=search]"), "store");
+  await typeIn(m.box.querySelector("input[type=search]"), "store");
   assert.equal(rows(m.box).length, 1);
   await act(async () => m.box.querySelector("input[type=search]").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   assert.equal(rows(m.box).length, 2);
