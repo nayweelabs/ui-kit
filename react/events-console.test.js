@@ -304,3 +304,36 @@ test("each cell carries its column's name for a screen reader, and a record's to
   assert.equal(m.box.querySelector(".ui-console-toggle").getAttribute("aria-label"), "Show the 09:00:01 WARN record");
   m.done();
 });
+
+test("the Tab stop stays on its row as rows come and go, and a focused row let go hands focus to the first row shown", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open, keep: 3 });
+  for (const n of [1, 2, 3]) await s.send(E, event(n, "builder-ada", "shop.bed.planted", `fern-${n}`));
+  const toggles = () => [...m.box.querySelectorAll(".ui-console-toggle")];
+  const stop = () => toggles().find((b) => b.tabIndex === 0);
+  toggles()[0].focus();
+  await keyOn(toggles()[0], "ArrowDown");
+  assert.match(stop().getAttribute("aria-label"), /fern-2/);
+  // A new row lets fern-1 go: the Tab stop and focus stay on fern-2.
+  await s.send(E, event(4, "builder-ada", "shop.bed.planted", "fern-4"));
+  assert.match(stop().getAttribute("aria-label"), /fern-2/);
+  assert.equal(document.activeElement, stop());
+  // Two more let fern-2 go too: focus moves to the first row shown, never to the page.
+  await s.send(E, event(5, "builder-ada", "shop.bed.planted", "fern-5"));
+  await s.send(E, event(6, "builder-ada", "shop.bed.planted", "fern-6"));
+  assert.match(stop().getAttribute("aria-label"), /fern-4/);
+  assert.equal(document.activeElement, stop());
+  m.done();
+});
+
+test("an empty list is the one Tab stop itself and says it is empty", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open });
+  await act(async () => s.opened[E].onopen());
+  const list = m.box.querySelector("[role=log]");
+  assert.equal(list.tabIndex, 0);
+  assert.match(list.getAttribute("aria-label"), /^Events: No events yet/);
+  await s.send(E, event(1, "builder-ada", "shop.bed.planted", "fern-1"));
+  assert.equal(list.getAttribute("tabindex"), null);
+  m.done();
+});

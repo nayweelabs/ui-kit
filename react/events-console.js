@@ -119,11 +119,11 @@ function useEvery(value, ms, now) {
 // Row is one row; its whole event or record is written out only while it is open.
 // Its own button opens it, so a control in a cell, such as the subject's, is never inside another (no button in a summary); a click elsewhere on the line opens it too, for a mouse.
 // The list is one Tab stop: only the active row's toggle takes Tab, the rest are reached by the arrow keys (Feed's listKeys).
-function Row({ row, cells, about, index, active }) {
+function Row({ row, cells, about, active }) {
   const [open, setOpen] = useState(false);
   const raw = useId();
   const toggle = () => setOpen(!open);
-  return h("li", { className: "ui-console-row", "data-tone": row.tone || undefined, "data-row": index },
+  return h("li", { className: "ui-console-row", "data-tone": row.tone || undefined, "data-row": row.seq },
     h("div", { className: "ui-console-line", onClick: (e) => { if (!e.target.closest("button")) toggle(); } },
       h("button", { type: "button", className: "ui-console-toggle", tabIndex: active ? 0 : -1, "aria-expanded": String(open), "aria-controls": raw, "aria-label": (open ? "Hide " : "Show ") + about, onClick: toggle }, open ? "▾" : "▸"),
       cells(row)),
@@ -167,16 +167,25 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
   const listRef = useRef(null);
   const atBottom = useRef(true);
   const shown = (paused ? paused.rows : rows).filter(match);
-  // The row whose toggle takes Tab, by its place in the shown list; past the end it is the last.
-  const [active, setActive] = useState(0);
-  const current = Math.min(active, shown.length - 1);
+  // The row whose toggle takes Tab, by its sequence number, so a row arriving or one let go past keep never moves it; a row no longer shown gives it to the first one shown.
+  const [active, setActive] = useState(null);
+  const current = shown.some((r) => r.seq === active) ? active : shown[0]?.seq;
+  // Focus inside the list holds the follow, as a pause does, and a focused row let go hands focus to the row now holding the Tab stop rather than to the page.
+  const focusIn = useRef(false);
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el || !focusIn.current || el.contains(document.activeElement)) return;
+    const to = el.querySelector('.ui-console-toggle[tabindex="0"]') || el;
+    to.focus();
+  });
   const arrived = paused ? total - paused.total : 0;
+  const none = rows.length ? "Nothing matches the filters." : state === "live" ? `No ${name.toLowerCase()} yet: each new one shows here as it happens.` : stateWords[state];
   const all = shown.length === rows.length || paused ? `${shown.length} ${name.toLowerCase()}` : `${shown.length} of ${rows.length} ${name.toLowerCase()}`;
   const count = useEvery(all + (paused ? ` · paused, ${arrived} new` : ""), countEvery, !!paused || state !== "live");
   // It follows the newest row only while the reader is at the bottom, so scrolling up to read holds still.
   useEffect(() => {
     const el = listRef.current;
-    if (el && !paused && atBottom.current) el.scrollTop = el.scrollHeight;
+    if (el && !paused && !focusIn.current && atBottom.current) el.scrollTop = el.scrollHeight;
   }, [rows, paused]);
   const panel = { className: "ui-console-panel", id, "data-tab": tab, role: "tabpanel", "aria-labelledby": id + "-tab" };
   if (locked) {
@@ -192,13 +201,21 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
       h("span", { className: "ui-console-state", "data-state": state }, stateWords[state]),
       h("span", { className: "ui-toolbar-count", role: "status", "aria-live": "polite" }, count)),
     h("div", { className: "ui-console-head", "aria-hidden": "true" }, h("span", null), columns.map((c) => h("span", { key: c }, c))),
-    h("ol", { className: "ui-console-list", role: "log", "aria-live": "off", "aria-label": name, ref: listRef,
+    // An empty list is the one Tab stop itself, and says why it is empty.
+    h("ol", { className: "ui-console-list", role: "log", "aria-live": "off", "aria-label": shown.length ? name : `${name}: ${none}`, ref: listRef, tabIndex: shown.length ? undefined : 0,
       onKeyDown: (e) => listKeys(e, setActive),
-      onFocus: (e) => { const at = e.target.closest("[data-row]"); if (at) setActive(Number(at.dataset.row)); },
+      onFocus: (e) => { focusIn.current = true; const at = e.target.closest("[data-row]"); if (at) setActive(Number(at.dataset.row)); },
+      // Focus leaving for good lets the follow go on; a focused row let go, which a browser may blur as it goes, keeps it, so the row now holding the Tab stop takes focus.
+      onBlur: (e) => {
+        const list = e.currentTarget, left = e.target;
+        if (list.contains(e.relatedTarget)) return;
+        if (e.relatedTarget) { focusIn.current = false; return; }
+        setTimeout(() => { if (left.isConnected && !list.contains(document.activeElement)) focusIn.current = false; }, 0);
+      },
       onScroll: (e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; } },
       shown.length
-        ? shown.map((r, i) => h(Row, { key: r.seq, row: r, cells, about: about(r), index: i, active: i === current }))
-        : h("li", { className: "ui-console-none" }, rows.length ? "Nothing matches the filters." : state === "live" ? "Nothing yet: each new one shows here as it happens." : stateWords[state])));
+        ? shown.map((r) => h(Row, { key: r.seq, row: r, cells, about: about(r), active: r.seq === current }))
+        : h("li", { className: "ui-console-none" }, none)));
 }
 
 // select is a labelled filter; "" is every value.
