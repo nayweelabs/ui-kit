@@ -24,6 +24,7 @@ export const page = (
     <ConfigEditor problem="config.yaml line 4: the key port is written twice" />
     <YamlEditor title="Bed" name="bed.yaml" text="plant: fern\n" kind="example/garden/v1:Bed" form={false} values={(path) => (path[0] === "colour" ? [{ value: "moss", label: "Moss", swatch: "#4a7a3a", doc: "A soft green" }] : undefined)} onDirty={(dirty: boolean) => void dirty} onSave={async (text, replaces) => (text === replaces ? undefined : { errors: [{ detail: "plant must be fern or moss", at: [{ line: 1 }] }] })} onReload={() => ({ text: "plant: moss\n" })} />
     <EventsConsole />
+    <EventsConsole subjectAction={(row) => (row.subject === "garden" ? () => void row.raw : undefined)} />
     <EventsConsole eventsUrl="/api/events?replay=50" logsUrl="/api/logs?level=info" tab="logs" locked={{ events: true, logs: "Logs in the page come with Pro and Enterprise." }} keep={200} countEvery={1000} names={["log"]} open={(url) => new EventSource(url)} />
     <LicenseFeatures switches />
     <LicenseFeatures switches={{ onSwitched: () => {} }} />
