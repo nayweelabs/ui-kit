@@ -209,3 +209,17 @@ test("a row reads the event's result when its data gives one, and a record's act
   assert.equal(eventRow({ type: "shop.bed.planted", data: { result: "refused" } }).tone, "warn");
   assert.equal(logRow({ timestamp: "t", severityText: "INFO", severityNumber: 9, body: "b", attributes: { actor: "ada" } }).actor, "ada");
 });
+
+test("an event's subject is a button when the app gives an action for it, and the click opens no row", async () => {
+  const s = streams();
+  const picked = [];
+  const m = await mount({ open: s.open, subjectAction: (row) => (row.subject === "fern-1" ? () => picked.push(row.subject) : undefined) });
+  await s.send(E, event(1, "builder-ada", "shop.bed.planted", "fern-1"));
+  await s.send(E, event(2, "builder-ada", "shop.bed.planted", "moss-2"));
+  const links = m.box.querySelectorAll(".ui-console-subject-link");
+  assert.equal(links.length, 1);
+  await click(links[0]);
+  assert.deepEqual(picked, ["fern-1"]);
+  assert.equal(m.box.querySelector("details").open, false);
+  m.done();
+});

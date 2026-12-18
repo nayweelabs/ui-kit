@@ -172,14 +172,21 @@ const search = (id, label, value, onChange) => h("label", { className: "ui-searc
 const has = (text, words) => !words || text.toLowerCase().includes(words.toLowerCase());
 const seenValues = (rows, key) => [...new Set(rows.map((r) => r[key]).filter(Boolean))].sort();
 
-const eventCells = (r) => h(Fragment, null, time(r.time),
+// subjectCell is an event's subject: a button when the app gives an action for it, such as selecting the thing on its board, else its text. The click opens no row.
+const subjectCell = (r, subjectAction) => {
+  const act = subjectAction && r.subject ? subjectAction(r) : undefined;
+  if (!act) return h("span", { className: "ui-console-subject" }, r.subject);
+  const go = (e) => { e.preventDefault(); e.stopPropagation(); act(); };
+  return h("span", { className: "ui-console-subject" }, h("button", { type: "button", className: "ui-console-subject-link", onClick: go, onKeyDown: (e) => { if (e.key === " ") e.stopPropagation(); } }, r.subject));
+};
+const eventCells = (subjectAction) => (r) => h(Fragment, null, time(r.time),
   h("span", { className: "ui-console-actor" }, r.actor || "–", r.source ? h("span", { className: "ui-console-source" }, r.source) : null),
-  h("code", null, r.type), h("span", { className: "ui-console-subject" }, r.subject), h("span", { className: "ui-pill", "data-tone": r.tone }, r.result));
+  h("code", null, r.type), subjectCell(r, subjectAction), h("span", { className: "ui-pill", "data-tone": r.tone }, r.result));
 const logCells = (r) => h(Fragment, null, time(r.time),
   h("span", { className: "ui-console-level", "data-level": levelOf(r.level) }, r.level),
   h("span", { className: "ui-console-actor" }, r.actor || "–"), h("span", { className: "ui-console-message" }, r.message));
 
-export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = "/api/logs", open = openStream, names = [], tab: first = "events", locked = {}, keep = 1000, countEvery = 3000, label = "Console" }) {
+export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = "/api/logs", open = openStream, names = [], tab: first = "events", locked = {}, keep = 1000, countEvery = 3000, label = "Console", subjectAction }) {
   const id = useId().replace(/:/g, "");
   const [tab, setTab] = useState(first);
   const [events, eventsState, eventsTotal, clearEvents] = useFeed(open, eventsUrl, eventRow, keep, locked.events, names);
@@ -222,7 +229,7 @@ export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = 
       tabs.map(([t, name]) => h("button", { key: t, id: `${id}-${t}-tab`, className: "ui-tab", role: "tab", type: "button", "aria-controls": `${id}-${t}`, "aria-selected": String(tab === t), tabIndex: tab === t ? undefined : -1, onClick: () => setTab(t) }, name))),
     tab === "events"
       ? h(Feed, { key: "events", id: `${id}-events`, tab: "events", name: "Events", rows: events, state: eventsState, total: eventsTotal, paused: eventsPaused, setPaused: setEventsPaused, clear: clearEvents,
-        locked: locked.events, countEvery, ...eventsPanel, columns: ["Time", "Actor", "Type", "Subject", "Result"], cells: eventCells })
+        locked: locked.events, countEvery, ...eventsPanel, columns: ["Time", "Actor", "Type", "Subject", "Result"], cells: eventCells(subjectAction) })
       : h(Feed, { key: "logs", id: `${id}-logs`, tab: "logs", name: "Logs", rows: logs, state: logsState, total: logsTotal, paused: logsPaused, setPaused: setLogsPaused, clear: clearLogs,
         locked: locked.logs, countEvery, ...logsPanel, columns: ["Time", "Level", "Actor", "Message"], cells: logCells }));
 }
