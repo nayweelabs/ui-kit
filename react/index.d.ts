@@ -227,3 +227,28 @@ export function PreviewBanner(props: Build): ReactElement | null;
 export function Footer(props: FooterProps): ReactElement;
 export function Rail(props: { groups?: RailGroup[] }): ReactElement;
 export function Shell(props: ShellProps): ReactElement;
+
+/** A stream as EventsConsole reads it: what the browser's EventSource gives. */
+// Its handlers take any event, as the browser's EventSource types each by its own.
+export interface ConsoleStream { onopen: ((e: any) => void) | null; onmessage: ((m: any) => void) | null; onerror: ((e: any) => void) | null; readonly readyState: number; close(): void }
+export interface EventsConsoleProps {
+  /** GET /api/events with ?replay=, a CloudEvent (contracts event/v2) per message; default /api/events?replay=200. */
+  eventsUrl?: string;
+  /** GET /api/logs, a log record (contracts mankit/v5 log-record) per message; default /api/logs. */
+  logsUrl?: string;
+  /** Opens a stream; default openStream, the browser's EventSource with the page's cookie. */
+  open?: (url: string) => ConsoleStream;
+  tab?: "events" | "logs";
+  /** A tab the license keeps closed opens no stream and says what unlocks it: true for the kit's words, or the app's own. */
+  locked?: { events?: boolean | string; logs?: boolean | string };
+  /** The most rows each tab keeps; default 1000. */
+  keep?: number;
+  label?: string;
+}
+export interface ConsoleEventRow { id: string; time: string; actor: string; source: string; type: string; subject: string; result: string; tone: Tone; raw: unknown }
+export interface ConsoleLogRow { id: string; time: string; level: string; number: number; actor: string; message: string; raw: unknown }
+/** The console like a browser's devtools: Events and Logs, each live with filters, Pause and Continue. */
+export function EventsConsole(props: EventsConsoleProps): ReactElement;
+export function openStream(url: string): ConsoleStream;
+export function eventRow(e: Record<string, unknown>): ConsoleEventRow;
+export function logRow(r: Record<string, unknown>): ConsoleLogRow;
