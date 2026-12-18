@@ -239,14 +239,18 @@ export interface EventsConsoleProps {
   /** Opens a stream; default openStream, the browser's EventSource with the page's cookie. */
   open?: (url: string) => ConsoleStream;
   tab?: "events" | "logs";
-  /** A tab the license keeps closed opens no stream and says what unlocks it: true for the kit's words, or the app's own. */
+  /** `event:` names to read besides unnamed messages; mankit's streams name none. */
+  names?: string[];
+  /** A tab the license keeps closed opens no stream and says so: true for the kit's words ("Your license doesn't include this."), or the app's own, such as the tier that opens it. */
   locked?: { events?: boolean | string; logs?: boolean | string };
   /** The most rows each tab keeps; default 1000. */
   keep?: number;
+  /** How often, in ms, the count (a live region) may change while the list follows; default 3000. */
+  countEvery?: number;
   label?: string;
 }
 export interface ConsoleEventRow { id: string; time: string; actor: string; source: string; type: string; subject: string; result: string; tone: Tone; raw: unknown }
-export interface ConsoleLogRow { id: string; time: string; level: string; number: number; actor: string; message: string; raw: unknown }
+export interface ConsoleLogRow { id: string; time: string; level: string; tone?: Tone; number: number; actor: string; message: string; raw: unknown }
 /** The console like a browser's devtools: Events and Logs, each live with filters, Pause and Continue. */
 export function EventsConsole(props: EventsConsoleProps): ReactElement;
 export function openStream(url: string): ConsoleStream;
