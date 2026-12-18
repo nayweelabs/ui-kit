@@ -231,6 +231,8 @@ export function Shell(props: ShellProps): ReactElement;
 /** A stream as EventsConsole reads it: what the browser's EventSource gives. */
 // Its handlers take any event, as the browser's EventSource types each by its own.
 export interface ConsoleStream { onopen: ((e: any) => void) | null; onmessage: ((m: any) => void) | null; onerror: ((e: any) => void) | null; readonly readyState: number; close(): void }
+/** A feed of messages, as the console reads one: it calls the handlers and gives back how to stop. */
+export type ConsoleSource = (on: { message: (m: { data: string; lastEventId?: string }) => void; open: () => void; error: (closed: boolean) => void }) => () => void;
 export interface EventsConsoleProps {
   /** GET /api/events with ?replay=, a CloudEvent (contracts event/v2) per message; default /api/events?replay=200. */
   eventsUrl?: string;
@@ -248,8 +250,10 @@ export interface EventsConsoleProps {
   /** How often, in ms, the count (a live region) may change while the list follows; default 3000. */
   countEvery?: number;
   label?: string;
-  /** An action for an event's subject, such as selecting its thing on the board; given one, the subject is a button that runs it, labelled with `label` ("Select fern-1 on the board"), else "Open <subject>". Undefined leaves the subject as text. */
-  subjectAction?: (row: ConsoleEventRow) => (() => void) | { run: () => void; label: string } | undefined;
+  /** An action for an event's subject, such as selecting its thing on the board; given one, the subject is a button that runs it, labelled with `label` ("Select fern-1 on the board"), else "Open <subject>". The label must hold the subject's text as shown, so a reader who says what they see can press it (WCAG label in name). Undefined leaves the subject as text. */
+  subjectAction?: (row: ConsoleEventRow) => (() => void) | { run: () => void; label: string; text?: string; title?: string } | undefined;
+  /** A source for a tab in place of a stream of the console's own, such as one the app already reads; a tab's source runs only while the tab is shown. */
+  sources?: { events?: ConsoleSource; logs?: ConsoleSource };
 }
 export interface ConsoleEventRow { id: string; time: string; actor: string; source: string; type: string; subject: string; result: string; tone: Tone; raw: unknown }
 export interface ConsoleLogRow { id: string; time: string; level: string; tone?: Tone; number: number; actor: string; message: string; raw: unknown }
