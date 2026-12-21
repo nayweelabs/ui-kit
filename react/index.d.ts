@@ -142,7 +142,9 @@ export interface YamlEditorSource { values?: (path: (string | number)[]) => Sugg
  * Markdown (contentMediaType text/markdown or format markdown), text/plain-multiline and a value with a new line are a growing text area, written as a block scalar; a field keeps its shape while it is typed in.
  * source is the app's own data (values, keys, icons, summary). values is the older form of source.values and keeps working; source.values wins when both are given.
  * actions are the app's own controls, drawn at the right end of the head row after the Form/YAML switch; the head's title is in mono when it is the file's name, and an envelope's kind and apiVersion stand before the switch.
- * onDirty is told whether the text differs from the text the editor was given or last saved, each time that changes, so the app can ask before it closes the editor. */
+ * onDirty is told whether the text differs from the text the editor was given or last saved, each time that changes, so the app can ask before it closes the editor.
+ * readOnly shows the text without letting it change: the YAML text area takes no typing, paste, cut or Ctrl/Cmd+/ comment (folds still open and close), no suggestions open,
+ * the Form's fields are read only with no add, remove or clear, and Save, Save again and Cancel are not drawn; note, under the head, can say why. */
 /**
  * The YAML view colours the text, folds blocks (the gutter's buttons, or Ctrl/Cmd+Alt+[ on the caret's block and Ctrl/Cmd+Alt+] on a folded line)
  * and comments the selected lines out and back in (Ctrl/Cmd+/).
@@ -163,7 +165,7 @@ export interface YamlEditorProps { id?: string; title: string; path?: string; na
   schema?: (kind: string) => Promise<SchemaBundle | undefined>; check?: (text: string, kind?: string) => Promise<DocumentProblem[] | undefined>;
   source?: YamlEditorSource; values?: (path: (string | number)[]) => Suggestion[] | undefined;
   actions?: ReactNode; onDirty?: (dirty: boolean) => void;
-  onSave?: (text: string, replaces: string) => SaveAnswer | Promise<SaveAnswer>; onReload?: () => SaveAnswer | Promise<SaveAnswer>; busy?: boolean; note?: ReactNode; children?: ReactNode }
+  onSave?: (text: string, replaces: string) => SaveAnswer | Promise<SaveAnswer>; onReload?: () => SaveAnswer | Promise<SaveAnswer>; busy?: boolean; readOnly?: boolean; note?: ReactNode; children?: ReactNode }
 export interface LocationsProps { home?: string; items?: Location[] }
 export interface DrawerProps { id: string; title: string; open?: boolean; onClose?: () => void; children?: ReactNode }
 export interface LightDetail { label: string; value: string }
