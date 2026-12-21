@@ -375,3 +375,37 @@ test("a subject's action may show its own text and tooltip, the label holding th
   assert.equal(m.box.querySelector(".ui-console-line code").title, "shop.bed.planted");
   m.done();
 });
+
+test("a stream that dropped and opens again says it is connecting until it is live", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open });
+  const state = () => m.box.querySelector(".ui-console-state").textContent;
+  await act(async () => s.opened[E].onopen());
+  assert.equal(state(), "Live");
+  await act(async () => s.opened[E].onerror());
+  assert.equal(state(), "Connecting…");
+  await act(async () => s.opened[E].onopen());
+  assert.equal(state(), "Live");
+  // Back to the events tab after the logs tab opens its stream anew: connecting until it speaks.
+  await click(m.box.querySelectorAll("[role=tab]")[1]);
+  await click(m.box.querySelectorAll("[role=tab]")[0]);
+  assert.equal(state(), "Connecting…");
+  m.done();
+});
+
+test("a new source the app gives is subscribed to and the old one stopped, connecting until the new one speaks", async () => {
+  const stops = [], feeds = [];
+  const source = (name) => (on) => { feeds.push(on); return () => stops.push(name); };
+  const m = await mount({ sources: { events: source("first") } });
+  const state = () => m.box.querySelector(".ui-console-state").textContent;
+  await act(async () => feeds[0].open());
+  assert.equal(state(), "Live");
+  await m.draw({ sources: { events: source("second") } });
+  assert.deepEqual(stops, ["first"]);
+  assert.equal(feeds.length, 2);
+  assert.equal(state(), "Connecting…");
+  await act(async () => feeds[1].open());
+  assert.equal(state(), "Live");
+  m.done();
+  assert.deepEqual(stops, ["first", "second"]);
+});
