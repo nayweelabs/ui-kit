@@ -101,7 +101,11 @@ export interface ConfigFile { path: string; text: string; version: string; hidde
 /** One problem of a refused save: its detail and its line, 0 when it names none. */
 export interface LineError { line?: number; detail: string }
 /** Without file or problem the section reads GET /api/config itself; errors and changed (its detail) draw a refused save, as the Go partial's cases do. file, problem, errors and changed are read once, when the section mounts: a later change of them redraws nothing. kind is the config file's kind (default Config; with an apiVersion as <apiVersion>:<kind>), as config.yaml has no header. When the app answers GET /api/schemas?kind=<kind>, the text is checked by the server as it is typed, Save is off while that check finds problems, and the caret's place shows notes and suggestions from the schema; a Form/YAML switch draws the same text as fields from the schema. */
-export interface ConfigEditorProps extends CliOnlyProps { id?: string; kind?: string; file?: ConfigFile; problem?: string; errors?: LineError[]; changed?: string; onSaved?: (file: ConfigFile) => void }
+export interface ConfigEditorProps extends CliOnlyProps { id?: string; kind?: string; file?: ConfigFile; problem?: string; errors?: LineError[]; changed?: string; onSaved?: (file: ConfigFile) => void;
+  /** The app's own controls at the right of the head, such as a close button. */
+  actions?: ReactNode;
+  /** Told whether the text differs from the text given or last saved, each time that changes, so the app can ask before it closes the editor. */
+  onDirty?: (dirty: boolean) => void }
 /** A place a refused save names: its line, 0 or left out when it names none. */
 export interface SavePlace { line?: number; path?: string }
 /** One problem of a 400 (contracts' Problem): its detail and the places it names. */
@@ -138,7 +142,9 @@ export interface YamlEditorSource { values?: (path: (string | number)[]) => Sugg
  * Markdown (contentMediaType text/markdown or format markdown), text/plain-multiline and a value with a new line are a growing text area, written as a block scalar; a field keeps its shape while it is typed in.
  * source is the app's own data (values, keys, icons, summary). values is the older form of source.values and keeps working; source.values wins when both are given.
  * actions are the app's own controls, drawn at the right end of the head row after the Form/YAML switch; the head's title is in mono when it is the file's name, and an envelope's kind and apiVersion stand before the switch.
- * onDirty is told whether the text differs from the text the editor was given or last saved, each time that changes, so the app can ask before it closes the editor. */
+ * onDirty is told whether the text differs from the text the editor was given or last saved, each time that changes, so the app can ask before it closes the editor.
+ * readOnly shows the text without letting it change: the YAML text area takes no typing, paste, cut or Ctrl/Cmd+/ comment (folds still open and close), no suggestions open,
+ * the Form's fields are read only with no add, remove or clear, and Save, Save again and Cancel are not drawn; note, under the head, can say why. */
 /**
  * The YAML view colours the text, folds blocks (the gutter's buttons, or Ctrl/Cmd+Alt+[ on the caret's block and Ctrl/Cmd+Alt+] on a folded line)
  * and comments the selected lines out and back in (Ctrl/Cmd+/).
@@ -159,7 +165,7 @@ export interface YamlEditorProps { id?: string; title: string; path?: string; na
   schema?: (kind: string) => Promise<SchemaBundle | undefined>; check?: (text: string, kind?: string) => Promise<DocumentProblem[] | undefined>;
   source?: YamlEditorSource; values?: (path: (string | number)[]) => Suggestion[] | undefined;
   actions?: ReactNode; onDirty?: (dirty: boolean) => void;
-  onSave?: (text: string, replaces: string) => SaveAnswer | Promise<SaveAnswer>; onReload?: () => SaveAnswer | Promise<SaveAnswer>; busy?: boolean; note?: ReactNode; children?: ReactNode }
+  onSave?: (text: string, replaces: string) => SaveAnswer | Promise<SaveAnswer>; onReload?: () => SaveAnswer | Promise<SaveAnswer>; busy?: boolean; readOnly?: boolean; note?: ReactNode; children?: ReactNode }
 export interface LocationsProps { home?: string; items?: Location[] }
 export interface DrawerProps { id: string; title: string; open?: boolean; onClose?: () => void; children?: ReactNode }
 export interface LightDetail { label: string; value: string }

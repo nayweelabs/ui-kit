@@ -623,8 +623,9 @@ async function readConfig() {
 // shows its detail with Save again and Reload; any other problem shows its detail. A saved file is drawn from the answer and handed to onSaved. Reload reads the file again, asking first when the text was edited.
 // errors and changed (its detail) draw a refused save, as the Go partial's cases do. file, problem, errors and changed are read once, when the section mounts.
 // When GET /api/commands says config apply is CLI only (commands, when given, is that answer's data), Save is disabled and a line says to run it in a terminal with the app's command; the text stays readable.
+// actions are the app's own controls at the right of the head and onDirty is told whether the text was edited, as the YamlEditor takes them.
 // config.yaml is headerless, so its schema is asked by kind (default Config, in the version the app writes) at the app's schema route, as the YamlEditor asks any document.
-export function ConfigEditor({ id = "config-file", kind = "Config", file: given, problem: failed, errors = [], changed = "", onSaved, commands }) {
+export function ConfigEditor({ id = "config-file", kind = "Config", file: given, problem: failed, errors = [], changed = "", onSaved, commands, actions, onDirty }) {
   const [file, setFile] = useState(given || null);
   const [problem, setProblem] = useState(failed || "");
   const gate = useGate(id + "-ask");
@@ -640,7 +641,7 @@ export function ConfigEditor({ id = "config-file", kind = "Config", file: given,
     if (!given && !failed) read();
   }, []);
   if (!file) {
-    return h("section", { className: "ui-config", "aria-label": "Config file" }, editorHead("Config file"),
+    return h("section", { className: "ui-config", "aria-label": "Config file" }, editorHead("Config file", undefined, false, actions),
       problem ? h(Fragment, null, h("div", { className: "ui-box", "data-tone": "bad", role: "alert" }, problem),
         h("div", { className: "ui-config-acts" }, h("button", { className: "ui-btn", type: "button", onClick: read }, "Reload"))) : h(Skeleton, { shape: "rows", lines: 6 }));
   }
@@ -659,7 +660,7 @@ export function ConfigEditor({ id = "config-file", kind = "Config", file: given,
       resolve({ text: saved.text });
     } }));
   return h(YamlEditor, { id, title: "Config file", path: file.path, name: "config.yaml", what: "the config file", text: file.text, kind, errors, changed,
-    onSave: save, onReload: read, busy: !!gate.busy, saveOff: applyOnly ? id + "-cli" : undefined,
+    onSave: save, onReload: read, busy: !!gate.busy, actions, onDirty, saveOff: applyOnly ? id + "-cli" : undefined,
     note: h(Fragment, null, "Secret values show as ", h("code", null, file.hidden), ". Leave one as it is and its value is kept; type over it to change it."),
     top: h(Fragment, null, h("noscript", null, h("p", { className: "ui-config-note" }, "Saving the config file needs JavaScript.")), h("input", { type: "hidden", name: "version", value: file.version })),
     after: applyOnly ? h(CliOnly, { id: id + "-cli", cli, cmd: "config apply" }) : null }, gate.dialog);

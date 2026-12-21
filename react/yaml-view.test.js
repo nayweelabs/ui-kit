@@ -1,6 +1,7 @@
 // Tests the YAML view of YamlEditor in a browser-like DOM (jsdom): its colours, Ctrl+/ comments and folds, as a user sees and drives them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 
 const dom = new JSDOM("<!doctype html><body></body>", { url: "http://localhost/" });
@@ -235,4 +236,14 @@ test("deleting across a fold deletes what it was standing in front of", async ()
   assert.equal(m.area.value, COMMENTED.slice(0, SPEC - 1).join("\n") + "\n");
   assert.deepEqual(foldButtons(m), []);
   m.done();
+});
+
+test("the colours are drawn over the text area, so a selected line's letters show over its fill in light and dark", () => {
+  const css = readFileSync(new URL("../css/kit.css", import.meta.url), "utf8");
+  const rule = (sel) => (css.match(new RegExp("(?:^|})" + sel.replace(/[.+:]/g, "\\$&") + "\\{([^}]*)\\}", "m")) || [])[1] || "";
+  assert.match(rule(".ui-config-hl"), /z-index:1/, "the colour layer stands over the text area");
+  assert.match(rule(".ui-config-hl"), /pointer-events:none/, "and lets every press through to it");
+  assert.doesNotMatch(rule(".ui-config-hl"), /background/, "with no fill of its own, so the selection shows under its letters");
+  assert.doesNotMatch(rule(".ui-yh-fold"), /background/, "a folded line's chip lets the selection show through too");
+  assert.match(rule(".ui-config-hl+.ui-config-text::selection"), /color:transparent/, "the text area's own letters stay clear when selected");
 });
