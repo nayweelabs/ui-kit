@@ -641,7 +641,7 @@ export function ConfigEditor({ id = "config-file", kind = "Config", file: given,
     if (!given && !failed) read();
   }, []);
   if (!file) {
-    return h("section", { className: "ui-config", "aria-label": "Config file" }, editorHead("Config file"),
+    return h("section", { className: "ui-config", "aria-label": "Config file" }, editorHead("Config file", undefined, false, actions),
       problem ? h(Fragment, null, h("div", { className: "ui-box", "data-tone": "bad", role: "alert" }, problem),
         h("div", { className: "ui-config-acts" }, h("button", { className: "ui-btn", type: "button", onClick: read }, "Reload"))) : h(Skeleton, { shape: "rows", lines: 6 }));
   }
