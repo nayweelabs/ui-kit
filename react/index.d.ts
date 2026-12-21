@@ -252,7 +252,7 @@ export interface EventsConsoleProps {
   label?: string;
   /** An action for an event's subject, such as selecting its thing on the board; given one, the subject is a button that runs it, labelled with `label` ("Select fern-1 on the board"), else "Open <subject>". The label must hold the subject's text as shown, so a reader who says what they see can press it (WCAG label in name). Undefined leaves the subject as text. */
   subjectAction?: (row: ConsoleEventRow) => (() => void) | { run: () => void; label: string; text?: string; title?: string } | undefined;
-  /** A source for a tab in place of a stream of the console's own, such as one the app already reads; a tab's source runs only while the tab is shown. */
+  /** A source for a tab in place of a stream of the console's own, such as one the app already reads; a tab's source runs only while the tab is shown. Keep each source the same between renders (define it outside the component or memoize it): a new function each render reconnects each time. A changed source keeps the rows already shown; Clear empties them. */
   sources?: { events?: ConsoleSource; logs?: ConsoleSource };
 }
 export interface ConsoleEventRow { id: string; time: string; actor: string; source: string; type: string; subject: string; result: string; tone: Tone; raw: unknown }

@@ -390,6 +390,7 @@ test("a stream that dropped and opens again says it is connecting until it is li
   await click(m.box.querySelectorAll("[role=tab]")[1]);
   await click(m.box.querySelectorAll("[role=tab]")[0]);
   assert.equal(state(), "Connecting…");
+  assert.equal(s.times[E], 2);
   m.done();
 });
 
@@ -404,6 +405,10 @@ test("a new source the app gives is subscribed to and the old one stopped, conne
   assert.deepEqual(stops, ["first"]);
   assert.equal(feeds.length, 2);
   assert.equal(state(), "Connecting…");
+  // The old source calling back after its swap changes nothing: no old row, no live.
+  await act(async () => { feeds[0].open(); feeds[0].message({ data: JSON.stringify(event(1, "builder-ada", "shop.bed.planted", "fern-1")), lastEventId: "run-1" }); });
+  assert.equal(state(), "Connecting…");
+  assert.equal(rows(m.box).length, 0);
   await act(async () => feeds[1].open());
   assert.equal(state(), "Live");
   m.done();

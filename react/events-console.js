@@ -80,7 +80,10 @@ function useFeed(open, url, row, keep, locked, names, shown, given) {
   useEffect(() => {
     if (locked || !shown || (!url && !given)) return undefined;
     const source = given || streamSource(openRef.current, url, nameList ? nameList.split(" ") : []);
+    // A source stopped may still call back; once stopped it is heard no more.
+    let current = true;
     const take = (m) => {
+      if (!current) return;
       let parsed;
       try {
         parsed = row(JSON.parse(m.data));
@@ -101,7 +104,8 @@ function useFeed(open, url, row, keep, locked, names, shown, given) {
     };
     // Each subscription starts as connecting again, as a reopened stream or a new source has not said it is live.
     setState("connecting");
-    return source({ message: take, open: () => setState("live"), error: (closed) => setState(closed ? "closed" : "connecting") });
+    const stop = source({ message: take, open: () => { if (current) setState("live"); }, error: (closed) => { if (current) setState(closed ? "closed" : "connecting"); } });
+    return () => { current = false; stop(); };
   }, [url, keep, locked, row, nameList, shown, given]);
   const clear = () => {
     seen.current.clear();
