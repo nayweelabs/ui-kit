@@ -471,7 +471,7 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-config-folds>*{display:block;height:1.6em}
 .ui-config-folds button{width:100%;padding:0;border:0;background:none;color:var(--ui-muted);font:inherit;line-height:1.6;cursor:pointer}
 .ui-config-folds button:hover{color:var(--ui-accent)}
-.ui-config-hl{position:absolute;inset:0 0 0 5em;margin:0;padding:8px 10px calc(8px + 4em);overflow:hidden;font:inherit;line-height:inherit;tab-size:2;white-space:pre;color:var(--ui-ink);pointer-events:none}
+.ui-config-hl{position:absolute;inset:0 0 0 5em;margin:0;padding:8px 10px calc(8px + 4em);overflow:hidden;font:inherit;line-height:inherit;tab-size:2;white-space:pre;color:var(--ui-ink);pointer-events:none;z-index:1}
 .ui-yh-key{color:var(--ui-accent)}
 .ui-yh-string,.ui-yh-text{color:var(--ui-good)}
 .ui-yh-number{color:var(--ui-warn)}
