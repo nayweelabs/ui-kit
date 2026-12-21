@@ -113,6 +113,27 @@ test("Save sends PUT {text, version}, asks the Question with the name to type an
   m.done();
 });
 
+test("actions show at the right of the head, and onDirty is true after typing and false after a save", async () => {
+  const sent = door([question.status, question.body], [saved.status, saved.body]);
+  const heard = [];
+  const m = await mount(h(ConfigEditor, { file, actions: h("button", { type: "button", id: "close" }, "\u2715"), onDirty: (d) => heard.push(d) }));
+  const tools = m.box.querySelector(".ui-config-head .ui-config-tools");
+  assert.equal(tools.lastElementChild.id, "close");
+  assert.deepEqual(heard, [false]);
+  await type(m.box.querySelector("textarea"), doorDoc.put.text);
+  assert.deepEqual(heard, [false, true]);
+  const form = m.box.querySelector("form");
+  await press(form, form.querySelector("button[type=submit]"));
+  await settle();
+  const dlg = m.box.querySelector("dialog");
+  await type(dlg.querySelector("input"), "config.yaml");
+  await press(dlg.querySelector("form"), dlg.querySelector("button[value='confirm']"));
+  await settle();
+  assert.equal(sent.length, 2);
+  assert.deepEqual(heard, [false, true, false]);
+  m.done();
+});
+
 test("closing the Question without its yes ends the save: nothing more is sent, the form is free and the next Save asks again", async () => {
   const sent = door([question.status, question.body], [question.status, question.body]);
   const got = [];
