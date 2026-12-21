@@ -1120,6 +1120,8 @@ test("readOnly shows the text without letting it change: the text area and the F
   const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText, readOnly: true, note: "Shown read only.", onSave: (t) => saved.push(t), onReload: () => ({ text: planText }) }));
   const area = m.box.querySelector("textarea");
   assert.equal(area.readOnly, true, "the text area takes no typing, paste or cut");
+  assert.equal(area.getAttribute("aria-keyshortcuts"), "Control+Alt+[ Control+Alt+]", "only the fold keys, which change no text");
+  assert.equal(area.hasAttribute("aria-autocomplete"), false, "no suggestions to offer");
   assert.equal(m.box.querySelector(".ui-config-note").textContent, "Shown read only.");
   assert.equal(saveButton(m), null, "no Save");
   assert.deepEqual([...m.box.querySelectorAll(".ui-config-acts button")].map((b) => b.textContent), ["Reload"], "no Cancel, Reload stays");

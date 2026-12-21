@@ -244,5 +244,6 @@ test("the colours are drawn over the text area, so a selected line's letters sho
   assert.match(rule(".ui-config-hl"), /z-index:1/, "the colour layer stands over the text area");
   assert.match(rule(".ui-config-hl"), /pointer-events:none/, "and lets every press through to it");
   assert.doesNotMatch(rule(".ui-config-hl"), /background/, "with no fill of its own, so the selection shows under its letters");
+  assert.doesNotMatch(rule(".ui-yh-fold"), /background/, "a folded line's chip lets the selection show through too");
   assert.match(rule(".ui-config-hl+.ui-config-text::selection"), /color:transparent/, "the text area's own letters stay clear when selected");
 });

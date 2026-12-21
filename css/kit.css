@@ -478,7 +478,7 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-yh-literal{color:var(--ui-info)}
 .ui-yh-comment{color:var(--ui-muted);font-style:italic}
 .ui-yh-punct,.ui-yh-fold{color:var(--ui-muted)}
-.ui-yh-fold{padding:0 4px;border-radius:var(--ui-radius-sm);background:var(--ui-sunk)}
+.ui-yh-fold{padding:0 4px;border-radius:var(--ui-radius-sm);box-shadow:inset 0 0 0 1px var(--ui-rule)}
 .ui-config-text:focus{outline:2px solid var(--ui-ring);outline-offset:-2px}
 .ui-config-errors{display:grid;gap:4px;margin:0;padding:10px 14px;list-style:none;border-radius:var(--ui-radius-md);background:var(--ui-bad-soft);color:var(--ui-bad);font-size:var(--ui-text-sm)}
 .ui-config-at{padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:600;text-decoration:underline;cursor:pointer}

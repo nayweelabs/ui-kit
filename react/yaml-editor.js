@@ -1152,14 +1152,14 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
         gutterLines,
         // The fold buttons are for the mouse; the keys fold from the text area, so the buttons stay out of the tab order.
         live && foldMarks,
-        // The colours are drawn under a text area whose own letters are clear, so typing, selecting and undo stay the browser's.
+        // The colours are drawn over a text area whose own letters are clear, and take no presses, so typing, selecting and undo stay the browser's.
         // The measure is one run of ten letters, for the popups to find a place in the text.
         live && h("span", { className: "ui-config-measure", "aria-hidden": "true" }, "0000000000"),
         // A line with an error has its value (else its key) underlined.
         live && h("pre", { className: "ui-config-hl", "aria-hidden": "true", ref: lit }, lit$),
         h("textarea", { className: "ui-config-text", id: id + "-text", name: "text", rows: 16, wrap: "off", spellCheck: false, autoComplete: "off", autoCapitalize: "off", "aria-label": name, readOnly: readOnly || undefined,
-          "aria-invalid": errors.length || blocked ? "true" : undefined, "aria-describedby": described, "aria-keyshortcuts": live ? "Control+/ Meta+/ Control+Alt+[ Control+Alt+]" : undefined, value: shown, ref: area,
-          "aria-autocomplete": live && bundle ? "list" : undefined, "aria-controls": open ? id + "-hints" : undefined, "aria-activedescendant": open ? id + "-hint-" + chosen : undefined,
+          "aria-invalid": errors.length || blocked ? "true" : undefined, "aria-describedby": described, "aria-keyshortcuts": live ? (readOnly ? "" : "Control+/ Meta+/ ") + "Control+Alt+[ Control+Alt+]" : undefined, value: shown, ref: area,
+          "aria-autocomplete": live && bundle && !readOnly ? "list" : undefined, "aria-controls": open ? id + "-hints" : undefined, "aria-activedescendant": open ? id + "-hint-" + chosen : undefined,
           onChange: typed, onKeyDown: keys, onSelect: bundle ? track : undefined, onKeyUp: bundle ? track : undefined, onClick: bundle ? track : undefined,
           onFocus: live ? () => setInside(true) : undefined, onBlur: live ? () => { setInside(false); setAsked(false); } : undefined,
           onMouseMove: live && bundle ? pointed : undefined, onMouseLeave: live ? () => setHover(null) : undefined, onScroll: scrolled }),
