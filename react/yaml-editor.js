@@ -444,7 +444,7 @@ function itemOf(v, fallback) {
 }
 
 // Combo is a text field with the app's values in a list under it, each with its swatch and doc: typing narrows the list, the arrows choose, Enter puts the chosen in and Escape closes it.
-function Combo({ id, value, options, described, onValue, ...rest }) {
+function Combo({ id, value, options, described, onValue, readOnly, ...rest }) {
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState(false);
   const [active, setActive] = useState(0);
@@ -459,6 +459,8 @@ function Combo({ id, value, options, described, onValue, ...rest }) {
     setOpen(false);
   };
   const keys = (e) => {
+    // A read-only field offers no values to put in.
+    if (readOnly) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (!showing) return (setOpen(true), setAll(true), setActive(0));
@@ -477,9 +479,9 @@ function Combo({ id, value, options, described, onValue, ...rest }) {
   };
   return h("div", { className: "ui-input ui-combo", ...rest }, swatch ? swatchOf(swatch.swatch) : null, icon ? glyphOf(icon.icon) : null,
     h("input", { id, type: "text", value, role: "combobox", "aria-expanded": String(showing), "aria-controls": showing ? id + "-values" : undefined, "aria-autocomplete": "list", "aria-activedescendant": showing ? id + "-value-" + chosen : undefined,
-      "aria-describedby": described, spellCheck: false, autoComplete: "off", onKeyDown: keys, onBlur: () => setOpen(false),
+      "aria-describedby": described, readOnly: readOnly || undefined, spellCheck: false, autoComplete: "off", onKeyDown: keys, onBlur: () => setOpen(false),
       onChange: (e) => { onValue(e.target.value); setOpen(true); setAll(false); setActive(0); } }),
-    h("button", { className: "ui-combo-open", type: "button", tabIndex: -1, "aria-label": "Show the values", onMouseDown: (e) => e.preventDefault(), onClick: () => { setOpen(!showing); setAll(true); setActive(0); } }, "\u25be"),
+    readOnly ? null : h("button", { className: "ui-combo-open", type: "button", tabIndex: -1, "aria-label": "Show the values", onMouseDown: (e) => e.preventDefault(), onClick: () => { setOpen(!showing); setAll(true); setActive(0); } }, "\u25be"),
     showing ? h("ul", { className: "ui-combo-list", id: id + "-values", role: "listbox", "aria-label": "Values" }, list.map((o, i) => h("li", { key: i, id: id + "-value-" + i, role: "option", "aria-selected": String(i === chosen),
       onMouseDown: (e) => e.preventDefault(), onClick: () => take(o) }, o.swatch ? swatchOf(o.swatch) : null, o.icon ? glyphOf(o.icon) : null, h("code", null, o.value), o.label && o.label !== o.value ? h("span", null, o.label) : null,
     o.doc ? h("span", { className: "ui-combo-doc" }, o.doc) : null))) : null);
@@ -488,8 +490,8 @@ function Combo({ id, value, options, described, onValue, ...rest }) {
 // DocumentForm draws the text as fields from its schema, each section a card headed by its title with its YAML key at the right; every change goes into the text through yaml's Document, so comments and order stay.
 // values(path) gives the app's suggestions for a place whose schema lists no values; keys(path) the keys the app knows there, icons(path) a section's header glyph, summary(path, value) a list item's row.
 // A document of apiVersion, kind and spec (an envelope) shows spec's sections at the top, its fixed apiVersion and kind in the top line and metadata after them.
-// A section is short: only its written and required fields are rows, and one "+ add a field" offers the rest.
-function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, summary, onText }) {
+// A section is short: only its written and required fields are rows, and one "+ add a field" offers the rest. A locked form changes nothing: its fields are read only and it offers no add, remove or clear.
+function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, summary, onText, locked }) {
   const [naming, setNaming] = useState({ at: "", key: "" });
   // offering is the section whose "+ add a field" list is open; editing the text field being typed in, which stays a row while emptied so it is not lost mid-word.
   const [offering, setOffering] = useState("");
@@ -521,6 +523,7 @@ function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, su
   const envelope = ["apiVersion", "kind", "spec"].every((k) => facts(at([])).names.includes(k));
   const topPath = envelope ? ["spec"] : [];
   const change = (write) => {
+    if (locked) return;
     const next = parseDocument(text, { customTags: [asTyped] });
     write(next);
     onText(String(next));
@@ -603,7 +606,7 @@ function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, su
     // A written key its parent does not require is removed only by its row's Remove; a list item, a choice (its Clear) and a section are not.
     const parentSaid = path.length ? facts(at(path.slice(0, -1))) : null;
     const removable = parentSaid && typeof path[path.length - 1] === "string" && !parentSaid.required.has(path[path.length - 1]) && node !== undefined && ["text", "colour", "switch"].includes(kind);
-    const removeOf = () => (removable ? h("button", { type: "button", className: "ui-form-remove", title: "Remove", "aria-label": "Remove " + title, onClick: () => remove(path) }, "\u2715") : null);
+    const removeOf = () => (removable && !locked ? h("button", { type: "button", className: "ui-form-remove", title: "Remove", "aria-label": "Remove " + title, onClick: () => remove(path) }, "\u2715") : null);
     const field = (...control) => h("div", { key: fid, className: "ui-field ui-form-row" }, h("label", { htmlFor: fid, id: fid + "-label" }, title), keyOf(path, numbered, undefined, title), ...control, removeOf(), hint, more);
     // A section or list written as another shape is not the form's to overwrite, so it is shown with no fields, as a choice shows a value it does not know.
     const asWritten = (fits) => (unset(node) || fits(node) ? null : h("span", { className: "ui-hint" }, "As written in YAML; edit it there."));
@@ -624,7 +627,7 @@ function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, su
       const where = JSON.stringify(path);
       const asking = naming.at === where;
       const named = naming.key.trim();
-      const adding = kept || !isMapOf(list) ? null : asking
+      const adding = kept || locked || !isMapOf(list) ? null : asking
         ? h("div", { className: "ui-form-adding" }, h("div", { className: "ui-input" }, h("input", { type: "text", value: naming.key, "aria-label": "Key to add to " + title, autoFocus: true, spellCheck: false, autoComplete: "off",
           onChange: (e) => setNaming({ at: where, key: e.target.value }),
           // Enter in the key adds it, as a form would; the editor's own form must not take it for Save.
@@ -649,7 +652,7 @@ function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, su
       const named$ = same(path, topPath) ? (envelope ? name : titleOf(list) || name) : title || name;
       const open$ = offering === where;
       // Escape anywhere in it and the focus leaving it close the list.
-      const more$ = kept || !unwritten.length ? [] : [h("div", { key: "more", className: "ui-form-add ui-form-more",
+      const more$ = kept || locked || !unwritten.length ? [] : [h("div", { key: "more", className: "ui-form-add ui-form-more",
         onKeyDown: (e) => { if (open$ && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOffering(""); } },
         onBlur: (e) => { if (open$ && !e.currentTarget.contains(e.relatedTarget)) setOffering(""); } },
         h(Button, { label: "+ add a field", variant: "quiet", size: "sm", "aria-label": "Add a field to " + named$, "aria-expanded": String(open$), "aria-controls": open$ ? listId : undefined, onClick: () => setOffering(open$ ? "" : where) }),
@@ -694,12 +697,12 @@ function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, su
           on ? place([...path, i], named(i), true) : null);
       }) : kept || items.map((_, i) => place([...path, i], named(i), true));
       return card(fid, path, title, keyOf(path, numbered, kept ? undefined : items.length, title), about, shown,
-        kept ? null : h("div", { className: "ui-form-add" }, h(Button, { label: addOf(titleOf(next), path[path.length - 1]), variant: "quiet", size: "sm", "aria-label": "Add to " + title,
+        kept || locked ? null : h("div", { className: "ui-form-add" }, h(Button, { label: addOf(titleOf(next), path[path.length - 1]), variant: "quiet", size: "sm", "aria-label": "Add to " + title,
           onClick: () => { add(path, blank(next)); if (rowed) { setOpened({ ...opened, [where]: { i: items.length, n: items.length + 1 } }); fresh.current = fid + "-" + items.length + "-row"; } } })));
     }
     if (kind === "switch") {
       const on = isScalar(node) && node.value === true;
-      return field(h("button", { className: "ui-license-switch", type: "button", role: "switch", id: fid, "aria-checked": String(on), "aria-describedby": described, onClick: () => put(path, !on) }));
+      return field(h("button", { className: "ui-license-switch", type: "button", role: "switch", id: fid, "aria-checked": String(on), "aria-describedby": described, disabled: locked || undefined, onClick: () => put(path, !on) }));
     }
     if (kind === "choice") {
       const chosen = isScalar(node) ? said.values.findIndex((v) => v === node.value) : -1;
@@ -722,12 +725,12 @@ function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, su
           other ? h("button", { type: "button", role: "radio", "aria-checked": "true", disabled: true, title: "Not one of the schema's values" }, isScalar(node) ? value : "as written in YAML") : null,
           said.values.map((v, i) => {
             const shown = stringify(v).trimEnd();
-            return h("button", { key: i, type: "button", role: "radio", "aria-checked": String(i === chosen), tabIndex: i === Math.max(chosen, 0) ? 0 : -1, "data-value": shown,
+            return h("button", { key: i, type: "button", role: "radio", "aria-checked": String(i === chosen), tabIndex: i === Math.max(chosen, 0) ? 0 : -1, "data-value": shown, disabled: locked || undefined,
               onClick: () => (i === chosen ? undefined : put(path, v)) }, shown);
           })),
-        !unset(node) && !constant ? h(Button, { label: "Clear", variant: "quiet", size: "sm", "aria-label": "Clear " + title, onClick: () => remove(path) }) : null));
+        !unset(node) && !constant && !locked ? h(Button, { label: "Clear", variant: "quiet", size: "sm", "aria-label": "Clear " + title, onClick: () => remove(path) }) : null));
       }
-      return field(h("select", { className: "ui-select", id: fid, "aria-describedby": described, value: other ? "other" : chosen < 0 ? "" : String(chosen),
+      return field(h("select", { className: "ui-select", id: fid, "aria-describedby": described, disabled: locked || undefined, value: other ? "other" : chosen < 0 ? "" : String(chosen),
         onChange: (e) => (e.target.value === "" ? remove(path) : put(path, said.values[Number(e.target.value)])) },
       h("option", { value: "" }, "Not set"),
       // A value the schema does not list stays shown as written; the server's check says what is wrong with it.
@@ -746,14 +749,14 @@ function DocumentForm({ id, name, text, bundle, values, keys: appKeys, icons, su
     const longNow = kind === "text" && !offered.length && (value.includes("\n") || list.some(({ s }) => longTypes.includes(s.contentMediaType) || s.format === "markdown"));
     const long = editing === here$ ? wasLong.current : longNow;
     const typing = { onFocus: () => { if (editing !== here$) wasLong.current = longNow; setEditing(here$); }, onBlur: () => setEditing("") };
-    const input = long ? h("div", { className: "ui-input ui-form-long", ...typing }, h("textarea", { id: fid, value, rows: Math.max(3, value.split("\n").length), "aria-describedby": described, spellCheck: false, autoComplete: "off", onChange: (e) => write(e.target.value) }))
-      : offered.length ? h(Combo, { id: fid, value, options: offered, described, onValue: write, ...typing })
-      : h("div", { className: "ui-input", ...typing }, h("input", { id: fid, type: "text", value, "aria-describedby": described, spellCheck: false, autoComplete: "off", onChange: (e) => write(e.target.value) }));
+    const input = long ? h("div", { className: "ui-input ui-form-long", ...typing }, h("textarea", { id: fid, value, rows: Math.max(3, value.split("\n").length), "aria-describedby": described, readOnly: locked || undefined, spellCheck: false, autoComplete: "off", onChange: (e) => write(e.target.value) }))
+      : offered.length ? h(Combo, { id: fid, value, options: offered, described, readOnly: locked, onValue: write, ...typing })
+      : h("div", { className: "ui-input", ...typing }, h("input", { id: fid, type: "text", value, "aria-describedby": described, readOnly: locked || undefined, spellCheck: false, autoComplete: "off", onChange: (e) => write(e.target.value) }));
     if (kind === "colour") {
       const short = /^#[0-9a-f]{3}$/i.test(value) ? "#" + [...value.slice(1)].map((c) => c + c).join("") : value;
       // A picker always holds a colour, so one it cannot show (none set) is drawn empty rather than as black.
       const shown = hexColour.test(short);
-      return field(h("div", { className: "ui-check" }, h("input", { type: "color", className: "ui-config-colour", "data-empty": shown ? undefined : "", value: shown ? short : "#000000", "aria-label": title + " colour", onChange: (e) => put(path, e.target.value) }), input));
+      return field(h("div", { className: "ui-check" }, h("input", { type: "color", className: "ui-config-colour", "data-empty": shown ? undefined : "", disabled: locked || undefined, value: shown ? short : "#000000", "aria-label": title + " colour", onChange: (e) => put(path, e.target.value) }), input));
     }
     return field(input);
   };
@@ -784,8 +787,9 @@ function fixedOf(bundle, text) {
 // keys(path) adds the keys the app knows for a place to the schema's, icons(path) gives a Form section's header glyph, and actions are the app's own controls at the right of the head.
 // note, top, after and children are the app's own lines: under the head, first in the form, after the buttons, and after the form; saveOff names the line that says why Save is off.
 // errors and changed are ConfigEditor's: a refused save drawn as the Go partial's cases do.
+// readOnly shows the text without letting it change: the text area and the Form take no edits, no suggestions open, and Save, Save again and Cancel are not drawn; note can say why.
 export function YamlEditor({ id = "document", title, path, name, what = name, text: given = "", schemas = "/api/schemas", schema: schemaFn, check: checkFn, kind, form: formOn = true, onSave, onReload, busy: held,
-  source = {}, values: looseValues, actions, onDirty, note, top, after, saveOff, errors: refused = [], changed: stale = "", children }) {
+  source = {}, values: looseValues, actions, onDirty, note, top, after, saveOff, readOnly = false, errors: refused = [], changed: stale = "", children }) {
   const values = source.values || looseValues;
   const { keys: appKeys, icons, summary } = source;
   const [base, setBase] = useState(given);
@@ -875,7 +879,7 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   const busy = held === undefined ? saving : held;
   const save = async (e) => {
     e.preventDefault();
-    if (busy || saveOff || blocked || !onSave) return;
+    if (busy || saveOff || blocked || !onSave || readOnly) return;
     // Save again leaves with its box, so the focus goes to the text rather than to nowhere.
     if (changed && area.current) area.current.focus();
     setRefusal({ text: "", errors: [] });
@@ -952,7 +956,7 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   }, [read, showing, textCaret, values, appKeys]);
   // A suggestion that is already what was typed offers nothing, and would take Enter from the new line.
   const offers = here ? here.suggestions.filter((sg) => sg.insert.trim() !== here.word) : [];
-  const open = live && asked && offers.length > 0;
+  const open = live && asked && !readOnly && offers.length > 0;
   const chosen = open ? Math.min(active, offers.length - 1) : 0;
   const pick = (s) => {
     // The caret's line is shown, so a suggestion moves the caret by the same amount in both texts.
@@ -971,6 +975,7 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
     setChanged("");
   };
   const edit = (next) => {
+    if (readOnly) return;
     const got = foldedEdit(text, folds, next);
     setText(got.text);
     setFolds(got.folds);
@@ -1009,6 +1014,7 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
     const box = e.currentTarget;
     if (e.key === "/" && !e.altKey) {
       e.preventDefault();
+      if (readOnly) return;
       const got = toggleComment(shown, box.selectionStart, box.selectionEnd);
       moveTo.current = [got.selStart, got.selEnd];
       edit(got.text);
@@ -1142,7 +1148,7 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
       top,
       unread && unread.text === text ? h("div", { className: "ui-box", "data-tone": "warn", role: "status" },
         "The form cannot show this text: ", unread.line ? "YAML stops reading at line " + unread.line : "it is not valid YAML", ". Mend it here, then switch to Form.") : null,
-      showing === "form" ? h(DocumentForm, { id, name, text, bundle, values, keys: appKeys, icons, summary, onText: setText }) : h("div", { className: "ui-config-edit" },
+      showing === "form" ? h(DocumentForm, { id, name, text, bundle, values, keys: appKeys, icons, summary, onText: setText, locked: readOnly }) : h("div", { className: "ui-config-edit" },
         gutterLines,
         // The fold buttons are for the mouse; the keys fold from the text area, so the buttons stay out of the tab order.
         live && foldMarks,
@@ -1151,7 +1157,7 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
         live && h("span", { className: "ui-config-measure", "aria-hidden": "true" }, "0000000000"),
         // A line with an error has its value (else its key) underlined.
         live && h("pre", { className: "ui-config-hl", "aria-hidden": "true", ref: lit }, lit$),
-        h("textarea", { className: "ui-config-text", id: id + "-text", name: "text", rows: 16, wrap: "off", spellCheck: false, autoComplete: "off", autoCapitalize: "off", "aria-label": name,
+        h("textarea", { className: "ui-config-text", id: id + "-text", name: "text", rows: 16, wrap: "off", spellCheck: false, autoComplete: "off", autoCapitalize: "off", "aria-label": name, readOnly: readOnly || undefined,
           "aria-invalid": errors.length || blocked ? "true" : undefined, "aria-describedby": described, "aria-keyshortcuts": live ? "Control+/ Meta+/ Control+Alt+[ Control+Alt+]" : undefined, value: shown, ref: area,
           "aria-autocomplete": live && bundle ? "list" : undefined, "aria-controls": open ? id + "-hints" : undefined, "aria-activedescendant": open ? id + "-hint-" + chosen : undefined,
           onChange: typed, onKeyDown: keys, onSelect: bundle ? track : undefined, onKeyUp: bundle ? track : undefined, onClick: bundle ? track : undefined,
@@ -1173,13 +1179,13 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
       blocked ? h("ul", { className: "ui-config-errors", id: id + "-problems", role: "status", "aria-label": "Problems" }, lineList(problems)) : null,
       errors.length ? h("ul", { className: "ui-config-errors", id: id + "-errors", role: "alert", "aria-label": "Not saved" }, lineList(errors)) : null,
       changed ? h("div", { className: "ui-box ui-config-changed", "data-tone": "warn", role: "alert" }, h("span", null, changed),
-        h("div", { className: "ui-config-again" }, h("button", { className: "ui-btn", type: "submit", disabled: blocked || undefined }, "Save again"), h("button", { className: "ui-btn", type: "button", onClick: reload }, "Reload"))) : null,
+        h("div", { className: "ui-config-again" }, readOnly ? null : h("button", { className: "ui-btn", type: "submit", disabled: blocked || undefined }, "Save again"), h("button", { className: "ui-btn", type: "button", onClick: reload }, "Reload"))) : null,
       checkRefused ? h("div", { className: "ui-box", "data-tone": "warn", role: "status" }, checkRefused) : null,
-      h("div", { className: "ui-config-acts" }, h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": busyMark, disabled: !onSave || saveOff || blocked || (live && errors.length > 0) || undefined, "aria-describedby": saveOff || (blocked ? id + "-problems" : undefined) }, "Save"),
+      h("div", { className: "ui-config-acts" }, readOnly ? null : h("button", { className: "ui-btn", type: "submit", "data-variant": "primary", "aria-busy": busyMark, disabled: !onSave || saveOff || blocked || (live && errors.length > 0) || undefined, "aria-describedby": saveOff || (blocked ? id + "-problems" : undefined) }, "Save"),
         h("button", { className: "ui-btn", type: "button", disabled: !onReload || undefined, onClick: reload }, "Reload"),
-        live ? h("button", { className: "ui-btn", type: "button", disabled: !dirty || busy || undefined, onClick: cancel }, "Cancel") : null,
+        live && !readOnly ? h("button", { className: "ui-btn", type: "button", disabled: !dirty || busy || undefined, onClick: cancel }, "Cancel") : null,
         // The foot says what Save would do: wait for the errors to be fixed, or write the changes.
-        live && errorCount ? h("span", { className: "ui-config-state" }, h("span", { className: "ui-pill", "data-tone": "bad" }, plural(errorCount, "error")), "Save waits until it is fixed") : null,
+        live && errorCount ? h("span", { className: "ui-config-state" }, h("span", { className: "ui-pill", "data-tone": "bad" }, plural(errorCount, "error")), readOnly ? null : "Save waits until it is fixed") : null,
         live && !errorCount && dirty ? h("span", { className: "ui-config-state" }, (checkedNow && !checkRefused ? "no errors · " : "") + plural(edits, "change")) : null),
       after,
       said(problem)),

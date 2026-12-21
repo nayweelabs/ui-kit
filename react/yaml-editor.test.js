@@ -1113,3 +1113,31 @@ test("an error's popup stays inside the editor, so it never covers the error lis
   assert.equal(tip().style.maxHeight, "19px", "held inside the editor's height");
   m.done();
 });
+
+test("readOnly shows the text without letting it change: the text area and the Form take no edits, no suggestions open, and Save and Cancel are not drawn", async () => {
+  schemaApp(plans);
+  const saved = [];
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText, readOnly: true, note: "Shown read only.", onSave: (t) => saved.push(t), onReload: () => ({ text: planText }) }));
+  const area = m.box.querySelector("textarea");
+  assert.equal(area.readOnly, true, "the text area takes no typing, paste or cut");
+  assert.equal(m.box.querySelector(".ui-config-note").textContent, "Shown read only.");
+  assert.equal(saveButton(m), null, "no Save");
+  assert.deepEqual([...m.box.querySelectorAll(".ui-config-acts button")].map((b) => b.textContent), ["Reload"], "no Cancel, Reload stays");
+  area.setSelectionRange(0, 0);
+  await key(area, { key: "/", ctrlKey: true });
+  assert.equal(textOf(m), planText, "Ctrl+/ comments nothing out");
+  await ask(area);
+  assert.equal(m.box.querySelector(".ui-config-hints"), null, "no suggestions open");
+  await showForm(m);
+  const form = m.box.querySelector("#document-form");
+  assert.ok([...form.querySelectorAll("input:not([type=color]), textarea")].every((el) => el.readOnly), "every text field is read only");
+  assert.ok([...form.querySelectorAll("[role=radio], [role=switch], select, input[type=color]")].every((el) => el.disabled), "every choice is off");
+  assert.equal(buttonNamed(m, "Clear Shade"), null, "no Clear");
+  assert.equal(form.querySelector(".ui-form-more, .ui-form-add, .ui-form-remove"), null, "no add or remove");
+  await act(async () => fieldOf(m, "Shade").querySelector("[data-value=dark]").click());
+  await showYaml(m);
+  assert.equal(textOf(m), planText, "the Form changed nothing");
+  await act(async () => m.box.querySelector("form").requestSubmit());
+  assert.deepEqual(saved, [], "nothing is saved");
+  m.done();
+});
