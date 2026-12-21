@@ -88,6 +88,20 @@ test("a GET that fails shows the problem's detail, which points to config apply,
   m.done();
 });
 
+test("the head shows the given actions while the file loads and when reading it fails", async () => {
+  const close = h("button", { type: "button", id: "close" }, "\u2715");
+  globalThis.fetch = () => new Promise(() => {});
+  let m = await mount(h(ConfigEditor, { actions: close }));
+  assert.equal(m.box.querySelector(".ui-config-head .ui-config-tools").lastElementChild.id, "close");
+  m.done();
+  door([500, { kind: "Error", data: null, errors: [{ type: "failed", detail: "unreadable" }] }]);
+  m = await mount(h(ConfigEditor, { actions: close }));
+  await settle();
+  assert.equal(m.box.querySelector(".ui-box[role=alert]").textContent, "unreadable");
+  assert.equal(m.box.querySelector(".ui-config-head .ui-config-tools").lastElementChild.id, "close");
+  m.done();
+});
+
 test("Save sends PUT {text, version}, asks the Question with the name to type and no Remember, then sends again with confirm=<its id> and shows the saved file", async () => {
   const sent = door([question.status, question.body], [saved.status, saved.body]);
   const got = [];
