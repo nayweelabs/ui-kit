@@ -7,10 +7,13 @@ import { Button } from "./parts.js";
 // On a dropped connection EventSource opens the same URL again with Last-Event-ID, which the server puts before ?replay, so nothing is added to the URL here.
 export const openStream = (url) => new EventSource(url, { withCredentials: true });
 
+// text is a field as the list shows it, whatever a stream sent: a string as is, nothing as "", anything else as its JSON, so a field of the wrong kind is read, never a crash.
+const text = (v) => (typeof v === "string" ? v : v == null ? "" : JSON.stringify(v) ?? "");
+
 // levels are the log levels, lowest first, with the least OpenTelemetry severity number each keeps (as mankit's ?level= reads them).
 const levels = [["debug", 5], ["info", 9], ["warn", 13], ["error", 17]];
 // levelOf is a level's word as the list colours it: FATAL is an error and WARNING a warning, as other loggers name them.
-const levelOf = (text) => ({ fatal: "error", warning: "warn" })[text.toLowerCase()] || text.toLowerCase();
+const levelOf = (value) => { const t = text(value).toLowerCase(); return { fatal: "error", warning: "warn" }[t] || t; };
 const levelTone = { warn: "warn", error: "bad" };
 
 // locked is what a tab the license keeps closed says, when the app gives true rather than its own words, such as the tier that opens it.
@@ -35,17 +38,17 @@ const exact = (at) => {
 // eventRow is a CloudEvent as a row: who, from where, what, on what, and how it went (its data's result, else missed for a gap, else done).
 export function eventRow(e) {
   const data = e.data && typeof e.data === "object" ? e.data : {};
-  const gap = /\.stream\.gapped$/.test(e.type || "");
+  const gap = /\.stream\.gapped$/.test(text(e.type));
   const result = typeof data.result === "string" ? data.result : gap ? "missed" : "done";
-  return { id: e.id, time: e.time, actor: e.actor || "", source: e.actorsource || "", type: e.type || "", subject: e.subject || "", result,
+  return { id: e.id, time: e.time, actor: text(e.actor), source: text(e.actorsource), type: text(e.type), subject: text(e.subject), result,
     tone: gap || result === "error" ? "bad" : result === "refused" ? "warn" : "good", raw: e };
 }
 
 // logRow is a log record as a row: its level, who ran the process, and what it says; its id is the stream's, the record's place in the log.
 export function logRow(r) {
   const attrs = r.attributes && typeof r.attributes === "object" ? r.attributes : {};
-  const level = r.severityText || "";
-  return { id: "", time: r.timestamp, level, tone: levelTone[levelOf(level)], number: r.severityNumber || 0, actor: typeof attrs.actor === "string" ? attrs.actor : "", message: r.body || "", raw: r };
+  const level = text(r.severityText);
+  return { id: "", time: r.timestamp, level, tone: levelTone[levelOf(level)], number: typeof r.severityNumber === "number" ? r.severityNumber : 0, actor: typeof attrs.actor === "string" ? attrs.actor : "", message: text(r.body), raw: r };
 }
 
 // streamSource is a feed's source from a stream the console opens itself: open(url), its unnamed messages and those of each of names.
@@ -253,7 +256,7 @@ const subjectCell = (r, subjectAction) => {
   return h("span", { className: "ui-console-subject" }, sr("Subject"), h("button", { type: "button", className: "ui-console-subject-link", tabIndex: -1, "aria-label": label, title: o.title || label, onClick: () => run() }, text));
 };
 const eventCells = (subjectAction) => (r) => h(Fragment, null, time(r.time),
-  h("span", { className: "ui-console-actor" }, sr("Actor"), r.actor || "–", r.source ? h("span", { className: "ui-console-source" }, r.source) : null),
+  h("span", { className: "ui-console-actor" }, sr("Actor"), r.actor || "–", r.source ? h("span", { className: "ui-console-source" }, " · " + r.source) : null),
   h("code", { title: r.type }, sr("Type"), r.type), subjectCell(r, subjectAction), h("span", { className: "ui-pill", "data-tone": r.tone }, sr("Result"), r.result));
 const logCells = (r) => h(Fragment, null, time(r.time),
   h("span", { className: "ui-console-level", "data-level": levelOf(r.level) }, sr("Level"), r.level),

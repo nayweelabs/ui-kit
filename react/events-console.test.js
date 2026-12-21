@@ -68,7 +68,7 @@ test("the events tab lists each event with its actor and source, type, subject a
   // One Tab stop: the first row's toggle; every other control of the list is reached by the arrow keys.
   assert.deepEqual([...list.querySelectorAll("button")].map((b) => b.tabIndex), [0, -1]);
   const [first, second] = rows(m.box);
-  assert.match(first, /builder-adaenv.*shop\.bed\.planted.*fern-1.*done/);
+  assert.match(first, /builder-ada · env.*shop\.bed\.planted.*fern-1.*done/);
   assert.match(second, /shop\.stream\.gapped.*missed/);
   assert.equal(m.box.querySelectorAll(".ui-console-row")[1].dataset.tone, "bad");
   assert.match(await status(m.box), /^2 events/);
@@ -413,4 +413,28 @@ test("a new source the app gives is subscribed to and the old one stopped, conne
   assert.equal(state(), "Live");
   m.done();
   assert.deepEqual(stops, ["first", "second"]);
+});
+
+test("a field of the wrong kind never crashes the console: it shows the field as JSON text", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open, eventsUrl: E, logsUrl: L });
+  await s.send(E, { ...event(1, "builder-ada", "shop.bed.planted", {}), actor: 7, type: ["a"] });
+  await s.send(E, { ...event(2, null, "shop.bed.planted", "fern-1"), body: { a: 1 }, actorsource: { x: 1 } });
+  assert.equal(rows(m.box).length, 2);
+  assert.match(rows(m.box)[0], /7.*\["a"\].*\{\}/);
+  await click([...m.box.querySelectorAll("[role=tab]")][1]);
+  await s.send(L, { ...record(3, 5, 9, { a: 1 }), severityNumber: 9 });
+  await s.send(L, { ...record(4, "INFO", 9, "fine"), body: { a: 1 } });
+  assert.equal(rows(m.box).length, 2);
+  assert.match(rows(m.box)[1], /\{"a":1\}/);
+  assert.equal(logRow({ severityNumber: "9", body: "x" }).number, 0);
+  m.done();
+});
+
+test("an event's actor is a claim: its source reads next to it as text", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open, eventsUrl: E, logsUrl: L });
+  await s.send(E, { ...event(1, "alice", "shop.bed.planted", "fern-1"), actorsource: "header" });
+  assert.equal(m.box.querySelector(".ui-console-actor").textContent.trim(), "Actor alice · header");
+  m.done();
 });
