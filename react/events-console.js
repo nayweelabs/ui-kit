@@ -68,7 +68,7 @@ const streamSource = (open, url, names) => (on) => {
 
 // useFeed keeps the newest `keep` rows of its source, parsed by row, while it is shown and not locked; it says how the source stands and how many rows came in all, so a pause counts what arrived though old rows were let go.
 // Each row gets a sequence number for its key. A row whose id the feed already holds is dropped, so a stream opened again, which replays, adds nothing twice.
-// The source is the app's when it gives one (`sources`), else a stream of the console's own at url, any message, named or not: names lists the `event:` names besides the unnamed ones (mankit's streams name none).
+// The source is the app's when it gives one (`sources`; a new one is subscribed to in place of the old, so an app keeps it the same between draws), else a stream of the console's own at url, any message, named or not: names lists the `event:` names besides the unnamed ones (mankit's streams name none).
 function useFeed(open, url, row, keep, locked, names, shown, given) {
   const [feed, setFeed] = useState({ rows: [], total: 0 });
   const [state, setState] = useState("connecting");
@@ -77,13 +77,13 @@ function useFeed(open, url, row, keep, locked, names, shown, given) {
   const seen = useRef(new Set());
   const seq = useRef(0);
   const nameList = (names || []).join(" ");
-  const givenRef = useRef(given);
-  givenRef.current = given;
-  const hasGiven = Boolean(given);
   useEffect(() => {
-    if (locked || !shown || (!url && !hasGiven)) return undefined;
-    const source = givenRef.current || streamSource(openRef.current, url, nameList ? nameList.split(" ") : []);
+    if (locked || !shown || (!url && !given)) return undefined;
+    const source = given || streamSource(openRef.current, url, nameList ? nameList.split(" ") : []);
+    // A source stopped may still call back; once stopped it is heard no more.
+    let current = true;
     const take = (m) => {
+      if (!current) return;
       let parsed;
       try {
         parsed = row(JSON.parse(m.data));
@@ -102,8 +102,11 @@ function useFeed(open, url, row, keep, locked, names, shown, given) {
         return { rows, total: now.total + 1 };
       });
     };
-    return source({ message: take, open: () => setState("live"), error: (closed) => setState(closed ? "closed" : "connecting") });
-  }, [url, keep, locked, row, nameList, shown, hasGiven]);
+    // Each subscription starts as connecting again, as a reopened stream or a new source has not said it is live.
+    setState("connecting");
+    const stop = source({ message: take, open: () => { if (current) setState("live"); }, error: (closed) => { if (current) setState(closed ? "closed" : "connecting"); } });
+    return () => { current = false; stop(); };
+  }, [url, keep, locked, row, nameList, shown, given]);
   const clear = () => {
     seen.current.clear();
     setFeed((now) => ({ rows: [], total: now.total }));
