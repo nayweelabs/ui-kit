@@ -427,6 +427,7 @@ test("a field of the wrong kind never crashes the console: it shows the field as
   await s.send(L, { ...record(4, "INFO", 9, "fine"), body: { a: 1 } });
   assert.equal(rows(m.box).length, 2);
   assert.match(rows(m.box)[1], /\{"a":1\}/);
+  assert.equal(logRow({ severityNumber: "9", body: "x" }).number, 0);
   m.done();
 });
 

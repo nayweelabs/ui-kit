@@ -48,7 +48,7 @@ export function eventRow(e) {
 export function logRow(r) {
   const attrs = r.attributes && typeof r.attributes === "object" ? r.attributes : {};
   const level = text(r.severityText);
-  return { id: "", time: r.timestamp, level, tone: levelTone[levelOf(level)], number: r.severityNumber || 0, actor: typeof attrs.actor === "string" ? attrs.actor : "", message: text(r.body), raw: r };
+  return { id: "", time: r.timestamp, level, tone: levelTone[levelOf(level)], number: typeof r.severityNumber === "number" ? r.severityNumber : 0, actor: typeof attrs.actor === "string" ? attrs.actor : "", message: text(r.body), raw: r };
 }
 
 // streamSource is a feed's source from a stream the console opens itself: open(url), its unnamed messages and those of each of names.
