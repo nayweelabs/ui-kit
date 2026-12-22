@@ -164,13 +164,13 @@ test("a feature switch's Cancel posts nothing more, and a type_name Question wai
 });
 
 test("a feature a license keeps closed is refused before any question, and the problem's detail shows in the table", async () => {
-  const detail = "the feature publishing-events needs a license or trial";
+  const detail = "the feature mcp needs a license or trial";
   const posts = serveAnswers([400, { kind: "Error", data: null, errors: [{ type: "refused", reason: "feature_locked", detail }] }]);
   const switched = [];
-  const m = await mount(h(kit.LicenseFeatures, { features: [{ id: "publishing-events", tier: "enterprise", on: false, by: "default", from: "none" }], switches: { onSwitched: (l) => switched.push(l) } }));
+  const m = await mount(h(kit.LicenseFeatures, { features: [{ id: "mcp", tier: "enterprise", on: false, by: "default", from: "none" }], switches: { onSwitched: (l) => switched.push(l) } }));
   await act(async () => m.box.querySelector(".ui-license-switch").click());
   await settle();
-  assert.deepEqual(posts, [["POST", "/api/features/publishing-events/enable"]]);
+  assert.deepEqual(posts, [["POST", "/api/features/mcp/enable"]]);
   assert.equal(m.box.querySelector("dialog"), null, "nothing is asked");
   assert.equal(m.box.querySelector(".ui-box[role=alert]").textContent, detail);
   assert.deepEqual(switched, []);

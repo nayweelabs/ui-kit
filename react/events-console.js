@@ -16,7 +16,7 @@ const levels = [["debug", 5], ["info", 9], ["warn", 13], ["error", 17]];
 const levelOf = (value) => { const t = text(value).toLowerCase(); return { fatal: "error", warning: "warn" }[t] || t; };
 const levelTone = { warn: "warn", error: "bad" };
 
-// locked is what a tab the license keeps closed says, when the app gives true rather than its own words, such as the tier that opens it.
+// off is what a stream closed on this machine says (a switch, or its NW_..._OFF variable), never a word about a license; locked is what a tab the license keeps closed says, when the app gives true rather than its own words, such as the tier that opens it.
 const lockedWords = "Your license doesn't include this.";
 
 
@@ -178,7 +178,7 @@ function listKeys(e, setActive) {
 }
 
 // Feed is one tab's panel: its filters, Pause and Continue, Clear, the count and the list. The pause is the console's, kept per tab across tab switches.
-function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, filters, match, columns, cells, about, locked, countEvery }) {
+function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, filters, match, columns, cells, about, locked, off, countEvery }) {
   const listRef = useRef(null);
   const atBottom = useRef(true);
   const shown = (paused ? paused.rows : rows).filter(match);
@@ -205,6 +205,9 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
   const panel = { className: "ui-console-panel", id, "data-tab": tab, role: "tabpanel", "aria-labelledby": id + "-tab" };
   if (locked) {
     return h("div", panel, h("div", { className: "ui-box ui-console-locked", "data-tone": "info" }, h("b", null, name + " are locked. "), locked === true ? lockedWords : locked));
+  }
+  if (off) {
+    return h("div", panel, h("div", { className: "ui-box ui-console-locked", "data-tone": "info" }, h("b", null, name + " are off on this machine. "), typeof off === "string" ? "Set by " + off + "." : "Switch the feature on to read them."));
   }
   return h("div", panel,
     h("div", { className: "ui-toolbar ui-console-tools", role: "search", "aria-label": "Filter " + name.toLowerCase() },
@@ -265,12 +268,12 @@ const logCells = (r) => h(Fragment, null, time(r.time),
 const eventAbout = (r) => `the ${clock(r.time)} event${r.subject ? " for " + r.subject : ""}`;
 const logAbout = (r) => `the ${clock(r.time)} ${r.level || "log"} record`;
 
-export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = "/api/logs", open = openStream, names = [], tab: first = "events", locked = {}, keep = 1000, countEvery = 3000, label = "Console", subjectAction, sources = {} }) {
+export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = "/api/logs", open = openStream, names = [], tab: first = "events", locked = {}, off = {}, keep = 1000, countEvery = 3000, label = "Console", subjectAction, sources = {} }) {
   const id = useId().replace(/:/g, "");
   const [tab, setTab] = useState(first);
   // A tab's stream is open only while the tab is shown, so a page holds no stream it does not draw; a source the app gives may be shared with its own reader.
-  const [events, eventsState, eventsTotal, clearEvents] = useFeed(open, eventsUrl, eventRow, keep, locked.events, names, tab === "events", sources.events);
-  const [logs, logsState, logsTotal, clearLogs] = useFeed(open, logsUrl, logRow, keep, locked.logs, names, tab === "logs", sources.logs);
+  const [events, eventsState, eventsTotal, clearEvents] = useFeed(open, eventsUrl, eventRow, keep, locked.events || off.events, names, tab === "events", sources.events);
+  const [logs, logsState, logsTotal, clearLogs] = useFeed(open, logsUrl, logRow, keep, locked.logs || off.logs, names, tab === "logs", sources.logs);
   const [eventsPaused, setEventsPaused] = useState(null);
   const [logsPaused, setLogsPaused] = useState(null);
   const [actor, setActor] = useState("");
@@ -309,7 +312,7 @@ export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = 
       tabs.map(([t, name]) => h("button", { key: t, id: `${id}-${t}-tab`, className: "ui-tab", role: "tab", type: "button", "aria-controls": `${id}-${t}`, "aria-selected": String(tab === t), tabIndex: tab === t ? undefined : -1, onClick: () => setTab(t) }, name))),
     tab === "events"
       ? h(Feed, { key: "events", id: `${id}-events`, tab: "events", name: "Events", rows: events, state: eventsState, total: eventsTotal, paused: eventsPaused, setPaused: setEventsPaused, clear: clearEvents,
-        locked: locked.events, countEvery, ...eventsPanel, columns: ["Time", "Actor", "Type", "Subject", "Result"], cells: eventCells(subjectAction), about: eventAbout })
+        locked: locked.events, off: off.events, countEvery, ...eventsPanel, columns: ["Time", "Actor", "Type", "Subject", "Result"], cells: eventCells(subjectAction), about: eventAbout })
       : h(Feed, { key: "logs", id: `${id}-logs`, tab: "logs", name: "Logs", rows: logs, state: logsState, total: logsTotal, paused: logsPaused, setPaused: setLogsPaused, clear: clearLogs,
-        locked: locked.logs, countEvery, ...logsPanel, columns: ["Time", "Level", "Actor", "Message"], cells: logCells, about: logAbout }));
+        locked: locked.logs, off: off.logs, countEvery, ...logsPanel, columns: ["Time", "Level", "Actor", "Message"], cells: logCells, about: logAbout }));
 }

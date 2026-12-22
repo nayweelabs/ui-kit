@@ -507,8 +507,8 @@ test("a type_name Question waits for the feature's id, and Cancel posts nothing 
 });
 
 test("a feature a license keeps closed is refused before any question: its detail shows in the table and nothing reloads", async () => {
-  const { btn, table } = switchTable("publishing-events", false);
-  const detail = "the feature publishing-events needs a license or trial";
+  const { btn, table } = switchTable("mcp", false);
+  const detail = "the feature mcp needs a license or trial";
   const p = page("http://localhost/settings", [table], { post: () => [400, { kind: "Error", data: null, errors: [{ type: "refused", reason: "feature_locked", detail }] }] });
   p.fire("click", btn);
   await tick();

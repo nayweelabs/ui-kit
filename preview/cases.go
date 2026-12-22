@@ -186,12 +186,12 @@ func SampleMilestones() kit.Milestones {
 }
 
 var (
-	lockedEvents    = kit.LicenseFeature{ID: "publishing-events", Title: "Publishing events", Covers: "events sent out to other systems", Tier: "enterprise", By: "license", StartsOff: true, From: "none"}
+	lockedMCP    = kit.LicenseFeature{ID: "mcp", Title: "Assistant apps", Covers: "the mcp command: the Model Context Protocol on standard input and output, for a local assistant app", Tier: "enterprise", By: "license", StartsOff: true, From: "none"}
 	envExport       = kit.LicenseFeature{ID: "export", Title: "Export and import", Covers: "export, import and PDF", Tier: "free", By: "env", From: "none", Variable: "NW_EXAMPLE_FEATURE_EXPORT_OFF"}
 	brokenTelemetry = kit.LicenseFeature{ID: "telemetry", Title: "Telemetry", Covers: "traces, metrics and logs sent to another system over OpenTelemetry", Tier: "enterprise", On: true, StartsOff: true, Missing: []kit.FeatureValue{{Name: "OTEL_EXPORTER_OTLP_ENDPOINT", Purpose: "where telemetry is sent"}}, From: "license"}
 	freeFeatures    = []kit.LicenseFeature{
-		{ID: "streaming-events", Title: "Streaming events", Covers: "GET /api/events, the live stream of what changed", Tier: "free", On: true, From: "none"},
-		{ID: "streaming-logs", Title: "Streaming logs", Covers: "GET /api/logs, the live stream of the server log", Tier: "free", On: true, From: "none"},
+		{ID: "streaming-events", Title: "Streaming events", Covers: "GET /api/events, the live stream of the server's own events", Tier: "free", On: true, From: "none"},
+		{ID: "streaming-logs", Title: "Streaming logs", Covers: "GET /api/logs, the live stream of the server's own log", Tier: "free", On: true, From: "none"},
 		{ID: "edit", Title: "Edit", Covers: "apply, edit, connect, delete, focus, the design files and word lists", Tier: "free", On: true, From: "none"},
 		{ID: "layout", Title: "Layout", Covers: "moving, tidying and arranging boxes and lines", Tier: "free", On: true, From: "none"},
 		{ID: "tracing", Title: "Tracing", Covers: "saved requests, runs and suites", Tier: "free", By: "default", StartsOff: true, From: "none"},
@@ -199,18 +199,18 @@ var (
 	}
 )
 
-// enterprise is publishing events and telemetry, locked, or unlocked from where with telemetry off by default.
+// enterprise is assistant apps (mcp) and telemetry, locked, or unlocked from where with telemetry off by default.
 func enterprise(from, until string) []kit.LicenseFeature {
 	if from == "none" {
 		telemetry := brokenTelemetry
 		telemetry.On, telemetry.Missing, telemetry.By, telemetry.From, telemetry.Until = false, nil, "license", "none", ""
-		return append([]kit.LicenseFeature{lockedEvents, telemetry}, freeFeatures...)
+		return append([]kit.LicenseFeature{lockedMCP, telemetry}, freeFeatures...)
 	}
-	events := lockedEvents
-	events.On, events.By, events.From, events.Until = true, "", from, until
+	mcp := lockedMCP
+	mcp.On, mcp.By, mcp.From, mcp.Until = true, "", from, until
 	telemetry := brokenTelemetry
 	telemetry.On, telemetry.Missing, telemetry.By, telemetry.From, telemetry.Until = false, nil, "default", from, until
-	return append([]kit.LicenseFeature{events, telemetry}, freeFeatures...)
+	return append([]kit.LicenseFeature{mcp, telemetry}, freeFeatures...)
 }
 
 var (
@@ -261,7 +261,7 @@ func SampleLicenses() map[string]kit.License {
 	return all
 }
 
-// licensedFeatures is publishing events and telemetry from the license, telemetry on but missing a value.
+// licensedFeatures is assistant apps (mcp) and telemetry from the license, telemetry on but missing a value.
 func licensedFeatures() []kit.LicenseFeature {
 	f := enterprise("license", "")
 	f[1] = brokenTelemetry
@@ -442,7 +442,7 @@ func Cases() []Case {
 		{Part: "license", State: "dev-build", Note: "A build that is not a release, beside its license state; a prod-key org license and an old license file are not taken.", Items: one("ui/license", lic["dev-build"])},
 		{Part: "license", State: "panel-trial-last-days", Note: "The top bar's badge with its License panel open: the answer's warn colours the badge, its sentence is shown as given, then the add license action and the features.", Items: one("ui/license-light", kit.LicenseLight{ID: "license-panel-trial", Href: "#license", Show: lic["trial-last-days"].Show, Add: &kit.LicenseAdd{ID: "license-panel-trial-add"}, Open: true})},
 		{Part: "license", State: "panel-licensed", Note: "The License panel of a licensed app.", Items: one("ui/license-light", kit.LicenseLight{ID: "license-panel-licensed", Href: "#license", Show: lic["licensed"].Show, Add: &kit.LicenseAdd{ID: "license-panel-licensed-add", Open: true}, Open: true})},
-		{Part: "license", State: "locked-row", Note: "An enterprise feature no license or trial opens; its switch is locked and says why.", Items: one("ui/license-features", kit.LicenseFeatures{Features: []kit.LicenseFeature{lockedEvents}, Counts: kit.LicenseCounts{Enterprise: 1, Locked: 1}, Switches: true})},
+		{Part: "license", State: "locked-row", Note: "An enterprise feature no license or trial opens; its switch is locked and says why.", Items: one("ui/license-features", kit.LicenseFeatures{Features: []kit.LicenseFeature{lockedMCP}, Counts: kit.LicenseCounts{Enterprise: 1, Locked: 1}, Switches: true})},
 		{Part: "license", State: "env-row", Note: "A feature this machine holds off with its variable; its switch is greyed, cannot be switched and names the variable as the answer gives it.", Items: one("ui/license-features", kit.LicenseFeatures{Features: []kit.LicenseFeature{envExport}, Counts: kit.LicenseCounts{Free: 1}, Switches: true})},
 		{Part: "license", State: "broken-row", Note: "An enterprise feature that is on but cannot run: a value it needs is not set.", Items: one("ui/license-features", kit.LicenseFeatures{Features: []kit.LicenseFeature{brokenTelemetry}, Counts: kit.LicenseCounts{Enterprise: 1, On: 1}})},
 		{Part: "config-editor", State: "loaded", Note: "The config file as GET /api/config gives it; the token's value shows as the hidden placeholder.", Items: one("ui/config-editor", kit.ConfigEditor{ID: "config-loaded", File: &sampleConfig})},

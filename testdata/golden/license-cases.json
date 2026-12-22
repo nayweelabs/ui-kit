@@ -81,13 +81,13 @@
     },
     "features": [
      {
-      "covers": "events sent out to other systems",
+      "covers": "the mcp command: the Model Context Protocol on standard input and output, for a local assistant app",
       "from": "license",
-      "id": "publishing-events",
+      "id": "mcp",
       "on": true,
       "startsOff": true,
       "tier": "enterprise",
-      "title": "Publishing events",
+      "title": "Assistant apps",
       "until": "2027-01-01"
      },
      {
@@ -102,7 +102,7 @@
       "until": "2027-01-01"
      },
      {
-      "covers": "GET /api/events, the live stream of what changed",
+      "covers": "GET /api/events, the live stream of the server's own events",
       "from": "none",
       "id": "streaming-events",
       "on": true,
@@ -110,7 +110,7 @@
       "title": "Streaming events"
      },
      {
-      "covers": "GET /api/logs, the live stream of the server log",
+      "covers": "GET /api/logs, the live stream of the server's own log",
       "from": "none",
       "id": "streaming-logs",
       "on": true,
@@ -215,13 +215,13 @@
     "features": [
      {
       "by": "license",
-      "covers": "events sent out to other systems",
+      "covers": "the mcp command: the Model Context Protocol on standard input and output, for a local assistant app",
       "from": "none",
-      "id": "publishing-events",
+      "id": "mcp",
       "on": false,
       "startsOff": true,
       "tier": "enterprise",
-      "title": "Publishing events"
+      "title": "Assistant apps"
      },
      {
       "by": "license",
@@ -234,7 +234,7 @@
       "title": "Telemetry"
      },
      {
-      "covers": "GET /api/events, the live stream of what changed",
+      "covers": "GET /api/events, the live stream of the server's own events",
       "from": "none",
       "id": "streaming-events",
       "on": true,
@@ -242,7 +242,7 @@
       "title": "Streaming events"
      },
      {
-      "covers": "GET /api/logs, the live stream of the server log",
+      "covers": "GET /api/logs, the live stream of the server's own log",
       "from": "none",
       "id": "streaming-logs",
       "on": true,
@@ -349,13 +349,13 @@
     },
     "features": [
      {
-      "covers": "events sent out to other systems",
+      "covers": "the mcp command: the Model Context Protocol on standard input and output, for a local assistant app",
       "from": "license",
-      "id": "publishing-events",
+      "id": "mcp",
       "on": true,
       "startsOff": true,
       "tier": "enterprise",
-      "title": "Publishing events",
+      "title": "Assistant apps",
       "until": "2026-12-01"
      },
      {
@@ -370,7 +370,7 @@
       "until": "2026-12-01"
      },
      {
-      "covers": "GET /api/events, the live stream of what changed",
+      "covers": "GET /api/events, the live stream of the server's own events",
       "from": "none",
       "id": "streaming-events",
       "on": true,
@@ -378,7 +378,7 @@
       "title": "Streaming events"
      },
      {
-      "covers": "GET /api/logs, the live stream of the server log",
+      "covers": "GET /api/logs, the live stream of the server's own log",
       "from": "none",
       "id": "streaming-logs",
       "on": true,
@@ -488,13 +488,13 @@
     "features": [
      {
       "by": "license",
-      "covers": "events sent out to other systems",
+      "covers": "the mcp command: the Model Context Protocol on standard input and output, for a local assistant app",
       "from": "none",
-      "id": "publishing-events",
+      "id": "mcp",
       "on": false,
       "startsOff": true,
       "tier": "enterprise",
-      "title": "Publishing events"
+      "title": "Assistant apps"
      },
      {
       "by": "license",
@@ -507,7 +507,7 @@
       "title": "Telemetry"
      },
      {
-      "covers": "GET /api/events, the live stream of what changed",
+      "covers": "GET /api/events, the live stream of the server's own events",
       "from": "none",
       "id": "streaming-events",
       "on": true,
@@ -515,7 +515,7 @@
       "title": "Streaming events"
      },
      {
-      "covers": "GET /api/logs, the live stream of the server log",
+      "covers": "GET /api/logs, the live stream of the server's own log",
       "from": "none",
       "id": "streaming-logs",
       "on": true,
@@ -619,13 +619,13 @@
     },
     "features": [
      {
-      "covers": "events sent out to other systems",
+      "covers": "the mcp command: the Model Context Protocol on standard input and output, for a local assistant app",
       "from": "license",
-      "id": "publishing-events",
+      "id": "mcp",
       "on": true,
       "startsOff": true,
       "tier": "enterprise",
-      "title": "Publishing events"
+      "title": "Assistant apps"
      },
      {
       "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
@@ -643,7 +643,7 @@
       "title": "Telemetry"
      },
      {
-      "covers": "GET /api/events, the live stream of what changed",
+      "covers": "GET /api/events, the live stream of the server's own events",
       "from": "none",
       "id": "streaming-events",
       "on": true,
@@ -651,7 +651,7 @@
       "title": "Streaming events"
      },
      {
-      "covers": "GET /api/logs, the live stream of the server log",
+      "covers": "GET /api/logs, the live stream of the server's own log",
       "from": "none",
       "id": "streaming-logs",
       "on": true,
@@ -727,13 +727,13 @@
    "features": [
     {
      "by": "license",
-     "covers": "events sent out to other systems",
+     "covers": "the mcp command: the Model Context Protocol on standard input and output, for a local assistant app",
      "from": "none",
-     "id": "publishing-events",
+     "id": "mcp",
      "on": false,
      "startsOff": true,
      "tier": "enterprise",
-     "title": "Publishing events"
+     "title": "Assistant apps"
     }
    ],
    "switches": true
@@ -761,13 +761,13 @@
     },
     "features": [
      {
-      "covers": "events sent out to other systems",
+      "covers": "the mcp command: the Model Context Protocol on standard input and output, for a local assistant app",
       "from": "license",
-      "id": "publishing-events",
+      "id": "mcp",
       "on": true,
       "startsOff": true,
       "tier": "enterprise",
-      "title": "Publishing events"
+      "title": "Assistant apps"
      },
      {
       "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
@@ -785,7 +785,7 @@
       "title": "Telemetry"
      },
      {
-      "covers": "GET /api/events, the live stream of what changed",
+      "covers": "GET /api/events, the live stream of the server's own events",
       "from": "none",
       "id": "streaming-events",
       "on": true,
@@ -793,7 +793,7 @@
       "title": "Streaming events"
      },
      {
-      "covers": "GET /api/logs, the live stream of the server log",
+      "covers": "GET /api/logs, the live stream of the server's own log",
       "from": "none",
       "id": "streaming-logs",
       "on": true,
@@ -876,13 +876,13 @@
     },
     "features": [
      {
-      "covers": "events sent out to other systems",
+      "covers": "the mcp command: the Model Context Protocol on standard input and output, for a local assistant app",
       "from": "trial",
-      "id": "publishing-events",
+      "id": "mcp",
       "on": true,
       "startsOff": true,
       "tier": "enterprise",
-      "title": "Publishing events",
+      "title": "Assistant apps",
       "until": "2026-11-27"
      },
      {
@@ -897,7 +897,7 @@
       "until": "2026-11-27"
      },
      {
-      "covers": "GET /api/events, the live stream of what changed",
+      "covers": "GET /api/events, the live stream of the server's own events",
       "from": "none",
       "id": "streaming-events",
       "on": true,
@@ -905,7 +905,7 @@
       "title": "Streaming events"
      },
      {
-      "covers": "GET /api/logs, the live stream of the server log",
+      "covers": "GET /api/logs, the live stream of the server's own log",
       "from": "none",
       "id": "streaming-logs",
       "on": true,
@@ -984,13 +984,13 @@
     },
     "features": [
      {
-      "covers": "events sent out to other systems",
+      "covers": "the mcp command: the Model Context Protocol on standard input and output, for a local assistant app",
       "from": "trial",
-      "id": "publishing-events",
+      "id": "mcp",
       "on": true,
       "startsOff": true,
       "tier": "enterprise",
-      "title": "Publishing events",
+      "title": "Assistant apps",
       "until": "2026-12-03"
      },
      {
@@ -1005,7 +1005,7 @@
       "until": "2026-12-03"
      },
      {
-      "covers": "GET /api/events, the live stream of what changed",
+      "covers": "GET /api/events, the live stream of the server's own events",
       "from": "none",
       "id": "streaming-events",
       "on": true,
@@ -1013,7 +1013,7 @@
       "title": "Streaming events"
      },
      {
-      "covers": "GET /api/logs, the live stream of the server log",
+      "covers": "GET /api/logs, the live stream of the server's own log",
       "from": "none",
       "id": "streaming-logs",
       "on": true,
@@ -1092,13 +1092,13 @@
     "features": [
      {
       "by": "license",
-      "covers": "events sent out to other systems",
+      "covers": "the mcp command: the Model Context Protocol on standard input and output, for a local assistant app",
       "from": "none",
-      "id": "publishing-events",
+      "id": "mcp",
       "on": false,
       "startsOff": true,
       "tier": "enterprise",
-      "title": "Publishing events"
+      "title": "Assistant apps"
      },
      {
       "by": "license",
@@ -1111,7 +1111,7 @@
       "title": "Telemetry"
      },
      {
-      "covers": "GET /api/events, the live stream of what changed",
+      "covers": "GET /api/events, the live stream of the server's own events",
       "from": "none",
       "id": "streaming-events",
       "on": true,
@@ -1119,7 +1119,7 @@
       "title": "Streaming events"
      },
      {
-      "covers": "GET /api/logs, the live stream of the server log",
+      "covers": "GET /api/logs, the live stream of the server's own log",
       "from": "none",
       "id": "streaming-logs",
       "on": true,
@@ -1198,13 +1198,13 @@
     },
     "features": [
      {
-      "covers": "events sent out to other systems",
+      "covers": "the mcp command: the Model Context Protocol on standard input and output, for a local assistant app",
       "from": "trial",
-      "id": "publishing-events",
+      "id": "mcp",
       "on": true,
       "startsOff": true,
       "tier": "enterprise",
-      "title": "Publishing events",
+      "title": "Assistant apps",
       "until": "2026-11-27"
      },
      {
@@ -1219,7 +1219,7 @@
       "until": "2026-11-27"
      },
      {
-      "covers": "GET /api/events, the live stream of what changed",
+      "covers": "GET /api/events, the live stream of the server's own events",
       "from": "none",
       "id": "streaming-events",
       "on": true,
@@ -1227,7 +1227,7 @@
       "title": "Streaming events"
      },
      {
-      "covers": "GET /api/logs, the live stream of the server log",
+      "covers": "GET /api/logs, the live stream of the server's own log",
       "from": "none",
       "id": "streaming-logs",
       "on": true,

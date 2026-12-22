@@ -249,7 +249,9 @@ export interface EventsConsoleProps {
   tab?: "events" | "logs";
   /** `event:` names to read besides unnamed messages; mankit's streams name none. */
   names?: string[];
-  /** A tab the license keeps closed opens no stream and says so: true for the kit's words ("Your license doesn't include this."), or the app's own, such as the tier that opens it. */
+  /** A stream closed on this machine (mankit answers 404 feature_env_off): true, or the variable that closed it. It opens no stream and says "off on this machine", never a license word. */
+  off?: { events?: boolean | string; logs?: boolean | string };
+  /** A tab the console's own license keeps closed (the console is Pro) opens no stream and says so: true for the kit's words ("Your license doesn't include this."), or the app's own, such as the tier that opens it. */
   locked?: { events?: boolean | string; logs?: boolean | string };
   /** The most rows each tab keeps; default 1000. */
   keep?: number;
