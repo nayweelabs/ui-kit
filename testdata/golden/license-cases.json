@@ -75,19 +75,19 @@
     },
     "counts": {
      "enterprise": 2,
-     "free": 4,
+     "free": 6,
      "locked": 0,
-     "on": 3
+     "on": 5
     },
     "features": [
      {
-      "covers": "GET /api/events, the live stream of what changed",
+      "covers": "events sent out to other systems",
       "from": "license",
-      "id": "events",
+      "id": "publishing-events",
       "on": true,
       "startsOff": true,
       "tier": "enterprise",
-      "title": "Live events",
+      "title": "Publishing events",
       "until": "2027-01-01"
      },
      {
@@ -100,6 +100,22 @@
       "tier": "enterprise",
       "title": "Telemetry",
       "until": "2027-01-01"
+     },
+     {
+      "covers": "GET /api/events, the live stream of what changed",
+      "from": "none",
+      "id": "streaming-events",
+      "on": true,
+      "tier": "free",
+      "title": "Streaming events"
+     },
+     {
+      "covers": "GET /api/logs, the live stream of the server log",
+      "from": "none",
+      "id": "streaming-logs",
+      "on": true,
+      "tier": "free",
+      "title": "Streaming logs"
      },
      {
       "covers": "apply, edit, connect, delete, focus, the design files and word lists",
@@ -191,21 +207,21 @@
     },
     "counts": {
      "enterprise": 2,
-     "free": 4,
+     "free": 6,
      "locked": 2,
-     "on": 2
+     "on": 4
     },
     "endedOn": "2026-11-10",
     "features": [
      {
       "by": "license",
-      "covers": "GET /api/events, the live stream of what changed",
+      "covers": "events sent out to other systems",
       "from": "none",
-      "id": "events",
+      "id": "publishing-events",
       "on": false,
       "startsOff": true,
       "tier": "enterprise",
-      "title": "Live events"
+      "title": "Publishing events"
      },
      {
       "by": "license",
@@ -216,6 +232,22 @@
       "startsOff": true,
       "tier": "enterprise",
       "title": "Telemetry"
+     },
+     {
+      "covers": "GET /api/events, the live stream of what changed",
+      "from": "none",
+      "id": "streaming-events",
+      "on": true,
+      "tier": "free",
+      "title": "Streaming events"
+     },
+     {
+      "covers": "GET /api/logs, the live stream of the server log",
+      "from": "none",
+      "id": "streaming-logs",
+      "on": true,
+      "tier": "free",
+      "title": "Streaming logs"
      },
      {
       "covers": "apply, edit, connect, delete, focus, the design files and word lists",
@@ -311,19 +343,19 @@
     },
     "counts": {
      "enterprise": 2,
-     "free": 4,
+     "free": 6,
      "locked": 0,
-     "on": 3
+     "on": 5
     },
     "features": [
      {
-      "covers": "GET /api/events, the live stream of what changed",
+      "covers": "events sent out to other systems",
       "from": "license",
-      "id": "events",
+      "id": "publishing-events",
       "on": true,
       "startsOff": true,
       "tier": "enterprise",
-      "title": "Live events",
+      "title": "Publishing events",
       "until": "2026-12-01"
      },
      {
@@ -336,6 +368,22 @@
       "tier": "enterprise",
       "title": "Telemetry",
       "until": "2026-12-01"
+     },
+     {
+      "covers": "GET /api/events, the live stream of what changed",
+      "from": "none",
+      "id": "streaming-events",
+      "on": true,
+      "tier": "free",
+      "title": "Streaming events"
+     },
+     {
+      "covers": "GET /api/logs, the live stream of the server log",
+      "from": "none",
+      "id": "streaming-logs",
+      "on": true,
+      "tier": "free",
+      "title": "Streaming logs"
      },
      {
       "covers": "apply, edit, connect, delete, focus, the design files and word lists",
@@ -433,20 +481,20 @@
     },
     "counts": {
      "enterprise": 2,
-     "free": 4,
+     "free": 6,
      "locked": 2,
-     "on": 2
+     "on": 4
     },
     "features": [
      {
       "by": "license",
-      "covers": "GET /api/events, the live stream of what changed",
+      "covers": "events sent out to other systems",
       "from": "none",
-      "id": "events",
+      "id": "publishing-events",
       "on": false,
       "startsOff": true,
       "tier": "enterprise",
-      "title": "Live events"
+      "title": "Publishing events"
      },
      {
       "by": "license",
@@ -457,6 +505,22 @@
       "startsOff": true,
       "tier": "enterprise",
       "title": "Telemetry"
+     },
+     {
+      "covers": "GET /api/events, the live stream of what changed",
+      "from": "none",
+      "id": "streaming-events",
+      "on": true,
+      "tier": "free",
+      "title": "Streaming events"
+     },
+     {
+      "covers": "GET /api/logs, the live stream of the server log",
+      "from": "none",
+      "id": "streaming-logs",
+      "on": true,
+      "tier": "free",
+      "title": "Streaming logs"
      },
      {
       "covers": "apply, edit, connect, delete, focus, the design files and word lists",
@@ -549,19 +613,19 @@
     },
     "counts": {
      "enterprise": 2,
-     "free": 4,
+     "free": 6,
      "locked": 0,
-     "on": 4
+     "on": 6
     },
     "features": [
      {
-      "covers": "GET /api/events, the live stream of what changed",
+      "covers": "events sent out to other systems",
       "from": "license",
-      "id": "events",
+      "id": "publishing-events",
       "on": true,
       "startsOff": true,
       "tier": "enterprise",
-      "title": "Live events"
+      "title": "Publishing events"
      },
      {
       "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
@@ -577,6 +641,22 @@
       "startsOff": true,
       "tier": "enterprise",
       "title": "Telemetry"
+     },
+     {
+      "covers": "GET /api/events, the live stream of what changed",
+      "from": "none",
+      "id": "streaming-events",
+      "on": true,
+      "tier": "free",
+      "title": "Streaming events"
+     },
+     {
+      "covers": "GET /api/logs, the live stream of the server log",
+      "from": "none",
+      "id": "streaming-logs",
+      "on": true,
+      "tier": "free",
+      "title": "Streaming logs"
      },
      {
       "covers": "apply, edit, connect, delete, focus, the design files and word lists",
@@ -647,13 +727,13 @@
    "features": [
     {
      "by": "license",
-     "covers": "GET /api/events, the live stream of what changed",
+     "covers": "events sent out to other systems",
      "from": "none",
-     "id": "events",
+     "id": "publishing-events",
      "on": false,
      "startsOff": true,
      "tier": "enterprise",
-     "title": "Live events"
+     "title": "Publishing events"
     }
    ],
    "switches": true
@@ -675,19 +755,19 @@
     },
     "counts": {
      "enterprise": 2,
-     "free": 4,
+     "free": 6,
      "locked": 0,
-     "on": 4
+     "on": 6
     },
     "features": [
      {
-      "covers": "GET /api/events, the live stream of what changed",
+      "covers": "events sent out to other systems",
       "from": "license",
-      "id": "events",
+      "id": "publishing-events",
       "on": true,
       "startsOff": true,
       "tier": "enterprise",
-      "title": "Live events"
+      "title": "Publishing events"
      },
      {
       "covers": "traces, metrics and logs sent to another system over OpenTelemetry",
@@ -703,6 +783,22 @@
       "startsOff": true,
       "tier": "enterprise",
       "title": "Telemetry"
+     },
+     {
+      "covers": "GET /api/events, the live stream of what changed",
+      "from": "none",
+      "id": "streaming-events",
+      "on": true,
+      "tier": "free",
+      "title": "Streaming events"
+     },
+     {
+      "covers": "GET /api/logs, the live stream of the server log",
+      "from": "none",
+      "id": "streaming-logs",
+      "on": true,
+      "tier": "free",
+      "title": "Streaming logs"
      },
      {
       "covers": "apply, edit, connect, delete, focus, the design files and word lists",
@@ -774,19 +870,19 @@
     },
     "counts": {
      "enterprise": 2,
-     "free": 4,
+     "free": 6,
      "locked": 0,
-     "on": 3
+     "on": 5
     },
     "features": [
      {
-      "covers": "GET /api/events, the live stream of what changed",
+      "covers": "events sent out to other systems",
       "from": "trial",
-      "id": "events",
+      "id": "publishing-events",
       "on": true,
       "startsOff": true,
       "tier": "enterprise",
-      "title": "Live events",
+      "title": "Publishing events",
       "until": "2026-11-27"
      },
      {
@@ -799,6 +895,22 @@
       "tier": "enterprise",
       "title": "Telemetry",
       "until": "2026-11-27"
+     },
+     {
+      "covers": "GET /api/events, the live stream of what changed",
+      "from": "none",
+      "id": "streaming-events",
+      "on": true,
+      "tier": "free",
+      "title": "Streaming events"
+     },
+     {
+      "covers": "GET /api/logs, the live stream of the server log",
+      "from": "none",
+      "id": "streaming-logs",
+      "on": true,
+      "tier": "free",
+      "title": "Streaming logs"
      },
      {
       "covers": "apply, edit, connect, delete, focus, the design files and word lists",
@@ -866,19 +978,19 @@
     },
     "counts": {
      "enterprise": 2,
-     "free": 4,
+     "free": 6,
      "locked": 0,
-     "on": 3
+     "on": 5
     },
     "features": [
      {
-      "covers": "GET /api/events, the live stream of what changed",
+      "covers": "events sent out to other systems",
       "from": "trial",
-      "id": "events",
+      "id": "publishing-events",
       "on": true,
       "startsOff": true,
       "tier": "enterprise",
-      "title": "Live events",
+      "title": "Publishing events",
       "until": "2026-12-03"
      },
      {
@@ -891,6 +1003,22 @@
       "tier": "enterprise",
       "title": "Telemetry",
       "until": "2026-12-03"
+     },
+     {
+      "covers": "GET /api/events, the live stream of what changed",
+      "from": "none",
+      "id": "streaming-events",
+      "on": true,
+      "tier": "free",
+      "title": "Streaming events"
+     },
+     {
+      "covers": "GET /api/logs, the live stream of the server log",
+      "from": "none",
+      "id": "streaming-logs",
+      "on": true,
+      "tier": "free",
+      "title": "Streaming logs"
      },
      {
       "covers": "apply, edit, connect, delete, focus, the design files and word lists",
@@ -957,20 +1085,20 @@
     },
     "counts": {
      "enterprise": 2,
-     "free": 4,
+     "free": 6,
      "locked": 2,
-     "on": 2
+     "on": 4
     },
     "features": [
      {
       "by": "license",
-      "covers": "GET /api/events, the live stream of what changed",
+      "covers": "events sent out to other systems",
       "from": "none",
-      "id": "events",
+      "id": "publishing-events",
       "on": false,
       "startsOff": true,
       "tier": "enterprise",
-      "title": "Live events"
+      "title": "Publishing events"
      },
      {
       "by": "license",
@@ -981,6 +1109,22 @@
       "startsOff": true,
       "tier": "enterprise",
       "title": "Telemetry"
+     },
+     {
+      "covers": "GET /api/events, the live stream of what changed",
+      "from": "none",
+      "id": "streaming-events",
+      "on": true,
+      "tier": "free",
+      "title": "Streaming events"
+     },
+     {
+      "covers": "GET /api/logs, the live stream of the server log",
+      "from": "none",
+      "id": "streaming-logs",
+      "on": true,
+      "tier": "free",
+      "title": "Streaming logs"
      },
      {
       "covers": "apply, edit, connect, delete, focus, the design files and word lists",
@@ -1048,19 +1192,19 @@
     },
     "counts": {
      "enterprise": 2,
-     "free": 4,
+     "free": 6,
      "locked": 0,
-     "on": 3
+     "on": 5
     },
     "features": [
      {
-      "covers": "GET /api/events, the live stream of what changed",
+      "covers": "events sent out to other systems",
       "from": "trial",
-      "id": "events",
+      "id": "publishing-events",
       "on": true,
       "startsOff": true,
       "tier": "enterprise",
-      "title": "Live events",
+      "title": "Publishing events",
       "until": "2026-11-27"
      },
      {
@@ -1073,6 +1217,22 @@
       "tier": "enterprise",
       "title": "Telemetry",
       "until": "2026-11-27"
+     },
+     {
+      "covers": "GET /api/events, the live stream of what changed",
+      "from": "none",
+      "id": "streaming-events",
+      "on": true,
+      "tier": "free",
+      "title": "Streaming events"
+     },
+     {
+      "covers": "GET /api/logs, the live stream of the server log",
+      "from": "none",
+      "id": "streaming-logs",
+      "on": true,
+      "tier": "free",
+      "title": "Streaming logs"
      },
      {
       "covers": "apply, edit, connect, delete, focus, the design files and word lists",

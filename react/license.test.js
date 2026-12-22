@@ -62,7 +62,7 @@ test("the badge says the state and only warn colours it, in the Settings card an
 });
 
 test("the bar's badge links to the Settings page and holds the hidden License panel, with no trial-key button", () => {
-  const html = render(h(Bar, { app: "Designer", license: { href: "/settings#license", show: { state: "trial", warn: true, sentence: "Trial: 2 days left, until 2026-11-27.", features: [{ id: "events", tier: "enterprise", on: true, from: "trial" }] }, add: {} } }));
+  const html = render(h(Bar, { app: "Designer", license: { href: "/settings#license", show: { state: "trial", warn: true, sentence: "Trial: 2 days left, until 2026-11-27.", features: [{ id: "publishing-events", tier: "enterprise", on: true, from: "trial" }] }, add: {} } }));
   assert.match(html, /<a class="ui-light-btn" href="\/settings#license" role="button" aria-controls="license-pop" aria-expanded="false" aria-haspopup="dialog" title="License">/);
   assert.match(html, /<div class="ui-pop ui-license-pop" id="license-pop" role="dialog" aria-label="License" tabindex="-1" hidden="">/);
   assert.match(html, /<span class="ui-sr">License: <\/span><span class="ui-pill ui-license-badge" data-tone="warn">Trial<\/span><span class="ui-sr">. Trial: 2 days left, until 2026-11-27.<\/span><\/a>/);
@@ -73,12 +73,12 @@ test("the bar's badge links to the Settings page and holds the hidden License pa
 
 test("a feature switch is drawn from its license show row as a switch button, asking nothing before the server does; a license locks with its reason", () => {
   const features = [
-    { id: "events", title: "Live events", tier: "enterprise", on: false, by: "license", from: "none" },
+    { id: "publishing-events", title: "Publishing events", tier: "enterprise", on: false, by: "license", from: "none" },
     { id: "layout", title: "Layout", tier: "free", on: true, from: "none" },
     { id: "tracing", tier: "free", on: false, by: "switch", from: "none" },
   ];
   const html = render(h(LicenseFeatures, { features, switches: true }));
-  assert.match(html, /<button class="ui-license-switch" type="button" role="switch" aria-checked="false" aria-disabled="true" title="Locked: needs a license or trial"><svg [^>]*><rect [^>]*><\/rect><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"><\/path><\/svg><span class="ui-sr">Live events<\/span><\/button>/);
+  assert.match(html, /<button class="ui-license-switch" type="button" role="switch" aria-checked="false" aria-disabled="true" title="Locked: needs a license or trial"><svg [^>]*><rect [^>]*><\/rect><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"><\/path><\/svg><span class="ui-sr">Publishing events<\/span><\/button>/);
   assert.match(html, /<button class="ui-license-switch" type="button" role="switch" aria-checked="true"><span class="ui-sr">Layout<\/span><\/button>/);
   assert.match(html, /<button class="ui-license-switch" type="button" role="switch" aria-checked="false"><span class="ui-sr">tracing<\/span><\/button>/);
   assert.doesNotMatch(html, / disabled=""|aria-haspopup|<form|<dialog/);

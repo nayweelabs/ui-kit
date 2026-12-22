@@ -42,7 +42,7 @@ const file = { path: "/home/ada/.config/example/config.yaml", text: "port: 7790\
 const features = [
   { id: "tracing", title: "Tracing", tier: "free", on: false, by: "switch", from: "none" },
   { id: "layout", title: "Layout", tier: "free", on: true, from: "none" },
-  { id: "events", title: "Live events", tier: "enterprise", on: false, by: "license", from: "none" },
+  { id: "publishing-events", title: "Publishing events", tier: "enterprise", on: false, by: "license", from: "none" },
 ];
 const show = { state: "free", build: { release: true }, features, counts: { free: 2, enterprise: 1, on: 1, locked: 1 } };
 const lines = (scope) => [...scope.querySelectorAll(".ui-cli-only")].map((p) => p.textContent);
@@ -115,7 +115,7 @@ test("a row a license locks keeps its lock and reason while feature enable is CL
   commands.answer = [all.status, all.body];
   posts();
   const x = await settings();
-  const locked = [...x.features.querySelectorAll(".ui-license-switch")].find((b) => b.textContent === "Live events");
+  const locked = [...x.features.querySelectorAll(".ui-license-switch")].find((b) => b.textContent === "Publishing events");
   assert.ok(locked.querySelector("svg"), "the lock icon stays");
   assert.equal(locked.title, "Locked: needs a license or trial");
   assert.equal(locked.getAttribute("aria-describedby"), null);
@@ -136,7 +136,7 @@ test("the License section reads GET /api/commands once for its parts, and not at
   await settle();
   assert.equal(commands.reads, before);
   assert.ok(given.box.querySelector(".ui-license-add-form button[type=submit]").disabled);
-  assert.ok([...given.box.querySelectorAll(".ui-license-switch")].every((b) => b.getAttribute("aria-disabled") !== "true" || b.textContent === "Live events"));
+  assert.ok([...given.box.querySelectorAll(".ui-license-switch")].every((b) => b.getAttribute("aria-disabled") !== "true" || b.textContent === "Publishing events"));
   given.done();
 });
 

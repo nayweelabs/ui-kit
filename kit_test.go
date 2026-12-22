@@ -583,7 +583,7 @@ func TestLicenseBadgeSaysTheStateAndTakesItsColourFromWarn(t *testing.T) {
 
 // The bar's badge links to the Settings page, and its hidden panel holds the sentence as given, the app's buttons and the features table, with no trial-key button.
 func TestTheBarBadgeOpensTheLicensePanel(t *testing.T) {
-	show := kit.LicenseShow{State: "trial", Sentence: "Trial: 2 days left, until 2026-11-27.", Warn: true, Features: []kit.LicenseFeature{{ID: "events", Tier: "enterprise", On: true, From: "trial"}}}
+	show := kit.LicenseShow{State: "trial", Sentence: "Trial: 2 days left, until 2026-11-27.", Warn: true, Features: []kit.LicenseFeature{{ID: "publishing-events", Tier: "enterprise", On: true, From: "trial"}}}
 	var b bytes.Buffer
 	err := kit.Render(&b, "ui/bar", kit.Bar{App: "Designer", License: &kit.LicenseLight{Href: "/settings#license", Show: show, Add: &kit.LicenseAdd{}}})
 	if err != nil {
@@ -596,7 +596,7 @@ func TestTheBarBadgeOpensTheLicensePanel(t *testing.T) {
 		`<p class="ui-license-sentence">Trial: 2 days left, until 2026-11-27.</p>`,
 		`<summary class="ui-btn">Add a license</summary>`,
 		`<form class="ui-license-add-form" method="dialog" aria-label="Add a license" data-ui-license-add data-ui-post="/api/licenses"`,
-		`<code class="ui-license-id">events</code>`,
+		`<code class="ui-license-id">publishing-events</code>`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("bar lacks %q:\n%s", want, html)
@@ -612,7 +612,7 @@ func TestTheBarBadgeOpensTheLicensePanel(t *testing.T) {
 // A row a license locks (by: license, as the State column says) has a locked switch that keeps focus and says why; a free feature off by switch or default switches as any other.
 func TestFeatureSwitchesPostToTheFeatureRouteAndALicenseLocksWithItsReason(t *testing.T) {
 	rows := []kit.LicenseFeature{
-		{ID: "events", Title: "Live events", Tier: "enterprise", By: "license", From: "none"},
+		{ID: "publishing-events", Title: "Publishing events", Tier: "enterprise", By: "license", From: "none"},
 		{ID: "layout", Title: "Layout", Tier: "free", On: true, From: "none"},
 		{ID: "tracing", Title: "Tracing", Tier: "free", By: "switch", From: "none"},
 		{ID: "preview", Tier: "free", StartsOff: true, By: "default", From: "none"},
@@ -625,7 +625,7 @@ func TestFeatureSwitchesPostToTheFeatureRouteAndALicenseLocksWithItsReason(t *te
 	for _, want := range []string{
 		`<th scope="col">Switch</th>`,
 		`<button class="ui-license-switch" type="button" role="switch" aria-checked="false" aria-disabled="true" title="Locked: needs a license or trial"><svg viewBox="0 0 16 16"`,
-		`<path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg><span class="ui-sr">Live events</span></button>`,
+		`<path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg><span class="ui-sr">Publishing events</span></button>`,
 		`<button class="ui-license-switch" type="button" role="switch" aria-checked="true" data-ui-post="/api/features/layout/disable" data-ui-post-name="layout" data-ui-post-label="Switch off" data-ui-cli="feature disable"><span class="ui-sr">Layout</span></button>`,
 		`<button class="ui-license-switch" type="button" role="switch" aria-checked="false" data-ui-post="/api/features/tracing/enable" data-ui-post-name="tracing" data-ui-post-label="Switch on" data-ui-cli="feature enable"><span class="ui-sr">Tracing</span></button>`,
 		`<button class="ui-license-switch" type="button" role="switch" aria-checked="false" data-ui-post="/api/features/preview/enable" data-ui-post-name="preview" data-ui-post-label="Switch on" data-ui-cli="feature enable"><span class="ui-sr">preview</span></button>`,

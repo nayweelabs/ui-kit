@@ -186,10 +186,12 @@ func SampleMilestones() kit.Milestones {
 }
 
 var (
-	lockedEvents    = kit.LicenseFeature{ID: "events", Title: "Live events", Covers: "GET /api/events, the live stream of what changed", Tier: "enterprise", By: "license", StartsOff: true, From: "none"}
+	lockedEvents    = kit.LicenseFeature{ID: "publishing-events", Title: "Publishing events", Covers: "events sent out to other systems", Tier: "enterprise", By: "license", StartsOff: true, From: "none"}
 	envExport       = kit.LicenseFeature{ID: "export", Title: "Export and import", Covers: "export, import and PDF", Tier: "free", By: "env", From: "none", Variable: "NW_EXAMPLE_FEATURE_EXPORT_OFF"}
 	brokenTelemetry = kit.LicenseFeature{ID: "telemetry", Title: "Telemetry", Covers: "traces, metrics and logs sent to another system over OpenTelemetry", Tier: "enterprise", On: true, StartsOff: true, Missing: []kit.FeatureValue{{Name: "OTEL_EXPORTER_OTLP_ENDPOINT", Purpose: "where telemetry is sent"}}, From: "license"}
 	freeFeatures    = []kit.LicenseFeature{
+		{ID: "streaming-events", Title: "Streaming events", Covers: "GET /api/events, the live stream of what changed", Tier: "free", On: true, From: "none"},
+		{ID: "streaming-logs", Title: "Streaming logs", Covers: "GET /api/logs, the live stream of the server log", Tier: "free", On: true, From: "none"},
 		{ID: "edit", Title: "Edit", Covers: "apply, edit, connect, delete, focus, the design files and word lists", Tier: "free", On: true, From: "none"},
 		{ID: "layout", Title: "Layout", Covers: "moving, tidying and arranging boxes and lines", Tier: "free", On: true, From: "none"},
 		{ID: "tracing", Title: "Tracing", Covers: "saved requests, runs and suites", Tier: "free", By: "default", StartsOff: true, From: "none"},
@@ -197,7 +199,7 @@ var (
 	}
 )
 
-// enterprise is events and telemetry, locked, or unlocked from where with telemetry off by default.
+// enterprise is publishing events and telemetry, locked, or unlocked from where with telemetry off by default.
 func enterprise(from, until string) []kit.LicenseFeature {
 	if from == "none" {
 		telemetry := brokenTelemetry
@@ -214,8 +216,8 @@ func enterprise(from, until string) []kit.LicenseFeature {
 var (
 	addLicense  = &kit.LicenseAdd{}
 	showLicense = kit.Button{Label: "Show the license file", Href: "#license-file"}
-	locked      = kit.LicenseCounts{Free: 4, Enterprise: 2, On: 2, Locked: 2}
-	open        = kit.LicenseCounts{Free: 4, Enterprise: 2, On: 3}
+	locked      = kit.LicenseCounts{Free: 6, Enterprise: 2, On: 4, Locked: 2}
+	open        = kit.LicenseCounts{Free: 6, Enterprise: 2, On: 5}
 )
 
 // days is n as a license's daysLeft, which is absent for a license that never ends.
@@ -242,7 +244,7 @@ func SampleLicenses() map[string]kit.License {
 		"trial-last-days": {Show: kit.LicenseShow{State: "trial", Sentence: "Trial: 2 days left, until 2026-11-27.", Warn: true, Build: release, Trial: lastDays, Features: enterprise("trial", "2026-11-27"), Counts: open}, List: none, Version: version,
 			Add: &kit.LicenseAdd{Variant: "primary", Open: true}},
 		"trial-ended": {Show: kit.LicenseShow{State: "free", Sentence: "The trial ended on 2026-11-01.", Warn: true, Build: release, Trial: trialEnded, Features: enterprise("none", ""), Counts: locked}, List: none, Version: version, Add: addLicense},
-		"licensed": {Show: kit.LicenseShow{State: "licensed", Sentence: "Licensed to Ada Example · Designer 1", Build: release, License: &appFile, Features: licensedFeatures(), Counts: kit.LicenseCounts{Free: 4, Enterprise: 2, On: 4}}, List: kit.LicenseList{Licenses: []kit.LicenseFile{appFile, orgFile}, Refused: []kit.RefusedFile{}}, Version: version,
+		"licensed": {Show: kit.LicenseShow{State: "licensed", Sentence: "Licensed to Ada Example · Designer 1", Build: release, License: &appFile, Features: licensedFeatures(), Counts: kit.LicenseCounts{Free: 6, Enterprise: 2, On: 6}}, List: kit.LicenseList{Licenses: []kit.LicenseFile{appFile, orgFile}, Refused: []kit.RefusedFile{}}, Version: version,
 			Add: &kit.LicenseAdd{Label: "Replace the license"}, Actions: []kit.Button{showLicense}},
 		"ending": {Show: kit.LicenseShow{State: "licensed", Sentence: "Licensed to Example Ltd until 2026-12-01.", Warn: true, Build: release, License: &ending, Features: enterprise("license", "2026-12-01"), Counts: open}, List: kit.LicenseList{Licenses: []kit.LicenseFile{ending}, Refused: []kit.RefusedFile{}}, Version: version,
 			Add: &kit.LicenseAdd{Label: "Add the renewed license", Variant: "primary"}, Actions: []kit.Button{showLicense}},
@@ -259,7 +261,7 @@ func SampleLicenses() map[string]kit.License {
 	return all
 }
 
-// licensedFeatures is events and telemetry from the license, telemetry on but missing a value.
+// licensedFeatures is publishing events and telemetry from the license, telemetry on but missing a value.
 func licensedFeatures() []kit.LicenseFeature {
 	f := enterprise("license", "")
 	f[1] = brokenTelemetry
