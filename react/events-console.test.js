@@ -195,6 +195,26 @@ test("a locked tab opens no stream and says so, in the kit's words or the app's"
   m.done();
 });
 
+test("a stream closed on this machine says so, names its variable, and never speaks of a license", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open, off: { events: "NW_EXAMPLE_FEATURE_STREAMING_EVENTS_OFF", logs: true } });
+  assert.deepEqual(Object.keys(s.opened), []);
+  const text = () => m.box.querySelector(".ui-console-locked").textContent;
+  assert.equal(text(), "Events are off on this machine. Set by NW_EXAMPLE_FEATURE_STREAMING_EVENTS_OFF.");
+  await click(m.box.querySelectorAll("[role=tab]")[1]);
+  assert.match(text(), /^Logs are off on this machine\./);
+  assert.doesNotMatch(text(), /license/i);
+  m.done();
+});
+
+test("a tab given both locked and off says the locked words and opens no stream", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open, locked: { events: true }, off: { events: "NW_EXAMPLE_FEATURE_STREAMING_EVENTS_OFF" } });
+  assert.deepEqual(Object.keys(s.opened), []);
+  assert.match(m.box.querySelector(".ui-console-locked").textContent, /^Events are locked\. Your license doesn't include this\.$/);
+  m.done();
+});
+
 test("a message that is no JSON is left out, and a stream that gives up says so", async () => {
   const s = streams();
   const m = await mount({ open: s.open });
