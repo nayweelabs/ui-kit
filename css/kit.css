@@ -582,6 +582,41 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-drawer-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .ui-drawer-head form{margin:0}
 @keyframes ui-slide{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}
+/* ---------- events console: Events and Logs, each a live list in the data font ---------- */
+.ui-console{display:flex;flex-direction:column;gap:var(--ui-space-2);min-height:0}
+.ui-console-panel{display:flex;flex-direction:column;gap:var(--ui-space-2);min-height:0}
+.ui-console-tools{gap:var(--ui-space-2)}
+.ui-console-filter{display:inline-flex;align-items:center;gap:6px}
+.ui-console-filter-label{font-size:var(--ui-text-xs);font-weight:600;color:var(--ui-muted)}
+.ui-console-state{font-size:var(--ui-text-xs);color:var(--ui-muted)}
+.ui-console-state[data-state="live"]{color:var(--ui-good)}
+.ui-console-state[data-state="closed"]{color:var(--ui-bad)}
+.ui-console-head,.ui-console-line{display:grid;grid-template-columns:2ch 9ch minmax(14ch,20ch) minmax(22ch,1.4fr) minmax(10ch,1fr) 7ch;gap:var(--ui-space-3);align-items:center}
+.ui-console-panel[data-tab="logs"] .ui-console-head,.ui-console-panel[data-tab="logs"] .ui-console-line{grid-template-columns:2ch 9ch 6ch minmax(12ch,16ch) minmax(0,1fr)}
+.ui-console-head{padding:4px 11px;font:600 var(--ui-text-sm) var(--ui-font-data);color:var(--ui-muted)}
+.ui-console-list{list-style:none;margin:0;padding:0;overflow:auto;max-height:28rem;min-height:8rem;border:1px solid var(--ui-rule);border-radius:var(--ui-radius-md);background:var(--ui-surface);font:var(--ui-text-sm)/1.45 var(--ui-font-data)}
+.ui-console-list:focus-visible{outline:2px solid var(--ui-ring);outline-offset:1px}
+.ui-console-row{border-bottom:1px solid var(--ui-rule)}
+.ui-console-row[data-tone="warn"]{background:var(--ui-warn-soft)}
+.ui-console-row[data-tone="bad"]{background:var(--ui-bad-soft)}
+.ui-console-line{padding:3px 10px;cursor:pointer;color:var(--ui-ink)}
+.ui-console-line>*{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ui-console-toggle{border:0;padding:0;background:none;font:inherit;color:var(--ui-muted);cursor:pointer;line-height:1}
+.ui-console-toggle:focus-visible{outline:2px solid var(--ui-ring);outline-offset:1px;border-radius:2px}
+.ui-console-row time{color:var(--ui-muted)}
+.ui-console-row code{font:inherit;color:var(--ui-accent)}
+.ui-console-actor{display:inline-flex;gap:6px;align-items:baseline}
+.ui-console-source{font-size:var(--ui-text-xs);color:var(--ui-faint)}
+.ui-console-level{font-weight:600;color:var(--ui-muted)}
+.ui-console-level[data-level="info"]{color:var(--ui-info)}
+.ui-console-level[data-level="warn"]{color:var(--ui-warn)}
+.ui-console-level[data-level="error"]{color:var(--ui-bad)}
+.ui-console-raw{margin:0;padding:8px 10px 10px 2.5rem;background:var(--ui-code-bg);color:var(--ui-code-ink);font:var(--ui-text-xs)/1.5 var(--ui-font-data);white-space:pre-wrap;overflow-wrap:anywhere}
+.ui-console-none{padding:var(--ui-space-4);color:var(--ui-muted);font-family:var(--ui-font)}
+.ui-console-locked{display:block}
+.ui-console-subject-link{border:0;padding:0;background:none;font:inherit;color:var(--ui-accent);text-decoration:underline;text-underline-offset:2px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ui-console-subject-link:focus-visible{outline:2px solid var(--ui-ring);outline-offset:1px;border-radius:2px}
+
 /* a stage draws a dialog or drawer in place, for galleries and docs */
 .ui-stage{position:relative;height:240px;border-radius:var(--ui-radius-md);background:var(--ui-bg);border:1px solid var(--ui-rule);overflow:hidden;transform:translateZ(0)}
 .ui-stage::before{content:"";position:absolute;inset:0;background:var(--ui-scrim)}
