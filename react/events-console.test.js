@@ -207,6 +207,14 @@ test("a stream closed on this machine says so, names its variable, and never spe
   m.done();
 });
 
+test("a tab given both locked and off says the locked words and opens no stream", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open, locked: { events: true }, off: { events: "NW_EXAMPLE_FEATURE_STREAMING_EVENTS_OFF" } });
+  assert.deepEqual(Object.keys(s.opened), []);
+  assert.match(m.box.querySelector(".ui-console-locked").textContent, /^Events are locked\. Your license doesn't include this\.$/);
+  m.done();
+});
+
 test("a message that is no JSON is left out, and a stream that gives up says so", async () => {
   const s = streams();
   const m = await mount({ open: s.open });

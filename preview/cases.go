@@ -186,7 +186,7 @@ func SampleMilestones() kit.Milestones {
 }
 
 var (
-	lockedMCP    = kit.LicenseFeature{ID: "mcp", Title: "Assistant apps", Covers: "the mcp command: the Model Context Protocol on standard input and output, for a local assistant app", Tier: "enterprise", By: "license", StartsOff: true, From: "none"}
+	lockedMCP       = kit.LicenseFeature{ID: "mcp", Title: "Assistant apps", Covers: "the mcp command: the Model Context Protocol on standard input and output, for a local assistant app", Tier: "enterprise", By: "license", StartsOff: true, From: "none"}
 	envExport       = kit.LicenseFeature{ID: "export", Title: "Export and import", Covers: "export, import and PDF", Tier: "free", By: "env", From: "none", Variable: "NW_EXAMPLE_FEATURE_EXPORT_OFF"}
 	brokenTelemetry = kit.LicenseFeature{ID: "telemetry", Title: "Telemetry", Covers: "traces, metrics and logs sent to another system over OpenTelemetry", Tier: "enterprise", On: true, StartsOff: true, Missing: []kit.FeatureValue{{Name: "OTEL_EXPORTER_OTLP_ENDPOINT", Purpose: "where telemetry is sent"}}, From: "license"}
 	freeFeatures    = []kit.LicenseFeature{
