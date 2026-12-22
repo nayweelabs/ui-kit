@@ -16,7 +16,7 @@ const levels = [["debug", 5], ["info", 9], ["warn", 13], ["error", 17]];
 const levelOf = (value) => { const t = text(value).toLowerCase(); return { fatal: "error", warning: "warn" }[t] || t; };
 const levelTone = { warn: "warn", error: "bad" };
 
-// off is what a stream closed on this machine says (a switch, or its NW_..._OFF variable), never a word about a license; locked is what a tab the license keeps closed says, when the app gives true rather than its own words, such as the tier that opens it.
+// lockedWords is what a tab the console's own license keeps closed says, when the app gives true rather than its own words, such as the tier that opens it.
 const lockedWords = "Your license doesn't include this.";
 
 
@@ -206,6 +206,7 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
   if (locked) {
     return h("div", panel, h("div", { className: "ui-box ui-console-locked", "data-tone": "info" }, h("b", null, name + " are locked. "), locked === true ? lockedWords : locked));
   }
+  // A stream closed on this machine (a switch, or its NW_..._OFF variable) says so and never speaks of a license; off is true or the variable's name.
   if (off) {
     return h("div", panel, h("div", { className: "ui-box ui-console-locked", "data-tone": "info" }, h("b", null, name + " are off on this machine. "), typeof off === "string" ? "Set by " + off + "." : "Switch the feature on to read them."));
   }
