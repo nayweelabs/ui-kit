@@ -614,6 +614,8 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-console-row[data-tone="bad"]{background:var(--ui-bad-soft)}
 .ui-console-line{padding:3px 10px;cursor:pointer;color:var(--ui-ink)}
 .ui-console-line>*{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* a pill keeps its own width, the slack of its track left empty */
+.ui-console-line>.ui-pill{justify-self:start}
 .ui-console-toggle{border:0;padding:0;background:none;font:inherit;color:var(--ui-muted);cursor:pointer;line-height:1}
 .ui-console-toggle:focus-visible{outline:2px solid var(--ui-ring);outline-offset:1px;border-radius:2px}
 .ui-console-row time{color:var(--ui-muted)}

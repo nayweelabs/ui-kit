@@ -187,7 +187,7 @@ function listKeys(e, setActive) {
 }
 
 // Feed is one tab's panel: its filters, Pause and Continue, Clear, the count and the list. The pause is the console's, kept per tab across tab switches.
-// columns are [name, least, most]: a column runs from least ch to most until its edge moves, and is never dragged below least; Time gives none, its least being its longest time. Once an edge has moved, the flexible column, the last whose most is in fr, takes the slack until its own edge moves; then it is fixed and the last column takes it. widths are the columns' widths once an edge has moved, { ch, px, fixed } with every column's but the last in px (the flexible column's its floor until fixed), which the console keeps per tab while it is mounted.
+// columns are [name, least, most]: a column runs from least ch to most until its edge moves, and is never dragged below least; Time gives none, its least being its longest time. Once an edge has moved, the flexible column, the last whose most is in fr, takes the slack until its own edge moves; then it is fixed and the grid's end takes it. widths are the columns' widths once an edge has moved, { ch, px, fixed } with every column's but the last in px (the flexible column's its floor until fixed), which the console keeps per tab while it is mounted.
 function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, filters, match, columns, cells, about, locked, off, countEvery, widths, setWidths }) {
   const listRef = useRef(null);
   const headRef = useRef(null);
@@ -223,7 +223,7 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
   const flex = columns.reduce((at, [, , most], i) => (String(most).endsWith("fr") ? i : at), last);
   const template = ["2ch", ...columns.map(([, leastCh, most], i) => {
     const isTime = leastCh === undefined;
-    if (!widths || (i === last && i !== flex && !widths.fixed)) return isTime ? "var(--ui-console-time)" : `minmax(${leastCh}ch, ${most})`;
+    if (!widths || (i === last && i !== flex)) return isTime ? "var(--ui-console-time)" : `minmax(${leastCh}ch, ${most})`;
     if (i === last) return `minmax(${leastCh}ch, 1fr)`;
     if (isTime) return `max(${widths.px[i]}px, var(--ui-console-time))`;
     return i === flex && !widths.fixed ? `minmax(${widths.px[i]}px, 1fr)` : widths.px[i] + "px";

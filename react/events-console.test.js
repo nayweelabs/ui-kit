@@ -550,10 +550,10 @@ test("a column's right edge is dragged to change its width, from its start, down
   const shown = m.box.querySelectorAll(".ui-console-row time")[1].textContent.replace(/^Time /, "");
   assert.ok(cols(m.box).startsWith("2ch max(72px, var(--ui-console-time)) 112px"), cols(m.box));
   assert.equal(timeVar(m.box), `${shown.length}ch`);
-  // Subject, the flexible column, has taken the slack: its own edge moves from the width it shows, and then it is fixed, the last column taking the slack.
+  // Subject, the flexible column, has taken the slack: its own edge moves from the width it shows, and then it is fixed, the grid's end taking the slack.
   await sized(m.box, [16, 152, 112, 200, 300, 72], 900);
   await key(grips[3], "ArrowRight");
-  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 112px 200px 316px minmax(9ch, 1fr)");
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 112px 200px 316px minmax(9ch, 9ch)");
   m.done();
 });
 
@@ -576,11 +576,14 @@ test("the flexible column's edge moves what it shows, and another edge's move ne
   // Left on Subject's own edge makes it smaller from what it shows, and its value is what it shows.
   await sized(m.box, [16, 72, 192, 200, 264, 70], 900);
   await key(grips[3], "ArrowLeft");
-  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 192px 200px 248px minmax(9ch, 1fr)");
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 192px 200px 248px minmax(9ch, 9ch)");
   assert.equal(aria(grips[3])[0], "31");
   await key(grips[3], "ArrowLeft");
-  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 192px 200px 232px minmax(9ch, 1fr)");
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 192px 200px 232px minmax(9ch, 9ch)");
   assert.equal(aria(grips[3])[0], "29");
+  // Result, a pill, keeps its 9ch track after Subject is fixed, and its pill keeps its own width in the cell.
+  assert.ok(cols(m.box).endsWith(" minmax(9ch, 9ch)"), cols(m.box));
+  assert.match(rule(".ui-console-line>.ui-pill"), /justify-self:start/);
   m.done();
 });
 
