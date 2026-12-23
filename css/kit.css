@@ -596,17 +596,16 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-console-state{font-size:var(--ui-text-xs);color:var(--ui-muted)}
 .ui-console-state[data-state="live"]{color:var(--ui-good)}
 .ui-console-state[data-state="closed"]{color:var(--ui-bad)}
-/* the columns start as laid out here, the Time column as wide as the longest time shown (--ui-console-time); a dragged edge sets them all (--ui-console-cols) */
-.ui-console-head,.ui-console-line{display:grid;grid-template-columns:var(--ui-console-cols,2ch var(--ui-console-time,9ch) minmax(14ch,20ch) minmax(22ch,1.4fr) minmax(10ch,1fr) 7ch);gap:var(--ui-space-3);align-items:center}
-.ui-console-panel[data-tab="logs"] .ui-console-head,.ui-console-panel[data-tab="logs"] .ui-console-line{grid-template-columns:var(--ui-console-cols,2ch var(--ui-console-time,9ch) 6ch minmax(12ch,16ch) minmax(0,1fr))}
-.ui-console-head{padding:4px 11px;overflow:hidden;font:600 var(--ui-text-sm) var(--ui-font-data);color:var(--ui-muted)}
+/* the console sets the columns' tracks (--ui-console-cols), from each column's least and most until an edge moves */
+.ui-console-head,.ui-console-line{display:grid;grid-template-columns:var(--ui-console-cols);gap:var(--ui-space-3);align-items:center}
+.ui-console-head{flex:none;padding:4px 11px;overflow:hidden;font:600 var(--ui-text-sm) var(--ui-font-data);color:var(--ui-muted)}
 .ui-console-col{position:relative;min-width:0}
 .ui-console-col-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* a column's right edge, in the gap after it: dragged, or moved by the arrow keys, it changes the column's width */
-.ui-console-grip{position:absolute;top:-4px;bottom:-4px;right:calc(var(--ui-space-3) / -2 - 4px);width:8px;cursor:col-resize;touch-action:none;user-select:none;z-index:1}
-.ui-console-grip::after{content:"";position:absolute;top:4px;bottom:4px;left:3px;width:2px;border-radius:1px;background:var(--ui-rule-strong);opacity:0}
+.ui-console-grip{position:absolute;top:0;bottom:0;right:calc(var(--ui-space-3) / -2 - var(--ui-space-1));width:var(--ui-space-2);cursor:col-resize;touch-action:none;user-select:none;z-index:1}
+.ui-console-grip::after{content:"";position:absolute;top:0;bottom:0;left:50%;width:calc(var(--ui-space-1) / 2);transform:translateX(-50%);background:var(--ui-rule-strong);opacity:0}
 .ui-console-grip:hover::after,.ui-console-grip:focus-visible::after{opacity:1;background:var(--ui-accent)}
-.ui-console-grip:focus-visible{outline:2px solid var(--ui-ring);outline-offset:0;border-radius:2px}
+.ui-console-grip:focus-visible{outline:2px solid var(--ui-ring);outline-offset:calc(var(--ui-space-1) / -2);border-radius:var(--ui-radius-sm)}
 .ui-console-list{list-style:none;margin:0;padding:0;overflow:auto;flex:1 1 28rem;min-height:0;border:1px solid var(--ui-rule);border-radius:var(--ui-radius-md);background:var(--ui-surface);font:var(--ui-text-sm)/1.45 var(--ui-font-data)}
 .ui-console-list:focus-visible{outline:2px solid var(--ui-ring);outline-offset:1px}
 .ui-console-row{border-bottom:1px solid var(--ui-rule)}
