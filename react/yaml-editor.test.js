@@ -1177,10 +1177,19 @@ test("Tab indents by two spaces at the caret or on each selected line, Shift+Tab
   await pressed(area, { key: "Tab", shiftKey: true });
   assert.equal(area.value, planText.replace("  shade", "shade").replace("  colour", "colour"), "Shift+Tab outdents each, two spaces at most");
   assert.equal(await pressed(area, { key: "Tab", shiftKey: true }), true, "a line with no indent left is held, not left");
+  const gap = planText.replace("  colour", "\n  colour");
+  await type(area, gap);
+  await at(area, gap.indexOf("  shade"), gap.length - 1);
+  await pressed(area, { key: "Tab" });
+  assert.equal(area.value, gap.replace("  shade", "    shade").replace("  colour", "    colour"), "an empty line among them stays empty");
   await at(area, 0);
   await pressed(area, { key: "Escape" });
   assert.equal(await pressed(area, { key: "Tab" }), false, "Escape then Tab leaves the text");
   assert.equal(await pressed(area, { key: "Tab" }), true, "and only that once");
+  await pressed(area, { key: "Escape" });
+  assert.equal(await pressed(area, { key: "Shift", shiftKey: true }), false);
+  assert.equal(await pressed(area, { key: "Tab", shiftKey: true }), false, "Escape then Shift+Tab leaves too, the Shift pressed on its own between");
+  assert.match(area.getAttribute("aria-describedby"), /document-keys/, "the keys line is read with the text");
   assert.match(m.box.querySelector(".ui-config-keys").textContent, /^Tab \/ Shift\+Tab: indent · Esc then Tab: leave the text$/, "the keys are said under the text; Ctrl+Space only where a schema gives suggestions");
   assert.match(area.getAttribute("aria-keyshortcuts"), /Tab Shift\+Tab/);
   assert.doesNotMatch(area.getAttribute("aria-keyshortcuts"), /Control\+Space/, "with no schema there is nothing to ask for");
@@ -1206,10 +1215,20 @@ test("Enter keeps the line's indent, two more after a key that ends in a colon, 
   await pressed(area, { key: "Enter" });
   assert.equal(area.value, text.replace("- name:\n", "- name:\n      \n"), "a list item's key counts the dash as indent");
   assert.equal(await pressed(area, { key: "Enter", shiftKey: true }), false, "Shift+Enter is the text area's own");
+  const named = text.replace("- name:\n", "- name: fern\n");
+  await type(area, named);
+  await at(area, named.indexOf("- name: fern") + "- name: fern".length);
+  await pressed(area, { key: "Enter" });
+  assert.equal(area.value, named.replace("- name: fern\n", "- name: fern\n    \n"), "after an item's key and value the next key stays in the item");
+  await type(area, text);
+  await at(area, after("shade:"));
+  await pressed(area, { key: "Enter" });
+  assert.equal(area.value, text.replace("shade: mid", "shade:\n    mid"), "Enter before a value takes the space before it along");
+  assert.equal(await pressed(area, { key: "Enter", isComposing: true }), false, "an input method's Enter is its own");
   m.done();
 });
 
-test("a blank line or a key's ': ' shows the suggestions quietly: nothing is chosen, Enter and Tab stay the editor's until an arrow chooses one", async () => {
+test("a blank line or a key's ': ' shows the suggestions quietly: nothing is chosen, Enter, Tab and the arrows stay the editor's until Ctrl+Space or a word asks", async () => {
   schemaApp(plans);
   const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText, values: appValues }));
   const area = m.box.querySelector("textarea");
@@ -1226,8 +1245,9 @@ test("a blank line or a key's ': ' shows the suggestions quietly: nothing is cho
   await at(area, planText.indexOf("shade: mid") + "shade: mid".length + 3);
   await pressed(area, { key: "Enter" });
   assert.equal(area.value, planText.replace("shade: mid\n", "shade: mid\n  \n  \n"), "and Enter still starts a line");
-  await key(area, { key: "ArrowDown" });
-  assert.equal(m.box.querySelector(".ui-config-pop [aria-selected=true] code").textContent, "size", "an arrow chooses the first");
+  assert.equal(await pressed(area, { key: "ArrowUp" }), false, "an arrow moves the caret, not the list");
+  await ask(area);
+  assert.equal(m.box.querySelector(".ui-config-pop [aria-selected=true] code").textContent, "size", "Ctrl+Space chooses the first");
   await key(area, { key: "Enter" });
   assert.equal(area.value, planText.replace("shade: mid\n", "shade: mid\n  \n  size: \n"), "and Enter puts the chosen one in");
   assert.deepEqual(labels(), ["xs", "s", "m", "l", "xl", "2xl", "3xl"], "a key's ': ' shows its values quietly");

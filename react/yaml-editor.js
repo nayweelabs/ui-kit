@@ -801,13 +801,16 @@ function askedBy(before) {
 function nextIndent(before) {
   const line = before.slice(before.lastIndexOf("\n") + 1);
   const lead = line.match(/^ */)[0];
-  if (/^\s*#/.test(line) || !/:$/.test(line.replace(/\s+#.*$/, "").trimEnd())) return lead;
+  if (/^\s*#/.test(line)) return lead;
   const dash = line.slice(lead.length).match(/^(?:- +)*/)[0];
-  return lead + " ".repeat(dash.length) + "  ";
+  const item = lead + " ".repeat(dash.length);
+  if (/:$/.test(line.replace(/\s+#.*$/, "").trimEnd())) return item + "  ";
+  // an item's "key: value" keeps the next key in the item
+  return dash && /^[^\s#"'[{][^:#]*: /.test(line.slice(item.length)) ? item : lead;
 }
 
 // indented is what Tab writes (or, with out, Shift+Tab): two spaces at a caret or over a selection inside one line;
-// else two more, or up to two fewer, at the start of each line the selection touches.
+// else two more (not on an empty line), or up to two fewer, at the start of each line the selection touches.
 // It gives the place it writes over, the text and the selection after, or null when nothing changes.
 function indented(text, start, end, out) {
   if (!out && !text.slice(start, end).includes("\n")) return { from: start, to: end, insert: "  ", sel: [start + 2, start + 2] };
@@ -817,14 +820,15 @@ function indented(text, start, end, out) {
   const stop = text.indexOf("\n", last) < 0 ? text.length : text.indexOf("\n", last);
   const lines = text.slice(first, stop).split("\n");
   const cut = lines.map((l) => (out ? l.match(/^ {0,2}/)[0].length : 0));
-  const insert = lines.map((l, i) => (out ? l.slice(cut[i]) : "  " + l)).join("\n");
+  const add = lines.map((l) => (out || !l.length ? 0 : 2));
+  const insert = lines.map((l, i) => (out ? l.slice(cut[i]) : " ".repeat(add[i]) + l)).join("\n");
   if (insert === text.slice(first, stop)) return null;
   // moved is where a place in the lines lands once each line before or at it has gained two spaces or lost its cut.
   const moved = (at) => {
     let n = at;
     let row = first;
     lines.forEach((l, i) => {
-      if (row <= at) n += out ? -Math.min(cut[i], at - row) : 2;
+      if (row <= at) n += out ? -Math.min(cut[i], at - row) : add[i];
       row += l.length + 1;
     });
     return n;
@@ -1056,10 +1060,13 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
     setAsked(askedBy(next.slice(0, sel[1])));
   };
   // keys: Ctrl or Cmd with / comments the lines out or back in, with Alt and [ folds the block the caret is in, and with Alt and ] opens the fold on the caret's line.
-  // Ctrl+Space asks for the suggestions. With a list open, the arrows choose one, Enter or Tab puts the chosen one in and Escape puts the list away (and nothing else).
+  // Ctrl+Space asks for the suggestions. In a list asked for, the arrows choose one and Enter or Tab puts it in; a quiet list leaves them all to the text. Escape puts a list away (and nothing else).
   // Otherwise Tab indents by two spaces (each line of a selection over lines), Shift+Tab outdents, and Enter starts the new line at its line's indent, two more after a key that ends in a colon.
   // Escape and then Tab leaves the text, so the keyboard can always get out.
   const keys = (e) => {
+    // A modifier pressed on its own (the Shift of Shift+Tab) keeps what Escape armed; an input method's keys are its own.
+    if (e.key === "Shift" || e.key === "Control" || e.key === "Alt" || e.key === "Meta") return;
+    if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
     const was = leaving.current;
     leaving.current = false;
     if (live && e.ctrlKey && !e.altKey && !e.metaKey && (e.key === " " || e.code === "Space")) {
@@ -1067,13 +1074,10 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
       return setAsked(true);
     }
     if (open && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      // A quiet list leaves the arrows to the caret; Ctrl+Space or a typed word makes it one to choose in.
+      if (choosing && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
         e.preventDefault();
         const down = e.key === "ArrowDown";
-        if (!choosing) {
-          setAsked(true);
-          return setActive(down ? 0 : offers.length - 1);
-        }
         return setActive((chosen + (down ? 1 : offers.length - 1)) % offers.length);
       }
       if (choosing && (e.key === "Enter" || e.key === "Tab")) {
@@ -1105,7 +1109,9 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
       const box = e.currentTarget;
       const insert = "\n" + nextIndent(shown.slice(0, box.selectionStart));
       const after = box.selectionStart + insert.length;
-      put(box, box.selectionStart, box.selectionEnd, insert, [after, after]);
+      // the spaces after the caret would add to the new line's indent, so they go
+      const to = box.selectionEnd + shown.slice(box.selectionEnd).match(/^ */)[0].length;
+      put(box, box.selectionStart, to, insert, [after, after]);
       return;
     }
     if (!(e.ctrlKey || e.metaKey)) return;
@@ -1237,7 +1243,7 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
     return h(YamlLine, { key: i, first: !i, tokens: line, bad, fold, sign: line.map((t) => t.kind + "\u0000" + t.text).join("\u0001") });
   }), [tokens, badKey]);
   const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
-  const described = [errors.length ? id + "-errors" : "", blocked ? id + "-problems" : "", here && here.note ? id + "-here" : ""].filter(Boolean).join(" ") || undefined;
+  const described = [errors.length ? id + "-errors" : "", blocked ? id + "-problems" : "", here && here.note ? id + "-here" : "", live && !readOnly && showing === "yaml" ? id + "-keys" : ""].filter(Boolean).join(" ") || undefined;
   const lineList = (list) => list.map((e, i) => h("li", { key: i }, e.line ? h(Fragment, null, h("button", { className: "ui-config-at", type: "button", onClick: () => jump(e.line) }, "Line " + e.line), " ") : null, e.detail));
   return h("section", { className: "ui-config", "aria-label": title }, editorHead(title, path, title === name, fixed,
     bundle && formOn ? h("div", { className: "ui-seg", role: "group", "aria-label": "Edit as" }, viewButton("form", "Form"), viewButton("yaml", "YAML")) : null, actions),
