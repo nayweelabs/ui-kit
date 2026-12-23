@@ -187,7 +187,7 @@ function listKeys(e, setActive) {
 }
 
 // Feed is one tab's panel: its filters, Pause and Continue, Clear, the count and the list. The pause is the console's, kept per tab across tab switches.
-// columns are [name, least, most]: a column runs from least ch to most until its edge moves, and is never dragged below least; Time gives none, its least being its longest time. Once an edge has moved, the flexible column, the last whose most is in fr, takes the slack. widths are the columns' widths once an edge has moved, { ch, px } with every column's but the last in px, which the console keeps per tab while it is mounted.
+// columns are [name, least, most]: a column runs from least ch to most until its edge moves, and is never dragged below least; Time gives none, its least being its longest time. Once an edge has moved, the flexible column, the last whose most is in fr, takes the slack until its own edge moves; then it is fixed and the last column takes it. widths are the columns' widths once an edge has moved, { ch, px, fixed } with every column's but the last in px (the flexible column's its floor until fixed), which the console keeps per tab while it is mounted.
 function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, filters, match, columns, cells, about, locked, off, countEvery, widths, setWidths }) {
   const listRef = useRef(null);
   const headRef = useRef(null);
@@ -223,10 +223,10 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
   const flex = columns.reduce((at, [, , most], i) => (String(most).endsWith("fr") ? i : at), last);
   const template = ["2ch", ...columns.map(([, leastCh, most], i) => {
     const isTime = leastCh === undefined;
-    if (!widths || (i === last && i !== flex)) return isTime ? "var(--ui-console-time)" : `minmax(${leastCh}ch, ${most})`;
+    if (!widths || (i === last && i !== flex && !widths.fixed)) return isTime ? "var(--ui-console-time)" : `minmax(${leastCh}ch, ${most})`;
     if (i === last) return `minmax(${leastCh}ch, 1fr)`;
     if (isTime) return `max(${widths.px[i]}px, var(--ui-console-time))`;
-    return i === flex ? `minmax(${widths.px[i]}px, 1fr)` : widths.px[i] + "px";
+    return i === flex && !widths.fixed ? `minmax(${widths.px[i]}px, 1fr)` : widths.px[i] + "px";
   })].join(" ");
   // measure is the columns' widths as laid out now, and the head's: the toggle's track is 2ch, which gives 1ch in px.
   const measure = () => {
@@ -240,23 +240,25 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
     const m = measure();
     if (m.ch) setLaid((was) => (JSON.stringify(was) === JSON.stringify(m) ? was : m));
   };
-  useLayoutEffect(remeasure, [template]);
+  useLayoutEffect(remeasure, [template, timeCh]);
   useEffect(() => {
     if (!headRef.current || typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(remeasure);
     watch.observe(headRef.current);
     return () => watch.disconnect();
   }, [locked, off]);
-  // from is where a move starts: the widths held, the flexible column at the width it shows, as it takes the slack; before any move, the widths as laid out.
-  const from = () => {
-    const m = measure();
-    return widths ? { ch: widths.ch, px: widths.px.map((v, j) => (j === flex ? m.px[j] : v)) } : m;
+  // taking is true while the flexible column takes the slack: its width is then what it shows, its stored px only its floor.
+  const taking = (i) => i === flex && !widths?.fixed;
+  // from is where a move on column i starts: the widths held, or before any move the widths as laid out, with the flexible column at its floor while it takes the slack, or at the width it shows when its own edge moves.
+  const from = (i) => {
+    const m = measure(), at = widths || { ch: m.ch, px: m.px, fixed: false };
+    return { ...at, px: at.px.map((v, j) => (!taking(j) ? v : j === i ? m.px[j] : widths ? v : Math.round(least(j) * m.ch))) };
   };
-  // sizeTo is the widths with column i at w px, never below its least.
-  const sizeTo = (at, i, w) => ({ ch: at.ch, px: at.px.map((v, j) => (j === i ? Math.max(Math.round(least(i) * at.ch), Math.round(w)) : v)) });
+  // sizeTo is the widths with column i at w px, never below its least; a move on the flexible column fixes it.
+  const sizeTo = (at, i, w) => ({ ch: at.ch, fixed: at.fixed || i === flex, px: at.px.map((v, j) => (j === i ? Math.max(Math.round(least(i) * at.ch), Math.round(w)) : v)) });
   // grip is a column's right edge, a focusable separator: dragged, or moved 2ch by Left and Right, it changes the column's width. Its value is in characters.
   const grip = (c, i) => {
-    const at = widths || laid;
+    const at = taking(i) || !widths ? laid : widths;
     const chars = at && Math.round(Math.max(at.px[i], least(i) * at.ch) / at.ch);
     return h("span", { className: "ui-console-grip", role: "separator", tabIndex: 0, "aria-orientation": "vertical", "aria-label": `Resize the ${c} column`,
       "aria-valuenow": at ? chars : undefined, "aria-valuemin": at ? least(i) : undefined, "aria-valuemax": laid ? Math.max(Math.round(laid.head / laid.ch), chars || 0) : undefined,
@@ -267,7 +269,7 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
         // A drag selects no text on its way.
         e.preventDefault();
         if (e.currentTarget.setPointerCapture) e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = { i, x: e.clientX, from: from() };
+        drag.current = { i, x: e.clientX, from: from(i) };
       },
       onPointerMove: (e) => { const d = drag.current; if (d && d.i === i) setWidths(sizeTo(d.from, i, d.from.px[i] + e.clientX - d.x)); },
       onPointerUp: () => { drag.current = null; },
@@ -276,7 +278,7 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
         const by = { ArrowRight: 2, ArrowLeft: -2 }[e.key];
         if (!by) return;
         e.preventDefault();
-        const at = from();
+        const at = from(i);
         setWidths(sizeTo(at, i, at.px[i] + by * at.ch));
       } });
   };

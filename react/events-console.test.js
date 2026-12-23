@@ -536,13 +536,13 @@ test("a column's right edge is dragged to change its width, from its start, down
   await act(async () => grips[1].dispatchEvent(down));
   assert.equal(down.defaultPrevented, true);
   await pointer(grips[1], "pointermove", 340);
-  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 200px 200px minmax(120px, 1fr) minmax(9ch, 9ch)");
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 200px 200px minmax(80px, 1fr) minmax(9ch, 9ch)");
   // Not below the column's least, the least of its start: the Actor column keeps 14ch.
   await pointer(grips[1], "pointermove", 100);
-  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 112px 200px minmax(120px, 1fr) minmax(9ch, 9ch)");
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 112px 200px minmax(80px, 1fr) minmax(9ch, 9ch)");
   await pointer(grips[1], "pointerup", 100);
   await pointer(grips[1], "pointermove", 400);
-  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 112px 200px minmax(120px, 1fr) minmax(9ch, 9ch)");
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 112px 200px minmax(80px, 1fr) minmax(9ch, 9ch)");
   // The value is in characters, with its range.
   assert.deepEqual(aria(grips[1]), ["14", "14", "80", "14 characters wide"]);
   // An older row arriving after a resize widens the Time column to fit it.
@@ -550,10 +550,51 @@ test("a column's right edge is dragged to change its width, from its start, down
   const shown = m.box.querySelectorAll(".ui-console-row time")[1].textContent.replace(/^Time /, "");
   assert.ok(cols(m.box).startsWith("2ch max(72px, var(--ui-console-time)) 112px"), cols(m.box));
   assert.equal(timeVar(m.box), `${shown.length}ch`);
-  // Subject, the flexible column, has taken the slack: its edge moves from the width it shows, not from its floor.
+  // Subject, the flexible column, has taken the slack: its own edge moves from the width it shows, and then it is fixed, the last column taking the slack.
   await sized(m.box, [16, 152, 112, 200, 300, 72], 900);
   await key(grips[3], "ArrowRight");
-  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 112px 200px minmax(316px, 1fr) minmax(9ch, 9ch)");
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 112px 200px 316px minmax(9ch, 1fr)");
+  m.done();
+});
+
+test("the flexible column's edge moves what it shows, and another edge's move never fixes the flexible column's grown width", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open });
+  await s.send(E, event(1, "builder-ada", "shop.bed.planted", "fern-1"));
+  const grips = [...m.box.querySelectorAll(".ui-console-grip")];
+  // A wide panel: Subject has the slack, 264px.
+  await sized(m.box, [16, 72, 160, 200, 264, 70], 900);
+  assert.equal(aria(grips[3])[0], "33");
+  // Moving Actor keeps Subject at its least, 10ch, so it still takes the slack, and gives it back when the panel narrows.
+  await key(grips[1], "ArrowRight");
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 176px 200px minmax(80px, 1fr) minmax(9ch, 9ch)");
+  await sized(m.box, [16, 72, 176, 200, 248, 70], 900);
+  assert.equal(aria(grips[3])[0], "31");
+  await sized(m.box, [16, 72, 176, 200, 80, 70], 640);
+  await key(grips[1], "ArrowRight");
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 192px 200px minmax(80px, 1fr) minmax(9ch, 9ch)");
+  // Left on Subject's own edge makes it smaller from what it shows, and its value is what it shows.
+  await sized(m.box, [16, 72, 192, 200, 264, 70], 900);
+  await key(grips[3], "ArrowLeft");
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 192px 200px 248px minmax(9ch, 1fr)");
+  assert.equal(aria(grips[3])[0], "31");
+  await key(grips[3], "ArrowLeft");
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 192px 200px 232px minmax(9ch, 1fr)");
+  assert.equal(aria(grips[3])[0], "29");
+  m.done();
+});
+
+test("on Logs, moving edges in a wide panel and then narrowing it leaves Message at its least", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open, tab: "logs" });
+  await s.send(L, record(1, "INFO", 9, "serving on 127.0.0.1:7420"), "ab12cd34ef56:200");
+  const grips = [...m.box.querySelectorAll(".ui-console-grip")];
+  await sized(m.box, [16, 72, 48, 128, 400], 680);
+  await key(grips[1], "ArrowRight");
+  await sized(m.box, [16, 72, 64, 128, 900], 1200);
+  await key(grips[2], "ArrowRight");
+  await sized(m.box, [16, 72, 64, 144, 160], 480);
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 64px 144px minmax(20ch, 1fr)");
   m.done();
 });
 
