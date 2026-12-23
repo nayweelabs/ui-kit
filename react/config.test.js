@@ -434,7 +434,7 @@ test("the note says what the schema tells of the place at the caret: its path, t
   assert.equal(m.box.querySelector(".ui-config-here").textContent, "confirm.move · string · How a move asks. · one of name, yes-no, never");
   assert.deepEqual(hints(m), ["yes-no"]);
   const area = m.box.querySelector("textarea");
-  assert.equal(area.getAttribute("aria-describedby"), "config-file-here", "the note describes the text instead of being read at every key");
+  assert.equal(area.getAttribute("aria-describedby"), "config-file-here config-file-keys", "the note and the keys line describe the text instead of being read at every key");
   assert.equal(m.box.querySelector(".ui-config-here").getAttribute("aria-live"), null);
   assert.equal(m.box.querySelector(".ui-config-hints").getAttribute("aria-label"), "1 suggestion");
   await act(async () => {
