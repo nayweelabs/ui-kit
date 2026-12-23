@@ -1234,10 +1234,13 @@ test("a blank line or a key's ': ' shows the suggestions quietly: nothing is cho
   await key(area, { key: "Escape" });
   assert.equal(pop(), null, "Escape puts them away");
   assert.equal(await pressed(area, { key: "Tab" }), false, "and, as nothing was chosen, it is also the Escape that lets Tab leave");
-  await key(area, { key: "Enter" });
-  await key(area, { key: "ArrowDown" });
+  const blank = planText.replace("  colour: sky\n", "  ");
+  await type(area, blank);
+  await at(area, planText.indexOf("  colour: sky\n") + 2);
+  await ask(area);
+  assert.ok(m.box.querySelector(".ui-config-pop [aria-selected=true]"), "Ctrl+Space chooses one");
   await key(area, { key: "Escape" });
-  assert.equal(await pressed(area, { key: "Tab" }), true, "a list an arrow chose in takes a second Escape before Tab leaves");
+  assert.equal(await pressed(area, { key: "Tab" }), true, "a list one was chosen in takes a second Escape before Tab leaves");
   m.done();
 });
 
