@@ -29,6 +29,15 @@ const clock = (at, now = new Date()) => {
   const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
   return sameDay(d, now) ? time : d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + time;
 };
+// clockLength is the length of a row's time as shown, kept per row for the day it was read on, so a render formats only new rows' times.
+const clockLengths = new WeakMap();
+const clockLength = (r, day) => {
+  const kept = clockLengths.get(r);
+  if (kept && kept.day === day) return kept.n;
+  const n = clock(r.time).length;
+  clockLengths.set(r, { day, n });
+  return n;
+};
 // exact is the time to the millisecond, for the tooltip.
 const exact = (at) => {
   const d = new Date(at);
@@ -178,7 +187,7 @@ function listKeys(e, setActive) {
 }
 
 // Feed is one tab's panel: its filters, Pause and Continue, Clear, the count and the list. The pause is the console's, kept per tab across tab switches.
-// columns are [name, least, most]: a column runs from least ch to most until its edge moves, and is never dragged below least; Time gives none, its least being its longest time. widths are the columns' widths once an edge has moved, { ch, px } with every column's but the last in px, which the console keeps per tab while it is mounted.
+// columns are [name, least, most]: a column runs from least ch to most until its edge moves, and is never dragged below least; Time gives none, its least being its longest time. Once an edge has moved, the flexible column, the last whose most is in fr, takes the slack. widths are the columns' widths once an edge has moved, { ch, px } with every column's but the last in px, which the console keeps per tab while it is mounted.
 function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, filters, match, columns, cells, about, locked, off, countEvery, widths, setWidths }) {
   const listRef = useRef(null);
   const headRef = useRef(null);
@@ -206,36 +215,51 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
     if (el && !paused && !focusIn.current && atBottom.current) el.scrollTop = el.scrollHeight;
   }, [rows, paused]);
   // The Time column is as wide as the longest time shown, as a time not from today shows its date; that is also the least it is dragged to.
-  const timeCh = shown.reduce((most, r) => Math.max(most, clock(r.time).length), 9);
+  const day = new Date().toDateString();
+  const timeCh = shown.reduce((most, r) => Math.max(most, clockLength(r, day)), 9);
   const least = (i) => columns[i][1] ?? timeCh;
-  // The tracks: each column from its least to its most until an edge moves, then the widths in px, Time never below its longest time and the last taking what is left.
+  // The tracks: each column from its least to its most until an edge moves, then the widths in px, Time never below its longest time and the flexible column taking the slack.
   const last = columns.length - 1;
-  const template = ["2ch", ...columns.map(([, most, upTo], i) => {
-    if (i === last) return widths ? `minmax(${least(i)}ch, 1fr)` : `minmax(${least(i)}ch, ${upTo})`;
-    if (widths) return most === undefined ? `max(${widths.px[i]}px, var(--ui-console-time))` : widths.px[i] + "px";
-    return most === undefined ? "var(--ui-console-time)" : `minmax(${most}ch, ${upTo})`;
+  const flex = columns.reduce((at, [, , most], i) => (String(most).endsWith("fr") ? i : at), last);
+  const template = ["2ch", ...columns.map(([, leastCh, most], i) => {
+    const isTime = leastCh === undefined;
+    if (!widths || (i === last && i !== flex)) return isTime ? "var(--ui-console-time)" : `minmax(${leastCh}ch, ${most})`;
+    if (i === last) return `minmax(${leastCh}ch, 1fr)`;
+    if (isTime) return `max(${widths.px[i]}px, var(--ui-console-time))`;
+    return i === flex ? `minmax(${widths.px[i]}px, 1fr)` : widths.px[i] + "px";
   })].join(" ");
   // measure is the columns' widths as laid out now, and the head's: the toggle's track is 2ch, which gives 1ch in px.
   const measure = () => {
     const w = [...headRef.current.children].map((c) => c.getBoundingClientRect().width);
     return { ch: w[0] / 2, px: w.slice(1, -1).map(Math.round), head: Math.round(headRef.current.getBoundingClientRect().width) };
   };
-  // laid is the last measure, for the edges' values only: it never sets a width, so the columns follow their start until an edge moves.
+  // laid is the last measure, for the edges' values only: it never sets a width, so the columns follow their start until an edge moves. It is read when the columns change, when the head is resized and on focus, never for a row that changes neither.
   const [laid, setLaid] = useState(null);
   const remeasure = () => {
     if (!headRef.current) return;
     const m = measure();
-    if (m.ch && JSON.stringify(m) !== JSON.stringify(laid)) setLaid(m);
+    if (m.ch) setLaid((was) => (JSON.stringify(was) === JSON.stringify(m) ? was : m));
   };
-  useLayoutEffect(remeasure);
+  useLayoutEffect(remeasure, [template]);
+  useEffect(() => {
+    if (!headRef.current || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(remeasure);
+    watch.observe(headRef.current);
+    return () => watch.disconnect();
+  }, [locked, off]);
+  // from is where a move starts: the widths held, the flexible column at the width it shows, as it takes the slack; before any move, the widths as laid out.
+  const from = () => {
+    const m = measure();
+    return widths ? { ch: widths.ch, px: widths.px.map((v, j) => (j === flex ? m.px[j] : v)) } : m;
+  };
   // sizeTo is the widths with column i at w px, never below its least.
-  const sizeTo = (from, i, w) => ({ ch: from.ch, px: from.px.map((v, j) => (j === i ? Math.max(Math.round(least(i) * from.ch), Math.round(w)) : v)) });
+  const sizeTo = (at, i, w) => ({ ch: at.ch, px: at.px.map((v, j) => (j === i ? Math.max(Math.round(least(i) * at.ch), Math.round(w)) : v)) });
   // grip is a column's right edge, a focusable separator: dragged, or moved 2ch by Left and Right, it changes the column's width. Its value is in characters.
   const grip = (c, i) => {
     const at = widths || laid;
     const chars = at && Math.round(Math.max(at.px[i], least(i) * at.ch) / at.ch);
     return h("span", { className: "ui-console-grip", role: "separator", tabIndex: 0, "aria-orientation": "vertical", "aria-label": `Resize the ${c} column`,
-      "aria-valuenow": at ? chars : undefined, "aria-valuemin": at ? least(i) : undefined, "aria-valuemax": laid ? Math.round(laid.head / laid.ch) : undefined,
+      "aria-valuenow": at ? chars : undefined, "aria-valuemin": at ? least(i) : undefined, "aria-valuemax": laid ? Math.max(Math.round(laid.head / laid.ch), chars || 0) : undefined,
       "aria-valuetext": at ? `${chars} characters wide` : undefined,
       onFocus: remeasure,
       onPointerDown: (e) => {
@@ -243,7 +267,7 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
         // A drag selects no text on its way.
         e.preventDefault();
         if (e.currentTarget.setPointerCapture) e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = { i, x: e.clientX, from: widths || measure() };
+        drag.current = { i, x: e.clientX, from: from() };
       },
       onPointerMove: (e) => { const d = drag.current; if (d && d.i === i) setWidths(sizeTo(d.from, i, d.from.px[i] + e.clientX - d.x)); },
       onPointerUp: () => { drag.current = null; },
@@ -252,8 +276,8 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
         const by = { ArrowRight: 2, ArrowLeft: -2 }[e.key];
         if (!by) return;
         e.preventDefault();
-        const from = widths || measure();
-        setWidths(sizeTo(from, i, from.px[i] + by * from.ch));
+        const at = from();
+        setWidths(sizeTo(at, i, at.px[i] + by * at.ch));
       } });
   };
   const panel = { className: "ui-console-panel", id, "data-tab": tab, role: "tabpanel", "aria-labelledby": id + "-tab" };
@@ -376,5 +400,5 @@ export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = 
       ? h(Feed, { key: "events", id: `${id}-events`, tab: "events", name: "Events", rows: events, state: eventsState, total: eventsTotal, paused: eventsPaused, setPaused: setEventsPaused, clear: clearEvents,
         locked: locked.events, off: off.events, countEvery, ...eventsPanel, columns: [["Time"], ["Actor", 14, "20ch"], ["Type", 22, "1.4fr"], ["Subject", 10, "1fr"], ["Result", 9, "9ch"]], cells: eventCells(subjectAction), about: eventAbout, ...widthsOf("events") })
       : h(Feed, { key: "logs", id: `${id}-logs`, tab: "logs", name: "Logs", rows: logs, state: logsState, total: logsTotal, paused: logsPaused, setPaused: setLogsPaused, clear: clearLogs,
-        locked: locked.logs, off: off.logs, countEvery, ...logsPanel, columns: [["Time"], ["Level", 6, "6ch"], ["Actor", 12, "16ch"], ["Message", 0, "1fr"]], cells: logCells, about: logAbout, ...widthsOf("logs") }));
+        locked: locked.logs, off: off.logs, countEvery, ...logsPanel, columns: [["Time"], ["Level", 6, "6ch"], ["Actor", 12, "16ch"], ["Message", 20, "1fr"]], cells: logCells, about: logAbout, ...widthsOf("logs") }));
 }

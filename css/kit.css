@@ -596,8 +596,8 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-console-state{font-size:var(--ui-text-xs);color:var(--ui-muted)}
 .ui-console-state[data-state="live"]{color:var(--ui-good)}
 .ui-console-state[data-state="closed"]{color:var(--ui-bad)}
-/* the console sets the columns' tracks (--ui-console-cols), from each column's least and most until an edge moves */
-.ui-console-head,.ui-console-line{display:grid;grid-template-columns:var(--ui-console-cols);gap:var(--ui-space-3);align-items:center}
+/* the console sets the columns' tracks (--ui-console-cols), from each column's least and most until an edge moves; without it, a toggle, a time and the rest */
+.ui-console-head,.ui-console-line{display:grid;grid-template-columns:var(--ui-console-cols, 2ch 9ch 1fr);gap:var(--ui-space-3);align-items:center}
 .ui-console-head{flex:none;padding:4px 11px;overflow:hidden;font:600 var(--ui-text-sm) var(--ui-font-data);color:var(--ui-muted)}
 .ui-console-col{position:relative;min-width:0}
 .ui-console-col-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
