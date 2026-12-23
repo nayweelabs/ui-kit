@@ -686,6 +686,7 @@ test("a column's edge says its width before any move, taking focus changes nothi
 test("the count the eye reads is the list's as it is, while a screen reader hears it at most every countEvery", async () => {
   const s = streams();
   const m = await mount({ open: s.open, tab: "logs", countEvery: 60000 });
+  await act(async () => s.opened[L].onopen());
   const eye = () => m.box.querySelector(".ui-toolbar-count");
   assert.equal(eye().textContent, "0 logs");
   assert.equal(eye().getAttribute("aria-hidden"), "true");
@@ -697,6 +698,7 @@ test("the count the eye reads is the list's as it is, while a screen reader hear
   const heard = m.box.querySelector("[role=status]");
   assert.ok(heard.classList.contains("ui-sr"));
   assert.equal(heard.getAttribute("aria-live"), "polite");
+  assert.equal(heard.textContent, "0 logs");
   m.done();
 });
 
