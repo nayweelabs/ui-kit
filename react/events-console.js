@@ -212,8 +212,8 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
   const last = columns.length - 1;
   const template = ["2ch", ...columns.map(([, most, upTo], i) => {
     if (i === last) return widths ? `minmax(${least(i)}ch, 1fr)` : `minmax(${least(i)}ch, ${upTo})`;
-    if (widths) return most === undefined ? `max(${widths.px[i]}px, ${timeCh}ch)` : widths.px[i] + "px";
-    return most === undefined ? `${timeCh}ch` : `minmax(${most}ch, ${upTo})`;
+    if (widths) return most === undefined ? `max(${widths.px[i]}px, var(--ui-console-time))` : widths.px[i] + "px";
+    return most === undefined ? "var(--ui-console-time)" : `minmax(${most}ch, ${upTo})`;
   })].join(" ");
   // measure is the columns' widths as laid out now, and the head's: the toggle's track is 2ch, which gives 1ch in px.
   const measure = () => {
@@ -264,7 +264,7 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
   if (off) {
     return h("div", panel, h("div", { className: "ui-box ui-console-locked", "data-tone": "info" }, h("b", null, name + " are off on this machine. "), typeof off === "string" ? "Set by " + off + "." : "Switch the feature on to read them."));
   }
-  return h("div", { ...panel, style: { "--ui-console-cols": template } },
+  return h("div", { ...panel, style: { "--ui-console-cols": template, "--ui-console-time": timeCh + "ch" } },
     h("div", { className: "ui-toolbar ui-console-tools", role: "search", "aria-label": "Filter " + name.toLowerCase() },
       filters,
       h(Button, { size: "sm", "aria-pressed": String(!!paused), onClick: () => setPaused(paused ? null : { rows, total }),
@@ -372,8 +372,9 @@ export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = 
     h("div", { className: "ui-tabs", role: "tablist", "aria-label": label, onKeyDown: onKey },
       tabs.map(([t, name]) => h("button", { key: t, id: `${id}-${t}-tab`, className: "ui-tab", role: "tab", type: "button", "aria-controls": `${id}-${t}`, "aria-selected": String(tab === t), tabIndex: tab === t ? undefined : -1, onClick: () => setTab(t) }, name))),
     tab === "events"
+      // Result is 9ch, the widest result, refused, in its pill's padding.
       ? h(Feed, { key: "events", id: `${id}-events`, tab: "events", name: "Events", rows: events, state: eventsState, total: eventsTotal, paused: eventsPaused, setPaused: setEventsPaused, clear: clearEvents,
-        locked: locked.events, off: off.events, countEvery, ...eventsPanel, columns: [["Time"], ["Actor", 14, "20ch"], ["Type", 22, "1.4fr"], ["Subject", 10, "1fr"], ["Result", 7, "7ch"]], cells: eventCells(subjectAction), about: eventAbout, ...widthsOf("events") })
+        locked: locked.events, off: off.events, countEvery, ...eventsPanel, columns: [["Time"], ["Actor", 14, "20ch"], ["Type", 22, "1.4fr"], ["Subject", 10, "1fr"], ["Result", 9, "9ch"]], cells: eventCells(subjectAction), about: eventAbout, ...widthsOf("events") })
       : h(Feed, { key: "logs", id: `${id}-logs`, tab: "logs", name: "Logs", rows: logs, state: logsState, total: logsTotal, paused: logsPaused, setPaused: setLogsPaused, clear: clearLogs,
         locked: locked.logs, off: off.logs, countEvery, ...logsPanel, columns: [["Time"], ["Level", 6, "6ch"], ["Actor", 12, "16ch"], ["Message", 0, "1fr"]], cells: logCells, about: logAbout, ...widthsOf("logs") }));
 }
