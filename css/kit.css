@@ -585,24 +585,37 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-drawer-head form{margin:0}
 @keyframes ui-slide{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}
 /* ---------- events console: Events and Logs, each a live list in the data font ---------- */
-.ui-console{display:flex;flex-direction:column;gap:var(--ui-space-2);min-height:0}
-.ui-console-panel{display:flex;flex-direction:column;gap:var(--ui-space-2);min-height:0}
+.ui-console{display:flex;flex-direction:column;gap:var(--ui-space-2);flex:1 1 auto;min-height:0}
+.ui-console-panel{display:flex;flex-direction:column;gap:var(--ui-space-2);flex:1 1 auto;min-height:0}
 .ui-console-tools{gap:var(--ui-space-2)}
+/* every part of the toolbar shrinks to the panel's width and wraps, so none runs off its edge */
+.ui-console-tools>*{min-width:0;max-width:100%}
 .ui-console-filter{display:inline-flex;align-items:center;gap:6px}
+.ui-console-filter .ui-select{min-width:0;max-width:100%}
 .ui-console-filter-label{font-size:var(--ui-text-xs);font-weight:600;color:var(--ui-muted)}
 .ui-console-state{font-size:var(--ui-text-xs);color:var(--ui-muted)}
 .ui-console-state[data-state="live"]{color:var(--ui-good)}
 .ui-console-state[data-state="closed"]{color:var(--ui-bad)}
-.ui-console-head,.ui-console-line{display:grid;grid-template-columns:2ch 9ch minmax(14ch,20ch) minmax(22ch,1.4fr) minmax(10ch,1fr) 7ch;gap:var(--ui-space-3);align-items:center}
-.ui-console-panel[data-tab="logs"] .ui-console-head,.ui-console-panel[data-tab="logs"] .ui-console-line{grid-template-columns:2ch 9ch 6ch minmax(12ch,16ch) minmax(0,1fr)}
-.ui-console-head{padding:4px 11px;font:600 var(--ui-text-sm) var(--ui-font-data);color:var(--ui-muted)}
-.ui-console-list{list-style:none;margin:0;padding:0;overflow:auto;max-height:28rem;min-height:8rem;border:1px solid var(--ui-rule);border-radius:var(--ui-radius-md);background:var(--ui-surface);font:var(--ui-text-sm)/1.45 var(--ui-font-data)}
+/* the console sets the columns' tracks (--ui-console-cols), from each column's least and most until an edge moves; without it, a toggle, a time and the rest */
+.ui-console-head,.ui-console-line{display:grid;grid-template-columns:var(--ui-console-cols, 2ch 9ch 1fr);gap:var(--ui-space-3);align-items:center}
+.ui-console-head{flex:none;padding:4px 11px;overflow:hidden;font:600 var(--ui-text-sm) var(--ui-font-data);color:var(--ui-muted)}
+.ui-console-col{position:relative;min-width:0}
+.ui-console-col-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* a column's right edge, in the gap after it: dragged, or moved by the arrow keys, it changes the column's width */
+.ui-console-grip{position:absolute;top:0;bottom:0;right:calc(var(--ui-space-3) / -2 - var(--ui-space-1));width:var(--ui-space-2);cursor:col-resize;touch-action:none;user-select:none;z-index:1}
+.ui-console-grip::after{content:"";position:absolute;top:0;bottom:0;left:50%;width:calc(var(--ui-space-1) / 2);transform:translateX(-50%);background:var(--ui-rule-strong);opacity:0}
+.ui-console-grip:hover::after,.ui-console-grip:focus-visible::after{opacity:1;background:var(--ui-accent)}
+.ui-console-grip:focus-visible{outline:2px solid var(--ui-ring);outline-offset:calc(var(--ui-space-1) / -2);border-radius:var(--ui-radius-sm)}
+.ui-console-list{list-style:none;margin:0;padding:0;overflow:auto;flex:1 1 28rem;min-height:0;border:1px solid var(--ui-rule);border-radius:var(--ui-radius-md);background:var(--ui-surface);font:var(--ui-text-sm)/1.45 var(--ui-font-data)}
 .ui-console-list:focus-visible{outline:2px solid var(--ui-ring);outline-offset:1px}
-.ui-console-row{border-bottom:1px solid var(--ui-rule)}
+/* a row is at least as wide as its line's columns and padding, so at the end of a sideways scroll its tone, rule and last cell reach the list's end */
+.ui-console-row{min-width:min-content;border-bottom:1px solid var(--ui-rule)}
 .ui-console-row[data-tone="warn"]{background:var(--ui-warn-soft)}
 .ui-console-row[data-tone="bad"]{background:var(--ui-bad-soft)}
 .ui-console-line{padding:3px 10px;cursor:pointer;color:var(--ui-ink)}
 .ui-console-line>*{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* a pill keeps its own width, the slack of its track left empty */
+.ui-console-line>.ui-pill{justify-self:start}
 .ui-console-toggle{border:0;padding:0;background:none;font:inherit;color:var(--ui-muted);cursor:pointer;line-height:1}
 .ui-console-toggle:focus-visible{outline:2px solid var(--ui-ring);outline-offset:1px;border-radius:2px}
 .ui-console-row time{color:var(--ui-muted)}

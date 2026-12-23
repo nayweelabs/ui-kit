@@ -1,6 +1,6 @@
 // EventsConsole is an app's console, like a browser's devtools: two tabs, Events (GET /api/events, contracts event/v2) and Logs (GET /api/logs, contracts mankit/v5 log-record),
 // each a live list with filters, Pause and Continue. Its own module, so an app gives it the URLs and, if it likes, how a stream is opened; it opens none itself but through `open`.
-import { createElement as h, Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createElement as h, Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "./parts.js";
 
 // openStream is the default `open`: the browser's EventSource, signed in by the page's cookie as every page route is. A stream is any object with onmessage, onerror, readyState and close().
@@ -28,6 +28,15 @@ const clock = (at, now = new Date()) => {
   if (isNaN(d)) return String(at || "");
   const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
   return sameDay(d, now) ? time : d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + time;
+};
+// clockLength is the length of a row's time as shown, kept per row for the day it was read on, so a render formats only new rows' times.
+const clockLengths = new WeakMap();
+const clockLength = (r, day) => {
+  const kept = clockLengths.get(r);
+  if (kept && kept.day === day) return kept.n;
+  const n = clock(r.time).length;
+  clockLengths.set(r, { day, n });
+  return n;
 };
 // exact is the time to the millisecond, for the tooltip.
 const exact = (at) => {
@@ -178,8 +187,11 @@ function listKeys(e, setActive) {
 }
 
 // Feed is one tab's panel: its filters, Pause and Continue, Clear, the count and the list. The pause is the console's, kept per tab across tab switches.
-function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, filters, match, columns, cells, about, locked, off, countEvery }) {
+// columns are [name, least, most]: a column runs from least ch to most until its edge moves, and is never dragged below least; Time gives none, its least being its longest time. Once an edge has moved, the flexible column, the last whose most is in fr, takes the slack until its own edge moves; then it is fixed and the grid's end takes it. widths are the columns' widths once an edge has moved, { ch, px, fixed } with every column's but the last in px (the flexible column's its floor until fixed), which the console keeps per tab while it is mounted.
+function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, filters, match, columns, cells, about, locked, off, countEvery, widths, setWidths }) {
   const listRef = useRef(null);
+  const headRef = useRef(null);
+  const drag = useRef(null);
   const atBottom = useRef(true);
   const shown = (paused ? paused.rows : rows).filter(match);
   // The row whose toggle takes Tab, by its sequence number, so a row arriving or one let go past keep never moves it; a row no longer shown gives it to the first one shown.
@@ -202,6 +214,74 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
     const el = listRef.current;
     if (el && !paused && !focusIn.current && atBottom.current) el.scrollTop = el.scrollHeight;
   }, [rows, paused]);
+  // The Time column is as wide as the longest time shown, as a time not from today shows its date; that is also the least it is dragged to.
+  const day = new Date().toDateString();
+  const timeCh = shown.reduce((most, r) => Math.max(most, clockLength(r, day)), 9);
+  const least = (i) => columns[i][1] ?? timeCh;
+  // The tracks: each column from its least to its most until an edge moves, then the widths in px, Time never below its longest time and the flexible column taking the slack.
+  const last = columns.length - 1;
+  const flex = columns.reduce((at, [, , most], i) => (String(most).endsWith("fr") ? i : at), last);
+  const template = ["2ch", ...columns.map(([, leastCh, most], i) => {
+    const isTime = leastCh === undefined;
+    if (!widths || (i === last && i !== flex)) return isTime ? "var(--ui-console-time)" : `minmax(${leastCh}ch, ${most})`;
+    if (i === last) return `minmax(${leastCh}ch, 1fr)`;
+    if (isTime) return `max(${widths.px[i]}px, var(--ui-console-time))`;
+    return i === flex && !widths.fixed ? `minmax(${widths.px[i]}px, 1fr)` : widths.px[i] + "px";
+  })].join(" ");
+  // measure is the columns' widths as laid out now, and the head's: the toggle's track is 2ch, which gives 1ch in px.
+  const measure = () => {
+    const w = [...headRef.current.children].map((c) => c.getBoundingClientRect().width);
+    return { ch: w[0] / 2, px: w.slice(1, -1).map(Math.round), head: Math.round(headRef.current.getBoundingClientRect().width) };
+  };
+  // laid is the last measure, for the edges' values only: it never sets a width, so the columns follow their start until an edge moves. It is read when the columns change, when the head is resized and on focus, never for a row that changes neither.
+  const [laid, setLaid] = useState(null);
+  const remeasure = () => {
+    if (!headRef.current) return;
+    const m = measure();
+    if (m.ch) setLaid((was) => (JSON.stringify(was) === JSON.stringify(m) ? was : m));
+  };
+  useLayoutEffect(remeasure, [template, timeCh]);
+  useEffect(() => {
+    if (!headRef.current || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(remeasure);
+    watch.observe(headRef.current);
+    return () => watch.disconnect();
+  }, [locked, off]);
+  // taking is true while the flexible column takes the slack: its width is then what it shows, its stored px only its floor.
+  const taking = (i) => i === flex && !widths?.fixed;
+  // from is where a move on column i starts: the widths held, or before any move the widths as laid out, with the flexible column at its floor while it takes the slack, or at the width it shows when its own edge moves.
+  const from = (i) => {
+    const m = measure(), at = widths || { ch: m.ch, px: m.px, fixed: false };
+    return { ...at, px: at.px.map((v, j) => (!taking(j) ? v : j === i ? m.px[j] : widths ? v : Math.round(least(j) * m.ch))) };
+  };
+  // sizeTo is the widths with column i at w px, never below its least; a move on the flexible column fixes it.
+  const sizeTo = (at, i, w) => ({ ch: at.ch, fixed: at.fixed || i === flex, px: at.px.map((v, j) => (j === i ? Math.max(Math.round(least(i) * at.ch), Math.round(w)) : v)) });
+  // grip is a column's right edge, a focusable separator: dragged, or moved 2ch by Left and Right, it changes the column's width. Its value is in characters.
+  const grip = (c, i) => {
+    const at = taking(i) || !widths ? laid : widths;
+    const chars = at && Math.round(Math.max(at.px[i], least(i) * at.ch) / at.ch);
+    return h("span", { className: "ui-console-grip", role: "separator", tabIndex: 0, "aria-orientation": "vertical", "aria-label": `Resize the ${c} column`,
+      "aria-valuenow": at ? chars : undefined, "aria-valuemin": at ? least(i) : undefined, "aria-valuemax": laid ? Math.max(Math.round(laid.head / laid.ch), chars || 0) : undefined,
+      "aria-valuetext": at ? `${chars} characters wide` : undefined,
+      onFocus: remeasure,
+      onPointerDown: (e) => {
+        if (e.button !== 0) return;
+        // A drag selects no text on its way.
+        e.preventDefault();
+        if (e.currentTarget.setPointerCapture) e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { i, x: e.clientX, from: from(i) };
+      },
+      onPointerMove: (e) => { const d = drag.current; if (d && d.i === i) setWidths(sizeTo(d.from, i, d.from.px[i] + e.clientX - d.x)); },
+      onPointerUp: () => { drag.current = null; },
+      onPointerCancel: () => { drag.current = null; },
+      onKeyDown: (e) => {
+        const by = { ArrowRight: 2, ArrowLeft: -2 }[e.key];
+        if (!by) return;
+        e.preventDefault();
+        const at = from(i);
+        setWidths(sizeTo(at, i, at.px[i] + by * at.ch));
+      } });
+  };
   const panel = { className: "ui-console-panel", id, "data-tab": tab, role: "tabpanel", "aria-labelledby": id + "-tab" };
   if (locked) {
     return h("div", panel, h("div", { className: "ui-box ui-console-locked", "data-tone": "info" }, h("b", null, name + " are locked. "), locked === true ? lockedWords : locked));
@@ -210,7 +290,7 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
   if (off) {
     return h("div", panel, h("div", { className: "ui-box ui-console-locked", "data-tone": "info" }, h("b", null, name + " are off on this machine. "), typeof off === "string" ? "Set by " + off + "." : "Switch the feature on to read them."));
   }
-  return h("div", panel,
+  return h("div", { ...panel, style: { "--ui-console-cols": template, "--ui-console-time": timeCh + "ch" } },
     h("div", { className: "ui-toolbar ui-console-tools", role: "search", "aria-label": "Filter " + name.toLowerCase() },
       filters,
       h(Button, { size: "sm", "aria-pressed": String(!!paused), onClick: () => setPaused(paused ? null : { rows, total }),
@@ -219,7 +299,9 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
       h("span", { className: "ui-grow" }),
       h("span", { className: "ui-console-state", "data-state": state }, stateWords[state]),
       h("span", { className: "ui-toolbar-count", role: "status", "aria-live": "polite" }, count)),
-    h("div", { className: "ui-console-head", "aria-hidden": "true" }, h("span", null), columns.map((c) => h("span", { key: c }, c))),
+    // The head's names are for the eye, as each cell says its column's name to a screen reader; its edges are for everyone.
+    h("div", { className: "ui-console-head", ref: headRef }, h("span", { "aria-hidden": "true" }),
+      columns.map(([c], i) => h("span", { key: c, className: "ui-console-col" }, h("span", { className: "ui-console-col-name", "aria-hidden": "true" }, c), i < columns.length - 1 ? grip(c, i) : null))),
     // An empty list is the one Tab stop itself, and says why it is empty.
     h("ol", { className: "ui-console-list", role: "log", "aria-live": "off", "aria-label": shown.length ? name : `${name}: ${none}`, ref: listRef, tabIndex: shown.length ? undefined : 0,
       onKeyDown: (e) => listKeys(e, setActive),
@@ -231,7 +313,8 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
         if (e.relatedTarget) { focusIn.current = false; return; }
         setTimeout(() => { if (left.isConnected && !list.contains(document.activeElement)) focusIn.current = false; }, 0);
       },
-      onScroll: (e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; } },
+      // The head scrolls sideways with the list, so each name stays over its column.
+      onScroll: (e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; if (headRef.current) headRef.current.scrollLeft = el.scrollLeft; } },
       shown.length
         ? shown.map((r) => h(Row, { key: r.seq, row: r, cells, about: about(r), active: r.seq === current }))
         : h("li", { className: "ui-console-none" }, none)));
@@ -277,6 +360,9 @@ export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = 
   const [logs, logsState, logsTotal, clearLogs] = useFeed(open, logsUrl, logRow, keep, locked.logs || off.logs, names, tab === "logs", sources.logs);
   const [eventsPaused, setEventsPaused] = useState(null);
   const [logsPaused, setLogsPaused] = useState(null);
+  // The columns' widths per tab, once an edge has moved; kept while the console is mounted.
+  const [widths, setWidths] = useState({});
+  const widthsOf = (t) => ({ widths: widths[t], setWidths: (w) => setWidths((all) => ({ ...all, [t]: w })) });
   const [actor, setActor] = useState("");
   const [type, setType] = useState("");
   const [eventText, setEventText] = useState("");
@@ -312,8 +398,9 @@ export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = 
     h("div", { className: "ui-tabs", role: "tablist", "aria-label": label, onKeyDown: onKey },
       tabs.map(([t, name]) => h("button", { key: t, id: `${id}-${t}-tab`, className: "ui-tab", role: "tab", type: "button", "aria-controls": `${id}-${t}`, "aria-selected": String(tab === t), tabIndex: tab === t ? undefined : -1, onClick: () => setTab(t) }, name))),
     tab === "events"
+      // Result is 9ch, the widest result, refused, in its pill's padding.
       ? h(Feed, { key: "events", id: `${id}-events`, tab: "events", name: "Events", rows: events, state: eventsState, total: eventsTotal, paused: eventsPaused, setPaused: setEventsPaused, clear: clearEvents,
-        locked: locked.events, off: off.events, countEvery, ...eventsPanel, columns: ["Time", "Actor", "Type", "Subject", "Result"], cells: eventCells(subjectAction), about: eventAbout })
+        locked: locked.events, off: off.events, countEvery, ...eventsPanel, columns: [["Time"], ["Actor", 14, "20ch"], ["Type", 22, "1.4fr"], ["Subject", 10, "1fr"], ["Result", 9, "9ch"]], cells: eventCells(subjectAction), about: eventAbout, ...widthsOf("events") })
       : h(Feed, { key: "logs", id: `${id}-logs`, tab: "logs", name: "Logs", rows: logs, state: logsState, total: logsTotal, paused: logsPaused, setPaused: setLogsPaused, clear: clearLogs,
-        locked: locked.logs, off: off.logs, countEvery, ...logsPanel, columns: ["Time", "Level", "Actor", "Message"], cells: logCells, about: logAbout }));
+        locked: locked.logs, off: off.logs, countEvery, ...logsPanel, columns: [["Time"], ["Level", 6, "6ch"], ["Actor", 12, "16ch"], ["Message", 20, "1fr"]], cells: logCells, about: logAbout, ...widthsOf("logs") }));
 }

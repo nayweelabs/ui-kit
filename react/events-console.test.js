@@ -1,4 +1,4 @@
-// Tests EventsConsole in a browser-like DOM (jsdom), fed by invented streams: what each tab shows, its filters, Pause and Continue, a stream opened again, and a locked tab.
+// Tests EventsConsole in a browser-like DOM (jsdom), fed by invented streams: what each tab shows, its filters, Pause and Continue, a stream opened again, a locked tab, the Time column's width and the columns' edges; and the layout rules of kit.css only a browser lays out.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
@@ -6,6 +6,9 @@ import { JSDOM } from "jsdom";
 const dom = new JSDOM("<!doctype html><body></body>", { url: "http://localhost/" });
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
 globalThis.HTMLElement = dom.window.HTMLElement;
+// jsdom lays nothing out, so it has no ResizeObserver: this one is told by sized below, as a browser tells it after a layout.
+const watched = new Set();
+globalThis.ResizeObserver = class { constructor(cb) { this.cb = cb; } observe() { watched.add(this.cb); } disconnect() { watched.delete(this.cb); } };
 const { createElement: h, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { EventsConsole, eventRow, logRow } = await import("./index.js");
@@ -456,5 +459,226 @@ test("an event's actor is a claim: its source reads next to it as text", async (
   const m = await mount({ open: s.open, eventsUrl: E, logsUrl: L });
   await s.send(E, { ...event(1, "alice", "shop.bed.planted", "fern-1"), actorsource: "header" });
   assert.equal(m.box.querySelector(".ui-console-actor").textContent.trim(), "Actor alice · header");
+  m.done();
+});
+
+// The kit's stylesheet as text, and the declarations of one rule by its exact selector, for what only a browser lays out.
+const css = (await import("node:fs")).readFileSync(new URL("../css/kit.css", import.meta.url), "utf8");
+const rule = (selector) => {
+  const at = css.split("\n").find((l) => l.startsWith(selector + "{"));
+  assert.ok(at, `kit.css has a rule ${selector}`);
+  return at.slice(selector.length);
+};
+
+test("the list grows into the space its panel gives it, so an opened row shows whole, and scrolls inside the panel", () => {
+  assert.match(rule(".ui-console"), /flex:1 1 auto/);
+  assert.match(rule(".ui-console-panel"), /flex:1 1 auto/);
+  assert.match(rule(".ui-console-list"), /flex:1 1 28rem/);
+  assert.match(rule(".ui-console-list"), /min-height:0/);
+  assert.doesNotMatch(rule(".ui-console-list"), /max-height/);
+  assert.doesNotMatch(rule(".ui-console-raw"), /height/);
+  // The columns' tracks have one home, the console's columns: the CSS only reads them.
+  assert.match(rule(".ui-console-head,.ui-console-line"), /grid-template-columns:var\(--ui-console-cols, 2ch 9ch 1fr\)/);
+  assert.doesNotMatch(css, /\[data-tab="logs"\] \.ui-console-head/);
+});
+
+test("a row spans the list's whole sideways scroll, so its tone and rule reach the end and its last cell is not cut", () => {
+  assert.match(rule(".ui-console-row"), /min-width:min-content/);
+});
+
+test("the toolbar's parts shrink and wrap inside a narrow panel", () => {
+  assert.match(rule(".ui-console-tools>*"), /min-width:0/);
+  assert.match(rule(".ui-console-tools>*"), /max-width:100%/);
+  assert.match(rule(".ui-console-filter .ui-select"), /min-width:0/);
+  assert.match(rule(".ui-console-filter .ui-select"), /max-width:100%/);
+});
+
+test("the Time column fits the longest time the list shows, with its date when not today", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open });
+  await s.send(E, event(1, "builder-ada", "shop.bed.planted", "fern-1"));
+  assert.equal(cols(m.box), "2ch var(--ui-console-time) minmax(14ch, 20ch) minmax(22ch, 1.4fr) minmax(10ch, 1fr) minmax(9ch, 9ch)");
+  await s.send(E, { ...event(2, "builder-ada", "shop.bed.planted", "fern-2"), time: "2025-11-24T21:03:11.250Z" });
+  const shown = m.box.querySelectorAll(".ui-console-row time")[1].textContent.replace(/^Time /, "");
+  assert.ok(shown.length > 9, shown);
+  assert.ok(cols(m.box).startsWith("2ch var(--ui-console-time) "), cols(m.box));
+  assert.equal(timeVar(m.box), `${shown.length}ch`);
+  m.done();
+});
+
+// sized gives the head and each of its cells a width, as a browser lays the grid out, and tells the resize observers: the toggle's 2ch first, then each column's; 1ch is 8px here. measured counts the reads.
+const measured = { n: 0 };
+const sized = (box, widths, head) => {
+  const rect = (width) => () => { measured.n++; return { width, left: 0, right: width, top: 0, bottom: 0, height: 0, x: 0, y: 0 }; };
+  box.querySelector(".ui-console-head").getBoundingClientRect = rect(head);
+  [...box.querySelectorAll(".ui-console-head>*")].forEach((c, i) => { c.getBoundingClientRect = rect(widths[i]); });
+  return act(async () => watched.forEach((cb) => cb([])));
+};
+const pointer = (el, type, clientX) => act(async () => el.dispatchEvent(new window.PointerEvent(type, { clientX, bubbles: true, cancelable: true, pointerId: 1, button: 0 })));
+const key = (el, k) => act(async () => el.dispatchEvent(new window.KeyboardEvent("keydown", { key: k, bubbles: true })));
+const cols = (box) => box.querySelector("[role=tabpanel]").style.getPropertyValue("--ui-console-cols");
+const timeVar = (box) => box.querySelector("[role=tabpanel]").style.getPropertyValue("--ui-console-time");
+const aria = (g) => ["now", "min", "max", "text"].map((k) => g.getAttribute("aria-value" + k));
+
+test("a column's right edge is dragged to change its width, from its start, down to the column's least, and the Time column never below its longest time", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open });
+  await s.send(E, event(1, "builder-ada", "shop.bed.planted", "fern-1"));
+  // Every column but the last has an edge, a separator in the Tab order that names its column; the head's names are for the eye, the cells say them to a screen reader.
+  const grips = [...m.box.querySelectorAll(".ui-console-head [role=separator]")];
+  assert.deepEqual(grips.map((g) => g.getAttribute("aria-label")), ["Resize the Time column", "Resize the Actor column", "Resize the Type column", "Resize the Subject column"]);
+  assert.ok(grips.every((g) => g.tabIndex === 0 && g.getAttribute("aria-orientation") === "vertical"));
+  assert.equal(m.box.querySelector(".ui-console-head").getAttribute("aria-hidden"), null);
+  assert.ok([...m.box.querySelectorAll(".ui-console-col-name")].every((n) => n.getAttribute("aria-hidden") === "true"));
+  await sized(m.box, [16, 72, 160, 200, 120, 56], 640);
+  // A press does not start a text selection.
+  const down = new window.PointerEvent("pointerdown", { clientX: 300, bubbles: true, cancelable: true, pointerId: 1, button: 0 });
+  await act(async () => grips[1].dispatchEvent(down));
+  assert.equal(down.defaultPrevented, true);
+  await pointer(grips[1], "pointermove", 340);
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 200px 200px minmax(80px, 1fr) minmax(9ch, 9ch)");
+  // Not below the column's least, the least of its start: the Actor column keeps 14ch.
+  await pointer(grips[1], "pointermove", 100);
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 112px 200px minmax(80px, 1fr) minmax(9ch, 9ch)");
+  await pointer(grips[1], "pointerup", 100);
+  await pointer(grips[1], "pointermove", 400);
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 112px 200px minmax(80px, 1fr) minmax(9ch, 9ch)");
+  // The value is in characters, with its range.
+  assert.deepEqual(aria(grips[1]), ["14", "14", "80", "14 characters wide"]);
+  // An older row arriving after a resize widens the Time column to fit it.
+  await s.send(E, { ...event(2, "builder-ada", "shop.bed.planted", "fern-2"), time: "2025-11-24T21:03:11.250Z" });
+  const shown = m.box.querySelectorAll(".ui-console-row time")[1].textContent.replace(/^Time /, "");
+  assert.ok(cols(m.box).startsWith("2ch max(72px, var(--ui-console-time)) 112px"), cols(m.box));
+  assert.equal(timeVar(m.box), `${shown.length}ch`);
+  // Subject, the flexible column, has taken the slack: its own edge moves from the width it shows, and then it is fixed, the grid's end taking the slack.
+  await sized(m.box, [16, 152, 112, 200, 300, 72], 900);
+  await key(grips[3], "ArrowRight");
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 112px 200px 316px minmax(9ch, 9ch)");
+  m.done();
+});
+
+test("the flexible column's edge moves what it shows, and another edge's move never fixes the flexible column's grown width", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open });
+  await s.send(E, event(1, "builder-ada", "shop.bed.planted", "fern-1"));
+  const grips = [...m.box.querySelectorAll(".ui-console-grip")];
+  // A wide panel: Subject has the slack, 264px.
+  await sized(m.box, [16, 72, 160, 200, 264, 70], 900);
+  assert.equal(aria(grips[3])[0], "33");
+  // Moving Actor keeps Subject at its least, 10ch, so it still takes the slack, and gives it back when the panel narrows.
+  await key(grips[1], "ArrowRight");
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 176px 200px minmax(80px, 1fr) minmax(9ch, 9ch)");
+  await sized(m.box, [16, 72, 176, 200, 248, 70], 900);
+  assert.equal(aria(grips[3])[0], "31");
+  await sized(m.box, [16, 72, 176, 200, 80, 70], 640);
+  await key(grips[1], "ArrowRight");
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 192px 200px minmax(80px, 1fr) minmax(9ch, 9ch)");
+  // Left on Subject's own edge makes it smaller from what it shows, and its value is what it shows.
+  await sized(m.box, [16, 72, 192, 200, 264, 70], 900);
+  await key(grips[3], "ArrowLeft");
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 192px 200px 248px minmax(9ch, 9ch)");
+  assert.equal(aria(grips[3])[0], "31");
+  await key(grips[3], "ArrowLeft");
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 192px 200px 232px minmax(9ch, 9ch)");
+  assert.equal(aria(grips[3])[0], "29");
+  // Result, a pill, keeps its 9ch track after Subject is fixed, and its pill keeps its own width in the cell.
+  assert.ok(cols(m.box).endsWith(" minmax(9ch, 9ch)"), cols(m.box));
+  assert.match(rule(".ui-console-line>.ui-pill"), /justify-self:start/);
+  m.done();
+});
+
+test("on Logs, moving edges in a wide panel and then narrowing it leaves Message at its least", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open, tab: "logs" });
+  await s.send(L, record(1, "INFO", 9, "serving on 127.0.0.1:7420"), "ab12cd34ef56:200");
+  const grips = [...m.box.querySelectorAll(".ui-console-grip")];
+  await sized(m.box, [16, 72, 48, 128, 400], 680);
+  await key(grips[1], "ArrowRight");
+  await sized(m.box, [16, 72, 64, 128, 900], 1200);
+  await key(grips[2], "ArrowRight");
+  await sized(m.box, [16, 72, 64, 144, 160], 480);
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 64px 144px minmax(20ch, 1fr)");
+  m.done();
+});
+
+test("an edge's value never passes its most: the most grows with a column wider than the head", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open });
+  await s.send(E, event(1, "builder-ada", "shop.bed.planted", "fern-1"));
+  await sized(m.box, [16, 72, 160, 200, 120, 56], 640);
+  const actor = m.box.querySelectorAll(".ui-console-grip")[1];
+  for (let i = 0; i < 40; i++) await key(actor, "ArrowRight");
+  const [now, , most] = aria(actor);
+  assert.equal(now, "100");
+  assert.ok(Number(most) >= Number(now), aria(actor).join("|"));
+  m.done();
+});
+
+test("a row arriving reads no layout unless the columns change", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open });
+  await s.send(E, event(1, "builder-ada", "shop.bed.planted", "fern-1"));
+  await sized(m.box, [16, 72, 160, 200, 120, 56], 640);
+  const before = measured.n;
+  await s.send(E, event(2, "builder-ada", "shop.bed.planted", "fern-2"));
+  await s.send(E, event(3, "builder-ada", "shop.bed.planted", "fern-3"));
+  assert.equal(measured.n, before);
+  m.done();
+});
+
+test("after a resize, Time's track is at least its longest time, its floor and least are that width, and a wider width the person chose holds", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open });
+  await s.send(E, event(1, "builder-ada", "shop.bed.planted", "fern-1"));
+  await sized(m.box, [16, 72, 160, 200, 120, 56], 800);
+  const time = m.box.querySelectorAll(".ui-console-grip")[0];
+  await pointer(time, "pointerdown", 100);
+  await pointer(time, "pointermove", 200);
+  await pointer(time, "pointerup", 200);
+  assert.ok(cols(m.box).startsWith("2ch max(172px, var(--ui-console-time)) 160px"), cols(m.box));
+  await s.send(E, { ...event(2, "builder-ada", "shop.bed.planted", "fern-2"), time: "2025-11-24T21:03:11.250Z" });
+  const shown = m.box.querySelectorAll(".ui-console-row time")[1].textContent.replace(/^Time /, "");
+  assert.equal(timeVar(m.box), `${shown.length}ch`);
+  assert.ok(cols(m.box).startsWith("2ch max(172px, var(--ui-console-time)) 160px"), cols(m.box));
+  assert.equal(aria(time)[1], String(shown.length));
+  // Dragged far left, Time stops at its longest time, not at the old 9ch.
+  await pointer(time, "pointerdown", 200);
+  await pointer(time, "pointermove", -400);
+  await pointer(time, "pointerup", -400);
+  assert.ok(cols(m.box).startsWith(`2ch max(${shown.length * 8}px, var(--ui-console-time)) 160px`), cols(m.box));
+  assert.deepEqual(aria(time).slice(0, 2), [String(shown.length), String(shown.length)]);
+  m.done();
+});
+
+test("a column's edge says its width before any move, taking focus changes nothing, and the arrow keys change the width, on Logs too, a width holding across tab switches", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open, tab: "logs" });
+  await s.send(L, record(1, "INFO", 9, "serving on 127.0.0.1:7420"), "ab12cd34ef56:200");
+  const grips = () => [...m.box.querySelectorAll(".ui-console-head [role=separator]")];
+  assert.deepEqual(grips().map((g) => g.getAttribute("aria-label")), ["Resize the Time column", "Resize the Level column", "Resize the Actor column"]);
+  const start = "2ch var(--ui-console-time) minmax(6ch, 6ch) minmax(12ch, 16ch) minmax(20ch, 1fr)";
+  await sized(m.box, [16, 72, 48, 128, 400], 680);
+  await s.send(L, record(2, "INFO", 9, "ready"), "ab12cd34ef56:300");
+  assert.deepEqual(aria(grips()[0]), ["9", "9", "85", "9 characters wide"]);
+  // Tabbing onto the edges moves nothing: the columns still follow the start as the host widens.
+  await act(async () => grips()[0].focus());
+  assert.equal(cols(m.box), start);
+  assert.ok(start.endsWith("minmax(20ch, 1fr)"));
+  await sized(m.box, [16, 72, 48, 160, 800], 1112);
+  await act(async () => grips()[1].focus());
+  assert.equal(cols(m.box), start);
+  assert.equal(grips()[1].getAttribute("aria-valuemax"), "139");
+  await key(grips()[0], "ArrowRight");
+  assert.equal(cols(m.box), "2ch max(88px, var(--ui-console-time)) 48px 160px minmax(20ch, 1fr)");
+  assert.equal(grips()[0].getAttribute("aria-valuenow"), "11");
+  await key(grips()[0], "ArrowLeft");
+  await key(grips()[0], "ArrowLeft");
+  // Time's least is its longest time, 9ch.
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 48px 160px minmax(20ch, 1fr)");
+  // Events keeps its own widths; Logs keeps its own while the console is mounted.
+  await click(m.box.querySelector("[role=tab]"));
+  assert.equal(cols(m.box), "2ch var(--ui-console-time) minmax(14ch, 20ch) minmax(22ch, 1.4fr) minmax(10ch, 1fr) minmax(9ch, 9ch)");
+  await click(m.box.querySelectorAll("[role=tab]")[1]);
+  assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 48px 160px minmax(20ch, 1fr)");
   m.done();
 });
