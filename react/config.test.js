@@ -384,7 +384,8 @@ test("a check that fails never turns Save off", async () => {
 test("on a new line the suggestions are the keys not yet written there, required first, from both schemas", async () => {
   schemaApp(() => fileCheck());
   const m = await edit("port: 7790\n");
-  assert.deepEqual(hints(m), [], "a new line opens no list until a word is typed or Ctrl+Space asks");
+  assert.deepEqual(hints(m), ["theme", "confirm", "hosts"], "a new line shows the keys at once");
+  assert.equal(m.box.querySelector(".ui-config-hint[aria-selected=true]"), null, "but chooses none, so Enter and Tab stay the text's own");
   await ask(m);
   assert.deepEqual(hints(m), ["theme", "confirm", "hosts"]);
   assert.equal(m.box.querySelector(".ui-config-hint").getAttribute("title"), "Colour scheme of the pages.");
@@ -433,7 +434,7 @@ test("the note says what the schema tells of the place at the caret: its path, t
   assert.equal(m.box.querySelector(".ui-config-here").textContent, "confirm.move · string · How a move asks. · one of name, yes-no, never");
   assert.deepEqual(hints(m), ["yes-no"]);
   const area = m.box.querySelector("textarea");
-  assert.equal(area.getAttribute("aria-describedby"), "config-file-here", "the note describes the text instead of being read at every key");
+  assert.equal(area.getAttribute("aria-describedby"), "config-file-here config-file-keys", "the note and the keys line describe the text instead of being read at every key");
   assert.equal(m.box.querySelector(".ui-config-here").getAttribute("aria-live"), null);
   assert.equal(m.box.querySelector(".ui-config-hints").getAttribute("aria-label"), "1 suggestion");
   await act(async () => {

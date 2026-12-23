@@ -572,11 +572,10 @@ test("the suggestions are a list at the caret: the arrows choose one, Enter or T
     area.dispatchEvent(new window.KeyboardEvent("keyup", { bubbles: true }));
   });
   assert.equal(m.box.querySelector(".ui-config-pop") === null, true, "focus and caret moves open no list");
-  for (const name of ["Enter", "Tab"]) {
-    const press = new window.KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
-    await act(async () => area.dispatchEvent(press));
-    assert.equal(press.defaultPrevented, false, "with no list " + name + " is the text area's own");
-  }
+  await key(area, { key: "Escape" });
+  const leave = new window.KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+  await act(async () => area.dispatchEvent(leave));
+  assert.equal(leave.defaultPrevented, false, "with no list, Escape then Tab is the text area's own, so the focus can leave");
   await type(area, planText.replace("  colour: sky\n", "  s"));
   assert.deepEqual(options().map((o) => o.querySelector("code").textContent), ["size"]);
   await key(area, { key: "Tab" });
@@ -1141,5 +1140,172 @@ test("readOnly shows the text without letting it change: the text area and the F
   assert.equal(textOf(m), planText, "the Form changed nothing");
   await act(async () => m.box.querySelector("form").requestSubmit());
   assert.deepEqual(saved, [], "nothing is saved");
+  m.done();
+});
+
+// at puts the caret (or a selection) in the text area, as a click would.
+const at = (area, from, to = from) => act(async () => {
+  area.focus();
+  area.setSelectionRange(from, to);
+  area.dispatchEvent(new window.KeyboardEvent("keyup", { bubbles: true }));
+});
+// pressed sends one key and says whether the editor took it from the text area.
+const pressed = async (area, init) => {
+  const e = new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+  await act(async () => area.dispatchEvent(e));
+  return e.defaultPrevented;
+};
+
+test("Tab indents by two spaces at the caret or on each selected line, Shift+Tab outdents, and Escape then Tab leaves the text", async () => {
+  schemaApp(plans);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText }));
+  const area = m.box.querySelector("textarea");
+  const look = planText.indexOf("look:");
+  await at(area, look);
+  assert.equal(await pressed(area, { key: "Tab" }), true, "Tab stays in the text");
+  assert.equal(area.value, planText.replace("look:", "  look:"));
+  assert.deepEqual([area.selectionStart, area.selectionEnd], [look + 2, look + 2], "the caret moves with the spaces");
+  assert.equal(await pressed(area, { key: "Tab", shiftKey: true }), true);
+  assert.equal(area.value, planText, "Shift+Tab takes the two spaces off the caret's line");
+  const shade = planText.indexOf("  shade");
+  const end = planText.length - 1;
+  await at(area, shade, end);
+  await pressed(area, { key: "Tab" });
+  assert.equal(area.value, planText.replace("  shade", "    shade").replace("  colour", "    colour"), "a selection over lines indents each of them");
+  assert.deepEqual([area.selectionStart, area.selectionEnd], [shade + 2, end + 4], "and stays on them");
+  await pressed(area, { key: "Tab", shiftKey: true });
+  await pressed(area, { key: "Tab", shiftKey: true });
+  assert.equal(area.value, planText.replace("  shade", "shade").replace("  colour", "colour"), "Shift+Tab outdents each, two spaces at most");
+  assert.equal(await pressed(area, { key: "Tab", shiftKey: true }), true, "a line with no indent left is held, not left");
+  const gap = planText.replace("  colour", "\n  colour");
+  await type(area, gap);
+  await at(area, gap.indexOf("  shade"), gap.length - 1);
+  await pressed(area, { key: "Tab" });
+  assert.equal(area.value, gap.replace("  shade", "    shade").replace("  colour", "    colour"), "an empty line among them stays empty");
+  await at(area, 0);
+  await pressed(area, { key: "Escape" });
+  assert.equal(await pressed(area, { key: "Tab" }), false, "Escape then Tab leaves the text");
+  assert.equal(await pressed(area, { key: "Tab" }), true, "and only that once");
+  await pressed(area, { key: "Escape" });
+  assert.equal(await pressed(area, { key: "CapsLock" }), false);
+  assert.equal(await pressed(area, { key: "Shift", shiftKey: true }), false);
+  assert.equal(await pressed(area, { key: "Tab", shiftKey: true }), false, "Escape then Shift+Tab leaves too, the Shift pressed on its own between");
+  assert.match(area.getAttribute("aria-describedby"), /document-keys/, "the keys line is read with the text");
+  assert.match(m.box.querySelector(".ui-config-keys").textContent, /^Tab \/ Shift\+Tab: indent · Esc then Tab: leave the text$/, "the keys are said under the text; Ctrl+Space only where a schema gives suggestions");
+  assert.match(area.getAttribute("aria-keyshortcuts"), /Tab Shift\+Tab/);
+  assert.doesNotMatch(area.getAttribute("aria-keyshortcuts"), /Control\+Space/, "with no schema there is nothing to ask for");
+  m.done();
+});
+
+test("Enter keeps the line's indent, two more after a key that ends in a colon, and a list item's keys stay in the item", async () => {
+  schemaApp(plans);
+  const text = planText + "steps:\n  - name:\n";
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text }));
+  const area = m.box.querySelector("textarea");
+  const after = (s) => text.indexOf(s) + s.length;
+  await at(area, after("shade: mid"));
+  assert.equal(await pressed(area, { key: "Enter" }), true);
+  assert.equal(area.value, text.replace("shade: mid\n", "shade: mid\n  \n"), "a value's line keeps its indent");
+  assert.equal(area.selectionStart, after("shade: mid") + 3);
+  await type(area, text);
+  await at(area, after("look:"));
+  await pressed(area, { key: "Enter" });
+  assert.equal(area.value, text.replace("look:\n", "look:\n  \n"), "a key that ends in a colon starts a block two in");
+  await type(area, text);
+  await at(area, after("- name:"));
+  await pressed(area, { key: "Enter" });
+  assert.equal(area.value, text.replace("- name:\n", "- name:\n      \n"), "a list item's key counts the dash as indent");
+  assert.equal(await pressed(area, { key: "Enter", shiftKey: true }), false, "Shift+Enter is the text area's own");
+  const named = text.replace("- name:\n", "- name: fern\n");
+  await type(area, named);
+  await at(area, named.indexOf("- name: fern") + "- name: fern".length);
+  await pressed(area, { key: "Enter" });
+  assert.equal(area.value, named.replace("- name: fern\n", "- name: fern\n    \n"), "after an item's key and value the next key stays in the item");
+  await type(area, text);
+  await at(area, after("shade:"));
+  await pressed(area, { key: "Enter" });
+  assert.equal(area.value, text.replace("shade: mid", "shade:\n    mid"), "Enter before a value takes the space before it along");
+  await type(area, text);
+  await at(area, after("shade: "));
+  await pressed(area, { key: "Enter" });
+  assert.equal(area.value, text.replace("shade: mid", "shade:\n    mid"), "and leaves no space at the end of the line above");
+  await type(area, text);
+  await at(area, text.indexOf("  colour"));
+  await pressed(area, { key: "Enter" });
+  assert.equal(area.value, text.replace("  colour", "\n  colour"), "Enter at a line's start opens a line above and keeps the line's indent");
+  await type(area, text);
+  await at(area, text.indexOf("  colour") + 1);
+  await pressed(area, { key: "Enter" });
+  assert.equal(area.value, text.replace("  colour", " \n  colour"), "and so does Enter inside the indent");
+  const scalar = text.replace("shade: mid", "note: |");
+  await type(area, scalar);
+  await at(area, scalar.indexOf("note: |") + "note: |".length);
+  await pressed(area, { key: "Enter" });
+  assert.equal(area.value, scalar.replace("note: |\n", "note: |\n    \n"), "a block scalar's '|' indents its text");
+  for (const [header, indent] of [["note: |2-", "    "], ["note: !!str >", "    "], ["note: |4", "      "]]) {
+    const t = text.replace("shade: mid", header);
+    await type(area, t);
+    await at(area, t.indexOf(header) + header.length);
+    await pressed(area, { key: "Enter" });
+    assert.equal(area.value, t.replace(header + "\n", header + "\n" + indent + "\n"), `and so does '${header}', by its digit if it has one`);
+  }
+  const dashed = text.replace("- name:\n", "- |\n");
+  await type(area, dashed);
+  await at(area, dashed.indexOf("- |") + 3);
+  await pressed(area, { key: "Enter" });
+  assert.equal(area.value, dashed.replace("- |\n", "- |\n    \n"), "a list item that is a block scalar indents its text past the dash");
+  assert.equal(await pressed(area, { key: "Enter", isComposing: true }), false, "an input method's Enter is its own");
+  assert.equal(await pressed(area, { key: "Tab", isComposing: true }), false, "and its Tab");
+  const legacy = new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter" });
+  Object.defineProperty(legacy, "keyCode", { value: 229 });
+  await act(async () => area.dispatchEvent(legacy));
+  assert.equal(legacy.defaultPrevented, false, "as is a key the browser marks 229, an input method's");
+  m.done();
+});
+
+test("a blank line or a key's ': ' shows the suggestions quietly: nothing is chosen, Enter, Tab and the arrows stay the editor's until Ctrl+Space or a word asks", async () => {
+  schemaApp(plans);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText, values: appValues }));
+  const area = m.box.querySelector("textarea");
+  const pop = () => m.box.querySelector(".ui-config-pop");
+  const labels = () => [...m.box.querySelectorAll(".ui-config-pop [role=option] code")].map((c) => c.textContent);
+  await at(area, planText.indexOf("shade: mid") + "shade: mid".length);
+  await pressed(area, { key: "Enter" });
+  assert.deepEqual(labels(), ["size", "bold"], "a new line in a block shows the keys it may take");
+  assert.equal(m.box.querySelector(".ui-config-pop [aria-selected=true]"), null, "and chooses none");
+  assert.equal(area.getAttribute("aria-activedescendant"), null);
+  assert.equal(await pressed(area, { key: "Tab" }), true);
+  assert.equal(area.value, planText.replace("shade: mid\n", "shade: mid\n    \n"), "so Tab still indents");
+  await type(area, planText.replace("shade: mid\n", "shade: mid\n  \n"));
+  await at(area, planText.indexOf("shade: mid") + "shade: mid".length + 3);
+  await pressed(area, { key: "Enter" });
+  assert.equal(area.value, planText.replace("shade: mid\n", "shade: mid\n  \n  \n"), "and Enter still starts a line");
+  assert.equal(await pressed(area, { key: "ArrowUp" }), false, "an arrow moves the caret, not the list");
+  await ask(area);
+  assert.equal(m.box.querySelector(".ui-config-pop [aria-selected=true] code").textContent, "size", "Ctrl+Space chooses the first");
+  await key(area, { key: "Enter" });
+  assert.equal(area.value, planText.replace("shade: mid\n", "shade: mid\n  \n  size: \n"), "and Enter puts the chosen one in");
+  assert.deepEqual(labels(), ["xs", "s", "m", "l", "xl", "2xl", "3xl"], "a key's ': ' shows its values quietly");
+  await key(area, { key: "Escape" });
+  assert.equal(pop(), null, "Escape puts them away");
+  assert.equal(await pressed(area, { key: "Tab" }), false, "and, as nothing was chosen, it is also the Escape that lets Tab leave");
+  const blank = planText.replace("  colour: sky\n", "  ");
+  await type(area, blank);
+  await at(area, planText.indexOf("  colour: sky\n") + 2);
+  await ask(area);
+  assert.ok(m.box.querySelector(".ui-config-pop [aria-selected=true]"), "Ctrl+Space chooses one");
+  await key(area, { key: "Escape" });
+  assert.equal(await pressed(area, { key: "Tab" }), true, "a list one was chosen in takes a second Escape before Tab leaves");
+  m.done();
+});
+
+test("a read-only text leaves Tab and Enter to the text area and says no keys", async () => {
+  schemaApp(plans);
+  const m = await mount(h(YamlEditor, { title: "Plan", name: "plan.yaml", text: planText, readOnly: true }));
+  const area = m.box.querySelector("textarea");
+  await at(area, 0);
+  assert.equal(await pressed(area, { key: "Tab" }), false);
+  assert.equal(await pressed(area, { key: "Enter" }), false);
+  assert.equal(m.box.querySelector(".ui-config-keys"), null);
   m.done();
 });
