@@ -804,8 +804,11 @@ function nextIndent(before) {
   if (/^\s*#/.test(line)) return lead;
   const dash = line.slice(lead.length).match(/^(?:- +)*/)[0];
   const item = lead + " ".repeat(dash.length);
-  // a key that opens a block, or a block scalar's "|" or ">", indents what follows
-  if (/:$|:\s+[|>][+-]?\d*$/.test(line.replace(/\s+#.*$/, "").trimEnd())) return item + "  ";
+  const bare = line.replace(/\s+#.*$/, "").trimEnd();
+  if (/:$/.test(bare)) return item + "  ";
+  // a block scalar's header ("|", ">-", "|2", "!!str |", "- |") indents its text: by its digit if it has one
+  const head = bare.slice(lead.length).match(/(^- +|:\s+)(?:[!&]\S*\s+)*[|>](?:[+-]?(\d)?|(\d)[+-])$/);
+  if (head) return head[1].startsWith("-") ? item : item + " ".repeat(Number(head[2] || head[3] || 2));
   // an item's "key: value" keeps the next key in the item
   return dash && /^[^\s#"'[{][^:#]*: /.test(line.slice(item.length)) ? item : lead;
 }

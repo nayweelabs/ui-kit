@@ -1242,6 +1242,18 @@ test("Enter keeps the line's indent, two more after a key that ends in a colon, 
   await at(area, scalar.indexOf("note: |") + "note: |".length);
   await pressed(area, { key: "Enter" });
   assert.equal(area.value, scalar.replace("note: |\n", "note: |\n    \n"), "a block scalar's '|' indents its text");
+  for (const [header, indent] of [["note: |2-", "    "], ["note: !!str >", "    "], ["note: |4", "      "]]) {
+    const t = text.replace("shade: mid", header);
+    await type(area, t);
+    await at(area, t.indexOf(header) + header.length);
+    await pressed(area, { key: "Enter" });
+    assert.equal(area.value, t.replace(header + "\n", header + "\n" + indent + "\n"), `and so does '${header}', by its digit if it has one`);
+  }
+  const dashed = text.replace("- name:\n", "- |\n");
+  await type(area, dashed);
+  await at(area, dashed.indexOf("- |") + 3);
+  await pressed(area, { key: "Enter" });
+  assert.equal(area.value, dashed.replace("- |\n", "- |\n    \n"), "a list item that is a block scalar indents its text past the dash");
   assert.equal(await pressed(area, { key: "Enter", isComposing: true }), false, "an input method's Enter is its own");
   assert.equal(await pressed(area, { key: "Tab", isComposing: true }), false, "and its Tab");
   const legacy = new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter" });
