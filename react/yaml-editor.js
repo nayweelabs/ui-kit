@@ -482,7 +482,7 @@ function Combo({ id, value, options, described, onValue, readOnly, ...rest }) {
       "aria-describedby": described, readOnly: readOnly || undefined, spellCheck: false, autoComplete: "off", onKeyDown: keys, onBlur: () => setOpen(false),
       onChange: (e) => { onValue(e.target.value); setOpen(true); setAll(false); setActive(0); } }),
     readOnly ? null : h("button", { className: "ui-combo-open", type: "button", tabIndex: -1, "aria-label": "Show the values", onMouseDown: (e) => e.preventDefault(), onClick: () => { setOpen(!showing); setAll(true); setActive(0); } }, "\u25be"),
-    showing ? h("ul", { className: "ui-combo-list", id: id + "-values", role: "listbox", "aria-label": "Values" }, list.map((o, i) => h("li", { key: i, id: id + "-value-" + i, role: "option", "aria-selected": String(i === chosen),
+    showing ? h("ul", { className: "ui-combo-list", id: id + "-values", role: "listbox", "aria-label": "Values" }, list.map((o, i) => h("li", { key: i, id: id + "-value-" + i, role: "option", "aria-selected": String(choosing && i === chosen),
       onMouseDown: (e) => e.preventDefault(), onClick: () => take(o) }, o.swatch ? swatchOf(o.swatch) : null, o.icon ? glyphOf(o.icon) : null, h("code", null, o.value), o.label && o.label !== o.value ? h("span", null, o.label) : null,
     o.doc ? h("span", { className: "ui-combo-doc" }, o.doc) : null))) : null);
 }
@@ -788,6 +788,50 @@ function fixedOf(bundle, text) {
 // note, top, after and children are the app's own lines: under the head, first in the form, after the buttons, and after the form; saveOff names the line that says why Save is off.
 // errors and changed are ConfigEditor's: a refused save drawn as the Go partial's cases do.
 // readOnly shows the text without letting it change: the text area and the Form take no edits, no suggestions open, and Save, Save again and Cancel are not drawn; note can say why.
+// askedBy is how a change asks for the suggestions, from the text before the caret: a word being typed asks (true);
+// a blank line, a list's "- " or a key's ": " shows them quietly ("soft"); anything else puts them away.
+function askedBy(before) {
+  if (/[^\s:,[\]{}-]$/.test(before)) return true;
+  if (/(^|\n) *(- )?$/.test(before) || /: $/.test(before)) return "soft";
+  return false;
+}
+
+// nextIndent is the indent a new line starts with after the text before the caret: its line's own,
+// and two more after a key that ends in a colon, with a list's "- " counted as indent so the new key stays in the item.
+function nextIndent(before) {
+  const line = before.slice(before.lastIndexOf("\n") + 1);
+  const lead = line.match(/^ */)[0];
+  if (/^\s*#/.test(line) || !/:$/.test(line.replace(/\s+#.*$/, "").trimEnd())) return lead;
+  const dash = line.slice(lead.length).match(/^(?:- +)*/)[0];
+  return lead + " ".repeat(dash.length) + "  ";
+}
+
+// indented is what Tab writes (or, with out, Shift+Tab): two spaces at a caret or over a selection inside one line;
+// else two more, or up to two fewer, at the start of each line the selection touches.
+// It gives the place it writes over, the text and the selection after, or null when nothing changes.
+function indented(text, start, end, out) {
+  if (!out && !text.slice(start, end).includes("\n")) return { from: start, to: end, insert: "  ", sel: [start + 2, start + 2] };
+  const first = text.lastIndexOf("\n", start - 1) + 1;
+  // A selection that ends just after a line's end does not take the next line.
+  const last = end > start && text[end - 1] === "\n" ? end - 1 : end;
+  const stop = text.indexOf("\n", last) < 0 ? text.length : text.indexOf("\n", last);
+  const lines = text.slice(first, stop).split("\n");
+  const cut = lines.map((l) => (out ? l.match(/^ {0,2}/)[0].length : 0));
+  const insert = lines.map((l, i) => (out ? l.slice(cut[i]) : "  " + l)).join("\n");
+  if (insert === text.slice(first, stop)) return null;
+  // moved is where a place in the lines lands once each line before or at it has gained two spaces or lost its cut.
+  const moved = (at) => {
+    let n = at;
+    let row = first;
+    lines.forEach((l, i) => {
+      if (row <= at) n += out ? -Math.min(cut[i], at - row) : 2;
+      row += l.length + 1;
+    });
+    return n;
+  };
+  return { from: first, to: stop, insert, sel: [moved(start), moved(end)] };
+}
+
 export function YamlEditor({ id = "document", title, path, name, what = name, text: given = "", schemas = "/api/schemas", schema: schemaFn, check: checkFn, kind, form: formOn = true, onSave, onReload, busy: held,
   source = {}, values: looseValues, actions, onDirty, note, top, after, saveOff, readOnly = false, errors: refused = [], changed: stale = "", children }) {
   const values = source.values || looseValues;
@@ -824,6 +868,8 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   const pointer = useRef(null);
   const checks = useRef(0);
   const moveTo = useRef(null);
+  // leaving is set by Escape with no list open, so the next Tab or Shift+Tab leaves the text, for the keyboard; any other key clears it.
+  const leaving = useRef(false);
   // key names the schema: the app's kind, header or not, so the server decides when the header names another; without it the text's header, so a new header reads it again.
   const key = useMemo(() => kind || headerOf(text), [kind, text]);
   // A schema read for another header is not this text's, so the editor is plain until its own comes.
@@ -938,11 +984,12 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
     setActive(0);
     setAsked(false);
   };
-  // A change asks for the suggestions when it leaves a word before the caret, as typing one does; a new line, a space or a colon puts them away.
+  // A change asks for the suggestions when it leaves a word before the caret, as typing one does.
+  // A line left blank, a list's "- " or a key's ": " shows them quietly ("soft"): nothing is chosen, so Enter and Tab stay the editor's until an arrow chooses one.
   const typed = (e) => {
     edit(e.target.value);
     track(e);
-    setAsked(/[^\s:,[\]{}-]$/.test(e.target.value.slice(0, e.target.selectionStart)));
+    setAsked(askedBy(e.target.value.slice(0, e.target.selectionStart)));
   };
   // caret is in the shown text; the schema's help reads the whole text at the same place.
   const textCaret = caret === null ? null : textOffset(text, folds, Math.min(caret, shown.length));
@@ -956,7 +1003,9 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   }, [read, showing, textCaret, values, appKeys]);
   // A suggestion that is already what was typed offers nothing, and would take Enter from the new line.
   const offers = here ? here.suggestions.filter((sg) => sg.insert.trim() !== here.word) : [];
-  const open = live && asked && !readOnly && offers.length > 0;
+  const open = live && Boolean(asked) && !readOnly && offers.length > 0;
+  // choosing is a list that an arrow, a typed word or Ctrl+Space opened: Enter or Tab puts its chosen one in.
+  const choosing = open && asked === true;
   const chosen = open ? Math.min(active, offers.length - 1) : 0;
   const pick = (s) => {
     // The caret's line is shown, so a suggestion moves the caret by the same amount in both texts.
@@ -987,10 +1036,32 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
     setFolds(next);
     return next;
   };
+  // put writes insert over from..to of the shown text and leaves the selection at sel. The browser's insertText keeps the change in its undo;
+  // where there is none (a test's DOM) the text is set as a typed change would set it.
+  const put = (box, from, to, insert, sel) => {
+    moveTo.current = sel;
+    box.setSelectionRange(from, to);
+    let done = false;
+    try {
+      const doc = box.ownerDocument;
+      done = typeof doc.execCommand === "function" && doc.execCommand("insertText", false, insert) === true;
+    } catch {
+      done = false;
+    }
+    if (done) return;
+    const next = shown.slice(0, from) + insert + shown.slice(to);
+    edit(next);
+    setCaret(sel[1]);
+    setActive(0);
+    setAsked(askedBy(next.slice(0, sel[1])));
+  };
   // keys: Ctrl or Cmd with / comments the lines out or back in, with Alt and [ folds the block the caret is in, and with Alt and ] opens the fold on the caret's line.
-  // Ctrl+Space asks for the suggestions. With them open, the arrows choose one, Enter or Tab puts it in and Escape puts the list away (and nothing else);
-  // with them closed, Enter and Tab are the text area's own.
+  // Ctrl+Space asks for the suggestions. With a list open, the arrows choose one, Enter or Tab puts the chosen one in and Escape puts the list away (and nothing else).
+  // Otherwise Tab indents by two spaces (each line of a selection over lines), Shift+Tab outdents, and Enter starts the new line at its line's indent, two more after a key that ends in a colon.
+  // Escape and then Tab leaves the text, so the keyboard can always get out.
   const keys = (e) => {
+    const was = leaving.current;
+    leaving.current = false;
     if (live && e.ctrlKey && !e.altKey && !e.metaKey && (e.key === " " || e.code === "Space")) {
       e.preventDefault();
       return setAsked(true);
@@ -998,9 +1069,14 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
     if (open && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
-        return setActive((chosen + (e.key === "ArrowDown" ? 1 : offers.length - 1)) % offers.length);
+        const down = e.key === "ArrowDown";
+        if (!choosing) {
+          setAsked(true);
+          return setActive(down ? 0 : offers.length - 1);
+        }
+        return setActive((chosen + (down ? 1 : offers.length - 1)) % offers.length);
       }
-      if (e.key === "Enter" || e.key === "Tab") {
+      if (choosing && (e.key === "Enter" || e.key === "Tab")) {
         e.preventDefault();
         return pick(offers[chosen]);
       }
@@ -1009,6 +1085,26 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
         e.stopPropagation();
         return setAsked(false);
       }
+    }
+    const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+    if (plain && !e.shiftKey && e.key === "Escape") {
+      leaving.current = true;
+      return;
+    }
+    if (live && !readOnly && plain && e.key === "Tab" && !was) {
+      e.preventDefault();
+      const box = e.currentTarget;
+      const got = indented(shown, box.selectionStart, box.selectionEnd, e.shiftKey);
+      if (got) put(box, got.from, got.to, got.insert, got.sel);
+      return;
+    }
+    if (live && !readOnly && plain && !e.shiftKey && e.key === "Enter") {
+      e.preventDefault();
+      const box = e.currentTarget;
+      const insert = "\n" + nextIndent(shown.slice(0, box.selectionStart));
+      const after = box.selectionStart + insert.length;
+      put(box, box.selectionStart, box.selectionEnd, insert, [after, after]);
+      return;
     }
     if (!(e.ctrlKey || e.metaKey)) return;
     const box = e.currentTarget;
@@ -1158,8 +1254,8 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
         // A line with an error has its value (else its key) underlined.
         live && h("pre", { className: "ui-config-hl", "aria-hidden": "true", ref: lit }, lit$),
         h("textarea", { className: "ui-config-text", id: id + "-text", name: "text", rows: 16, wrap: "off", spellCheck: false, autoComplete: "off", autoCapitalize: "off", "aria-label": name, readOnly: readOnly || undefined,
-          "aria-invalid": errors.length || blocked ? "true" : undefined, "aria-describedby": described, "aria-keyshortcuts": live ? (readOnly ? "" : "Control+/ Meta+/ ") + "Control+Alt+[ Control+Alt+]" : undefined, value: shown, ref: area,
-          "aria-autocomplete": live && bundle && !readOnly ? "list" : undefined, "aria-controls": open ? id + "-hints" : undefined, "aria-activedescendant": open ? id + "-hint-" + chosen : undefined,
+          "aria-invalid": errors.length || blocked ? "true" : undefined, "aria-describedby": described, "aria-keyshortcuts": live ? (readOnly ? "" : "Control+/ Meta+/ Tab Shift+Tab ") + (bundle && !readOnly ? "Control+Space " : "") + "Control+Alt+[ Control+Alt+]" : undefined, value: shown, ref: area,
+          "aria-autocomplete": live && bundle && !readOnly ? "list" : undefined, "aria-controls": open ? id + "-hints" : undefined, "aria-activedescendant": choosing ? id + "-hint-" + chosen : undefined,
           onChange: typed, onKeyDown: keys, onSelect: bundle ? track : undefined, onKeyUp: bundle ? track : undefined, onClick: bundle ? track : undefined,
           onFocus: live ? () => setInside(true) : undefined, onBlur: live ? () => { setInside(false); setAsked(false); } : undefined,
           onMouseMove: live && bundle ? pointed : undefined, onMouseLeave: live ? () => setHover(null) : undefined, onScroll: scrolled }),
@@ -1168,7 +1264,7 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
           h("ul", { className: "ui-config-hints", id: id + "-hints", role: "listbox", "aria-label": plural(offers.length, "suggestion") }, offers.map((sg, i) => h("li", { key: i, id: id + "-hint-" + i, className: "ui-config-hint", role: "option",
             "aria-selected": String(i === chosen), title: sg.description || undefined, onMouseDown: (e) => e.preventDefault(), onClick: () => pick(sg) },
             sg.swatch ? swatchOf(sg.swatch) : null, sg.icon ? glyphOf(sg.icon) : null, h("code", null, sg.label), sg.type ? h("span", { className: "ui-config-type" }, sg.type) : null))),
-          offers[chosen].description ? h("p", { className: "ui-config-doc" }, offers[chosen].description) : null) : null,
+          choosing && offers[chosen].description ? h("p", { className: "ui-config-doc" }, offers[chosen].description) : null) : null,
         tip ? h("div", { className: "ui-config-tip", id: id + "-tip", role: "tooltip", style: spot(tip.row, tip.col) }, h("div", null, h("code", null, tip.key), tip.types.length ? h("span", { className: "ui-config-type" }, tip.types.join(" or ")) : null),
           tip.description ? h("p", null, tip.description) : null, tip.example ? h("p", null, "Example: ", h("code", null, tip.example)) : null) : null,
         // The error is read from the lists under the editor; the popup shows it where the line is.
@@ -1176,6 +1272,9 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
       // The caret's place in the schema is read out with the text area; the pointer's popup shows it.
       here && here.note ? h("p", { className: "ui-config-here ui-sr", id: id + "-here" }, h("code", null, here.note.path), here.note.types.length ? " · " + here.note.types.join(" or ") : null,
         here.note.description ? " · " + here.note.description : null, here.note.values.length ? [" · one of ", here.note.values.map((v, i) => h(Fragment, { key: i }, i ? ", " : null, h("code", null, v)))] : null) : null,
+      // The keys are said under the text, so a person sees it is an editor and how to ask it for help.
+      live && !readOnly && showing === "yaml" ? h("p", { className: "ui-hint ui-config-keys", id: id + "-keys" }, bundle ? [h("kbd", { key: "s" }, "Ctrl+Space"), h(Fragment, { key: "t" }, ": suggestions \u00b7 ")] : null,
+        h("kbd", null, "Tab"), " / ", h("kbd", null, "Shift+Tab"), ": indent \u00b7 ", h("kbd", null, "Esc"), " then ", h("kbd", null, "Tab"), ": leave the text") : null,
       blocked ? h("ul", { className: "ui-config-errors", id: id + "-problems", role: "status", "aria-label": "Problems" }, lineList(problems)) : null,
       errors.length ? h("ul", { className: "ui-config-errors", id: id + "-errors", role: "alert", "aria-label": "Not saved" }, lineList(errors)) : null,
       changed ? h("div", { className: "ui-box ui-config-changed", "data-tone": "warn", role: "alert" }, h("span", null, changed),
