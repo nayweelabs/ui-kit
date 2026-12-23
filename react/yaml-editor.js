@@ -1014,7 +1014,7 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
     setText(text.slice(0, here.from) + s.insert + text.slice(textCaret));
     setCaret(after);
     setActive(0);
-    setAsked(false);
+    setAsked(askedBy(text.slice(0, here.from) + s.insert) === "soft" && "soft");
   };
   // cancel puts back the text the editor was given or last saved, asking nothing.
   const cancel = () => {

@@ -1182,7 +1182,8 @@ test("Tab indents by two spaces at the caret or on each selected line, Shift+Tab
   assert.equal(await pressed(area, { key: "Tab" }), false, "Escape then Tab leaves the text");
   assert.equal(await pressed(area, { key: "Tab" }), true, "and only that once");
   assert.match(m.box.querySelector(".ui-config-keys").textContent, /^Tab \/ Shift\+Tab: indent · Esc then Tab: leave the text$/, "the keys are said under the text; Ctrl+Space only where a schema gives suggestions");
-  assert.match(area.getAttribute("aria-keyshortcuts"), /Tab Shift\+Tab Control\+Space/);
+  assert.match(area.getAttribute("aria-keyshortcuts"), /Tab Shift\+Tab/);
+  assert.doesNotMatch(area.getAttribute("aria-keyshortcuts"), /Control\+Space/, "with no schema there is nothing to ask for");
   m.done();
 });
 
