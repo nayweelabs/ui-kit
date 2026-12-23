@@ -1187,6 +1187,7 @@ test("Tab indents by two spaces at the caret or on each selected line, Shift+Tab
   assert.equal(await pressed(area, { key: "Tab" }), false, "Escape then Tab leaves the text");
   assert.equal(await pressed(area, { key: "Tab" }), true, "and only that once");
   await pressed(area, { key: "Escape" });
+  assert.equal(await pressed(area, { key: "CapsLock" }), false);
   assert.equal(await pressed(area, { key: "Shift", shiftKey: true }), false);
   assert.equal(await pressed(area, { key: "Tab", shiftKey: true }), false, "Escape then Shift+Tab leaves too, the Shift pressed on its own between");
   assert.match(area.getAttribute("aria-describedby"), /document-keys/, "the keys line is read with the text");
@@ -1224,7 +1225,29 @@ test("Enter keeps the line's indent, two more after a key that ends in a colon, 
   await at(area, after("shade:"));
   await pressed(area, { key: "Enter" });
   assert.equal(area.value, text.replace("shade: mid", "shade:\n    mid"), "Enter before a value takes the space before it along");
+  await type(area, text);
+  await at(area, after("shade: "));
+  await pressed(area, { key: "Enter" });
+  assert.equal(area.value, text.replace("shade: mid", "shade:\n    mid"), "and leaves no space at the end of the line above");
+  await type(area, text);
+  await at(area, text.indexOf("  colour"));
+  await pressed(area, { key: "Enter" });
+  assert.equal(area.value, text.replace("  colour", "\n  colour"), "Enter at a line's start opens a line above and keeps the line's indent");
+  await type(area, text);
+  await at(area, text.indexOf("  colour") + 1);
+  await pressed(area, { key: "Enter" });
+  assert.equal(area.value, text.replace("  colour", " \n  colour"), "and so does Enter inside the indent");
+  const scalar = text.replace("shade: mid", "note: |");
+  await type(area, scalar);
+  await at(area, scalar.indexOf("note: |") + "note: |".length);
+  await pressed(area, { key: "Enter" });
+  assert.equal(area.value, scalar.replace("note: |\n", "note: |\n    \n"), "a block scalar's '|' indents its text");
   assert.equal(await pressed(area, { key: "Enter", isComposing: true }), false, "an input method's Enter is its own");
+  assert.equal(await pressed(area, { key: "Tab", isComposing: true }), false, "and its Tab");
+  const legacy = new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter" });
+  Object.defineProperty(legacy, "keyCode", { value: 229 });
+  await act(async () => area.dispatchEvent(legacy));
+  assert.equal(legacy.defaultPrevented, false, "as is a key the browser marks 229, an input method's");
   m.done();
 });
 

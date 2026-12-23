@@ -797,14 +797,15 @@ function askedBy(before) {
 }
 
 // nextIndent is the indent a new line starts with after the text before the caret: its line's own,
-// and two more after a key that ends in a colon, with a list's "- " counted as indent so the new key stays in the item.
+// and two more after a key that ends in a colon (or a "|" or ">"), with a list's "- " counted as indent so the new key stays in the item.
 function nextIndent(before) {
   const line = before.slice(before.lastIndexOf("\n") + 1);
   const lead = line.match(/^ */)[0];
   if (/^\s*#/.test(line)) return lead;
   const dash = line.slice(lead.length).match(/^(?:- +)*/)[0];
   const item = lead + " ".repeat(dash.length);
-  if (/:$/.test(line.replace(/\s+#.*$/, "").trimEnd())) return item + "  ";
+  // a key that opens a block, or a block scalar's "|" or ">", indents what follows
+  if (/:$|:\s+[|>][+-]?\d*$/.test(line.replace(/\s+#.*$/, "").trimEnd())) return item + "  ";
   // an item's "key: value" keeps the next key in the item
   return dash && /^[^\s#"'[{][^:#]*: /.test(line.slice(item.length)) ? item : lead;
 }
@@ -1065,7 +1066,7 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   // Escape and then Tab leaves the text, so the keyboard can always get out.
   const keys = (e) => {
     // A modifier pressed on its own (the Shift of Shift+Tab) keeps what Escape armed; an input method's keys are its own.
-    if (e.key === "Shift" || e.key === "Control" || e.key === "Alt" || e.key === "Meta") return;
+    if (["Shift", "Control", "Alt", "AltGraph", "Meta", "CapsLock"].includes(e.key)) return;
     if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
     const was = leaving.current;
     leaving.current = false;
@@ -1107,11 +1108,15 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
     if (live && !readOnly && plain && !e.shiftKey && e.key === "Enter") {
       e.preventDefault();
       const box = e.currentTarget;
-      const insert = "\n" + nextIndent(shown.slice(0, box.selectionStart));
-      const after = box.selectionStart + insert.length;
-      // the spaces after the caret would add to the new line's indent, so they go
-      const to = box.selectionEnd + shown.slice(box.selectionEnd).match(/^ */)[0].length;
-      put(box, box.selectionStart, to, insert, [after, after]);
+      const before = shown.slice(0, box.selectionStart);
+      const insert = "\n" + nextIndent(before);
+      // Inside a line's text, the spaces round the caret go: those after it would add to the new line's indent,
+      // and those before it would be left at the end of the line. At or in a line's indent, nothing goes, so the line keeps it.
+      const inText = /\S/.test(before.slice(before.lastIndexOf("\n") + 1));
+      const from = inText ? box.selectionStart - before.match(/ *$/)[0].length : box.selectionStart;
+      const to = inText ? box.selectionEnd + shown.slice(box.selectionEnd).match(/^ */)[0].length : box.selectionEnd;
+      const after = from + insert.length;
+      put(box, from, to, insert, [after, after]);
       return;
     }
     if (!(e.ctrlKey || e.metaKey)) return;
