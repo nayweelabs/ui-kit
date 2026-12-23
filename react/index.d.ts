@@ -255,7 +255,7 @@ export interface EventsConsoleProps {
   locked?: { events?: boolean | string; logs?: boolean | string };
   /** The most rows each tab keeps; default 1000. */
   keep?: number;
-  /** How often, in ms, the count (a live region) may change while the list follows; default 3000. */
+  /** How often, in ms, what a screen reader hears of the count (a hidden live region) may change while the list follows; the count shown is always the list's. Default 3000. */
   countEvery?: number;
   label?: string;
   /** An action for an event's subject, such as selecting its thing on the board; given one, the subject is a button that runs it, labelled with `label` ("Select fern-1 on the board"), else "Open <subject>". The label must hold the subject's text as shown, so a reader who says what they see can press it (WCAG label in name). Undefined leaves the subject as text. */

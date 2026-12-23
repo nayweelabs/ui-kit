@@ -682,3 +682,31 @@ test("a column's edge says its width before any move, taking focus changes nothi
   assert.equal(cols(m.box), "2ch max(72px, var(--ui-console-time)) 48px 160px minmax(20ch, 1fr)");
   m.done();
 });
+
+test("the count the eye reads is the list's as it is, while a screen reader hears it at most every countEvery", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open, tab: "logs", countEvery: 60000 });
+  await act(async () => s.opened[L].onopen());
+  const eye = () => m.box.querySelector(".ui-toolbar-count");
+  assert.equal(eye().textContent, "0 logs");
+  assert.equal(eye().getAttribute("aria-hidden"), "true");
+  // A replay's rows show at once, and so does their count, though the screen reader's waits.
+  await s.send(L, record(1, "INFO", 9, "serving on 127.0.0.1:7420"), "ab12cd34ef56:100");
+  await s.send(L, record(2, "INFO", 9, "ready"), "ab12cd34ef56:200");
+  assert.equal(m.box.querySelectorAll(".ui-console-row").length, 2);
+  assert.equal(eye().textContent, "2 logs");
+  const heard = m.box.querySelector("[role=status]");
+  assert.ok(heard.classList.contains("ui-sr"));
+  assert.equal(heard.getAttribute("aria-live"), "polite");
+  assert.equal(heard.textContent, "0 logs");
+  m.done();
+});
+
+test("an opened row's text wraps at the list's visible width and stays at its left, however wide the row's columns are", () => {
+  assert.match(rule(".ui-console-list"), /container-type:inline-size/);
+  assert.match(rule(".ui-console-raw"), /position:sticky/);
+  assert.match(rule(".ui-console-raw"), /left:0/);
+  assert.match(rule(".ui-console-raw"), /max-width:100cqi/);
+  assert.match(rule(".ui-console-raw"), /white-space:pre-wrap/);
+  assert.match(rule(".ui-console-raw"), /overflow-wrap:anywhere/);
+});
