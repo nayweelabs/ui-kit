@@ -384,7 +384,8 @@ test("a check that fails never turns Save off", async () => {
 test("on a new line the suggestions are the keys not yet written there, required first, from both schemas", async () => {
   schemaApp(() => fileCheck());
   const m = await edit("port: 7790\n");
-  assert.deepEqual(hints(m), [], "a new line opens no list until a word is typed or Ctrl+Space asks");
+  assert.deepEqual(hints(m), ["theme", "confirm", "hosts"], "a new line shows the keys at once");
+  assert.equal(m.box.querySelector(".ui-config-hint[aria-selected=true]"), null, "but chooses none, so Enter and Tab stay the text's own");
   await ask(m);
   assert.deepEqual(hints(m), ["theme", "confirm", "hosts"]);
   assert.equal(m.box.querySelector(".ui-config-hint").getAttribute("title"), "Colour scheme of the pages.");

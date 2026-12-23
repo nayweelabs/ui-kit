@@ -1181,7 +1181,7 @@ test("Tab indents by two spaces at the caret or on each selected line, Shift+Tab
   await pressed(area, { key: "Escape" });
   assert.equal(await pressed(area, { key: "Tab" }), false, "Escape then Tab leaves the text");
   assert.equal(await pressed(area, { key: "Tab" }), true, "and only that once");
-  assert.match(m.box.querySelector(".ui-config-keys").textContent, /^Ctrl\+Space: suggestions · Tab \/ Shift\+Tab: indent · Esc then Tab: leave the text$/, "the keys are said under the text");
+  assert.match(m.box.querySelector(".ui-config-keys").textContent, /^Tab \/ Shift\+Tab: indent · Esc then Tab: leave the text$/, "the keys are said under the text; Ctrl+Space only where a schema gives suggestions");
   assert.match(area.getAttribute("aria-keyshortcuts"), /Tab Shift\+Tab Control\+Space/);
   m.done();
 });
@@ -1199,7 +1199,7 @@ test("Enter keeps the line's indent, two more after a key that ends in a colon, 
   await type(area, text);
   await at(area, after("look:"));
   await pressed(area, { key: "Enter" });
-  assert.equal(area.value, text.replace("look:\n", "look:\n    \n"), "a key that ends in a colon starts a block two in");
+  assert.equal(area.value, text.replace("look:\n", "look:\n  \n"), "a key that ends in a colon starts a block two in");
   await type(area, text);
   await at(area, after("- name:"));
   await pressed(area, { key: "Enter" });
@@ -1232,6 +1232,11 @@ test("a blank line or a key's ': ' shows the suggestions quietly: nothing is cho
   assert.deepEqual(labels(), ["xs", "s", "m", "l", "xl", "2xl", "3xl"], "a key's ': ' shows its values quietly");
   await key(area, { key: "Escape" });
   assert.equal(pop(), null, "Escape puts them away");
+  assert.equal(await pressed(area, { key: "Tab" }), false, "and, as nothing was chosen, it is also the Escape that lets Tab leave");
+  await key(area, { key: "Enter" });
+  await key(area, { key: "ArrowDown" });
+  await key(area, { key: "Escape" });
+  assert.equal(await pressed(area, { key: "Tab" }), true, "a list an arrow chose in takes a second Escape before Tab leaves");
   m.done();
 });
 

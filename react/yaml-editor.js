@@ -482,7 +482,7 @@ function Combo({ id, value, options, described, onValue, readOnly, ...rest }) {
       "aria-describedby": described, readOnly: readOnly || undefined, spellCheck: false, autoComplete: "off", onKeyDown: keys, onBlur: () => setOpen(false),
       onChange: (e) => { onValue(e.target.value); setOpen(true); setAll(false); setActive(0); } }),
     readOnly ? null : h("button", { className: "ui-combo-open", type: "button", tabIndex: -1, "aria-label": "Show the values", onMouseDown: (e) => e.preventDefault(), onClick: () => { setOpen(!showing); setAll(true); setActive(0); } }, "\u25be"),
-    showing ? h("ul", { className: "ui-combo-list", id: id + "-values", role: "listbox", "aria-label": "Values" }, list.map((o, i) => h("li", { key: i, id: id + "-value-" + i, role: "option", "aria-selected": String(choosing && i === chosen),
+    showing ? h("ul", { className: "ui-combo-list", id: id + "-values", role: "listbox", "aria-label": "Values" }, list.map((o, i) => h("li", { key: i, id: id + "-value-" + i, role: "option", "aria-selected": String(i === chosen),
       onMouseDown: (e) => e.preventDefault(), onClick: () => take(o) }, o.swatch ? swatchOf(o.swatch) : null, o.icon ? glyphOf(o.icon) : null, h("code", null, o.value), o.label && o.label !== o.value ? h("span", null, o.label) : null,
     o.doc ? h("span", { className: "ui-combo-doc" }, o.doc) : null))) : null);
 }
@@ -1083,6 +1083,8 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
+        // a list shown with none chosen was not asked for, so this Escape is also the one that lets Tab leave
+        if (!choosing) leaving.current = true;
         return setAsked(false);
       }
     }
@@ -1262,7 +1264,7 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
         // The suggestions stand under the word being typed; a press on one keeps the caret in the text.
         open ? h("div", { className: "ui-config-pop", style: spot(caretRow, Math.max(0, caret - (shown.lastIndexOf("\n", caret - 1) + 1) - here.word.length)) },
           h("ul", { className: "ui-config-hints", id: id + "-hints", role: "listbox", "aria-label": plural(offers.length, "suggestion") }, offers.map((sg, i) => h("li", { key: i, id: id + "-hint-" + i, className: "ui-config-hint", role: "option",
-            "aria-selected": String(i === chosen), title: sg.description || undefined, onMouseDown: (e) => e.preventDefault(), onClick: () => pick(sg) },
+            "aria-selected": String(choosing && i === chosen), title: sg.description || undefined, onMouseDown: (e) => e.preventDefault(), onClick: () => pick(sg) },
             sg.swatch ? swatchOf(sg.swatch) : null, sg.icon ? glyphOf(sg.icon) : null, h("code", null, sg.label), sg.type ? h("span", { className: "ui-config-type" }, sg.type) : null))),
           choosing && offers[chosen].description ? h("p", { className: "ui-config-doc" }, offers[chosen].description) : null) : null,
         tip ? h("div", { className: "ui-config-tip", id: id + "-tip", role: "tooltip", style: spot(tip.row, tip.col) }, h("div", null, h("code", null, tip.key), tip.types.length ? h("span", { className: "ui-config-type" }, tip.types.join(" or ")) : null),
