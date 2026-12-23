@@ -1,4 +1,4 @@
-// Tests EventsConsole in a browser-like DOM (jsdom), fed by invented streams: what each tab shows, its filters, Pause and Continue, a stream opened again, and a locked tab.
+// Tests EventsConsole in a browser-like DOM (jsdom), fed by invented streams: what each tab shows, its filters, Pause and Continue, a stream opened again, a locked tab, the Time column's width and the columns' edges; and the layout rules of kit.css only a browser lays out.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
@@ -456,5 +456,99 @@ test("an event's actor is a claim: its source reads next to it as text", async (
   const m = await mount({ open: s.open, eventsUrl: E, logsUrl: L });
   await s.send(E, { ...event(1, "alice", "shop.bed.planted", "fern-1"), actorsource: "header" });
   assert.equal(m.box.querySelector(".ui-console-actor").textContent.trim(), "Actor alice · header");
+  m.done();
+});
+
+// The kit's stylesheet as text, and the declarations of one rule by its exact selector, for what only a browser lays out.
+const css = (await import("node:fs")).readFileSync(new URL("../css/kit.css", import.meta.url), "utf8");
+const rule = (selector) => {
+  const at = css.split("\n").find((l) => l.startsWith(selector + "{"));
+  assert.ok(at, `kit.css has a rule ${selector}`);
+  return at.slice(selector.length);
+};
+
+test("the list grows into the space its panel gives it, so an opened row shows whole, and scrolls inside the panel", () => {
+  assert.match(rule(".ui-console"), /flex:1 1 auto/);
+  assert.match(rule(".ui-console-panel"), /flex:1 1 auto/);
+  assert.match(rule(".ui-console-list"), /flex:1 1 28rem/);
+  assert.match(rule(".ui-console-list"), /min-height:0/);
+  assert.doesNotMatch(rule(".ui-console-list"), /max-height/);
+  assert.doesNotMatch(rule(".ui-console-raw"), /height/);
+});
+
+test("the toolbar's parts shrink and wrap inside a narrow panel", () => {
+  assert.match(rule(".ui-console-tools>*"), /min-width:0/);
+  assert.match(rule(".ui-console-tools>*"), /max-width:100%/);
+  assert.match(rule(".ui-console-filter .ui-select"), /min-width:0/);
+  assert.match(rule(".ui-console-filter .ui-select"), /max-width:100%/);
+});
+
+test("the Time column fits the longest time the list shows, with its date when not today", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open });
+  const panel = () => m.box.querySelector("[role=tabpanel]");
+  await s.send(E, event(1, "builder-ada", "shop.bed.planted", "fern-1"));
+  assert.equal(panel().style.getPropertyValue("--ui-console-time"), "9ch");
+  await s.send(E, { ...event(2, "builder-ada", "shop.bed.planted", "fern-2"), time: "2025-11-24T21:03:11.250Z" });
+  const shown = m.box.querySelectorAll(".ui-console-row time")[1].textContent.replace(/^Time /, "");
+  assert.ok(shown.length > 9, shown);
+  assert.equal(panel().style.getPropertyValue("--ui-console-time"), `${shown.length}ch`);
+  m.done();
+});
+
+// sized gives each head cell of the panel shown a width, as a browser lays the CSS grid out: the toggle's 2ch first, then each column's.
+const sized = (box, widths) => [...box.querySelectorAll(".ui-console-head>*")].forEach((c, i) => { c.getBoundingClientRect = () => ({ width: widths[i], left: 0, right: widths[i], top: 0, bottom: 0, height: 0, x: 0, y: 0 }); });
+const pointer = (el, type, clientX) => act(async () => el.dispatchEvent(new window.PointerEvent(type, { clientX, bubbles: true, pointerId: 1, button: 0 })));
+const key = (el, k) => act(async () => el.dispatchEvent(new window.KeyboardEvent("keydown", { key: k, bubbles: true })));
+const cols = (box) => box.querySelector("[role=tabpanel]").style.getPropertyValue("--ui-console-cols");
+
+test("a column's right edge is dragged to change its width, from its start in the CSS, down to the column's least", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open });
+  await s.send(E, event(1, "builder-ada", "shop.bed.planted", "fern-1"));
+  // Every column but the last has an edge, a separator in the Tab order that names its column; the head's names are for the eye, the cells say them to a screen reader.
+  const grips = [...m.box.querySelectorAll(".ui-console-head [role=separator]")];
+  assert.deepEqual(grips.map((g) => g.getAttribute("aria-label")), ["Resize the Time column", "Resize the Actor column", "Resize the Type column", "Resize the Subject column"]);
+  assert.ok(grips.every((g) => g.tabIndex === 0 && g.getAttribute("aria-orientation") === "vertical"));
+  assert.equal(m.box.querySelector(".ui-console-head").getAttribute("aria-hidden"), null);
+  assert.ok([...m.box.querySelectorAll(".ui-console-col-name")].every((n) => n.getAttribute("aria-hidden") === "true"));
+  // The CSS lays the columns out until an edge moves: 1ch is 8px here.
+  assert.equal(cols(m.box), "");
+  sized(m.box, [16, 72, 160, 200, 120, 56]);
+  await pointer(grips[1], "pointerdown", 300);
+  await pointer(grips[1], "pointermove", 340);
+  assert.equal(cols(m.box), "2ch 72px 200px 200px 120px minmax(6ch, 1fr)");
+  // Not below the column's least: the Actor column keeps 6ch.
+  await pointer(grips[1], "pointermove", 100);
+  assert.equal(cols(m.box), "2ch 72px 48px 200px 120px minmax(6ch, 1fr)");
+  await pointer(grips[1], "pointerup", 100);
+  await pointer(grips[1], "pointermove", 400);
+  assert.equal(cols(m.box), "2ch 72px 48px 200px 120px minmax(6ch, 1fr)");
+  assert.equal(grips[1].getAttribute("aria-valuenow"), "48");
+  assert.equal(grips[1].getAttribute("aria-valuemin"), "48");
+  m.done();
+});
+
+test("a column's edge takes focus and the arrow keys change its width, on Logs too, and a width holds across tab switches", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open, tab: "logs" });
+  await s.send(L, record(1, "INFO", 9, "serving on 127.0.0.1:7420"), "ab12cd34ef56:200");
+  const grips = () => [...m.box.querySelectorAll(".ui-console-head [role=separator]")];
+  assert.deepEqual(grips().map((g) => g.getAttribute("aria-label")), ["Resize the Time column", "Resize the Level column", "Resize the Actor column"]);
+  sized(m.box, [16, 72, 48, 128, 400]);
+  await act(async () => grips()[0].focus());
+  assert.equal(grips()[0].getAttribute("aria-valuenow"), "72");
+  await key(grips()[0], "ArrowRight");
+  assert.equal(cols(m.box), "2ch 88px 48px 128px minmax(10ch, 1fr)");
+  assert.equal(grips()[0].getAttribute("aria-valuenow"), "88");
+  sized(m.box, [16, 88, 48, 128, 384]);
+  await key(grips()[0], "ArrowLeft");
+  await key(grips()[0], "ArrowLeft");
+  assert.equal(cols(m.box), "2ch 64px 48px 128px minmax(10ch, 1fr)");
+  // Events keeps its own widths; Logs keeps its own while the console is mounted.
+  await click(m.box.querySelector("[role=tab]"));
+  assert.equal(cols(m.box), "");
+  await click(m.box.querySelectorAll("[role=tab]")[1]);
+  assert.equal(cols(m.box), "2ch 64px 48px 128px minmax(10ch, 1fr)");
   m.done();
 });
