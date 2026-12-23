@@ -208,7 +208,8 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
   const arrived = paused ? total - paused.total : 0;
   const none = rows.length ? "Nothing matches the filters." : state === "live" ? `No ${name.toLowerCase()} yet: each new one shows here as it happens.` : stateWords[state];
   const all = shown.length === rows.length || paused ? `${shown.length} ${name.toLowerCase()}` : `${shown.length} of ${rows.length} ${name.toLowerCase()}`;
-  const count = useEvery(all + (paused ? ` · paused, ${arrived} new` : ""), countEvery, !!paused || state !== "live");
+  const counted = all + (paused ? ` · paused, ${arrived} new` : "");
+  const count = useEvery(counted, countEvery, !!paused || state !== "live");
   // It follows the newest row only while the reader is at the bottom, so scrolling up to read holds still.
   useEffect(() => {
     const el = listRef.current;
@@ -298,7 +299,9 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
       h(Button, { size: "sm", variant: "quiet", label: "Clear", onClick: () => { setPaused(null); clear(); } }),
       h("span", { className: "ui-grow" }),
       h("span", { className: "ui-console-state", "data-state": state }, stateWords[state]),
-      h("span", { className: "ui-toolbar-count", role: "status", "aria-live": "polite" }, count)),
+      // The count the eye reads is the list's as it is; a screen reader hears it at most every countEvery, so a busy stream is told calmly.
+      h("span", { className: "ui-toolbar-count", "aria-hidden": "true" }, counted),
+      h("span", { className: "ui-sr", role: "status", "aria-live": "polite" }, count)),
     // The head's names are for the eye, as each cell says its column's name to a screen reader; its edges are for everyone.
     h("div", { className: "ui-console-head", ref: headRef }, h("span", { "aria-hidden": "true" }),
       columns.map(([c], i) => h("span", { key: c, className: "ui-console-col" }, h("span", { className: "ui-console-col-name", "aria-hidden": "true" }, c), i < columns.length - 1 ? grip(c, i) : null))),
