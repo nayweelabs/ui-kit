@@ -60,8 +60,50 @@ test("it reads GET /api/rules and GET /api/rule-check, with no Accept-Contract, 
   const rows = [...m.box.querySelectorAll("tbody tr")];
   assert.deepEqual(rows.slice(0, 2).map((r) => r.querySelector(".ui-rules-id").textContent), ["close-gate", "water-ferns"]);
   assert.match(rows[1].textContent, /garden\.bed\.dried.*Water the ferns when a bed dries out.*2/);
+  assert.equal(m.box.querySelector(".ui-rules-summary").textContent, "2 rules · 1 run today · 1 needs a fix");
   assert.deepEqual([...rows[1].querySelectorAll("a.ui-btn")].map((a) => a.getAttribute("href")), ["/rules/water-ferns/edit", "/rules/water-ferns/yaml"]);
   assert.equal(rows[2].querySelector("[data-error]").textContent, "bad-rule.yaml: spec.then is missing");
+  m.done();
+});
+
+function withSummary(base, summary) {
+  const a = structuredClone(answers[base]);
+  a.body.data.summary = summary;
+  return a;
+}
+
+test("the summary line agrees with each count (1 rule, 2 runs today, 2 need a fix) and is a polite status, there while loading", async () => {
+  answers.one = withSummary("rules", { rules: 1, runsToday: 2, needFix: 2, matched: 1 });
+  routes({ ...lists, "GET /api/rules": "one" });
+  const m = await mount(h(RulesPanel, {}));
+  const line = m.box.querySelector(".ui-rules-summary");
+  assert.equal(line.textContent, "1 rule · 2 runs today · 2 need a fix");
+  assert.equal(line.getAttribute("role"), "status");
+  assert.equal(line.getAttribute("aria-live"), "polite");
+  m.done();
+});
+
+test("while a search is typed, the summary always says match, and its noun agrees with how many rules there are", async () => {
+  for (const [rules, matched, want] of [[1, 0, "0 of 1 rule match"], [1, 1, "1 of 1 rule match"], [2, 1, "1 of 2 rules match"], [2, 2, "2 of 2 rules match"], [3, 0, "0 of 3 rules match"]]) {
+    answers.found = withSummary("rules found", { rules, runsToday: 1, needFix: 1, matched });
+    routes({ ...lists, "GET /api/rules?q=fern": "found" });
+    const m = await mount(h(RulesPanel, {}));
+    await type(m.box.querySelector("input[name=q]"), "fern");
+    await submit(m.box.querySelector("form.ui-toolbar"));
+    assert.equal(m.box.querySelector(".ui-rules-summary").textContent, want + " · 1 run today · 1 needs a fix");
+    m.done();
+  }
+});
+
+test("each row shows when it last fired as rule-kit answers it, and a rule that never fired says never", async () => {
+  routes(lists);
+  const m = await mount(h(RulesPanel, {}));
+  const cells = [...m.box.querySelectorAll("tbody tr")].map((r) => r.querySelectorAll("td")[4]);
+  assert.equal(cells[0].textContent, "never");
+  assert.equal(cells[0].querySelector("time"), null);
+  const at = cells[1].querySelector("time");
+  assert.equal(at.getAttribute("dateTime"), "2026-12-23T07:30:00Z");
+  assert.match(at.textContent, /\d\d:\d\d:\d\d$/);
   m.done();
 });
 
@@ -72,6 +114,7 @@ test("search sends what was typed as ?q= and shows rule-kit's answer; Clear read
   await submit(m.box.querySelector("form.ui-toolbar"));
   assert.equal(sent.at(-1).url, "/api/rules?q=Fern+bed");
   assert.deepEqual([...m.box.querySelectorAll("tbody .ui-rules-id")].map((b) => b.textContent), ["water-ferns"]);
+  assert.equal(m.box.querySelector(".ui-rules-summary").textContent, "1 of 2 rules match · 1 run today · 1 needs a fix");
   await type(m.box.querySelector("input[name=q]"), "moss");
   await submit(m.box.querySelector("form.ui-toolbar"));
   assert.equal(m.box.querySelector(".ui-empty-title").textContent, "No rule holds “moss”");
@@ -96,7 +139,7 @@ test("while a search is typed, the refused files are a Notice above the table, s
 });
 
 test("the tabs move with the arrow keys, Home and End, each selected and focused, and the panel is labelled by the selected tab", async () => {
-  routes({ ...lists, "GET /api/rule-log?order=newest": "no runs" });
+  routes({ ...lists, "GET /api/rule-log?order=newest&limit=50": "no runs" });
   const m = await mount(h(RulesPanel, {}));
   const tablist = m.box.querySelector("[role=tablist]");
   const key = async (k) => { await act(async () => tablist.dispatchEvent(new window.KeyboardEvent("keydown", { key: k, bubbles: true }))); await settle(); };
@@ -146,11 +189,11 @@ test("off, it says rules are off, shows the product's switch and reads nothing",
   m.done();
 });
 
-test("an id opens the rule's page: GIVEN, WHEN with its data, THEN in order, its last run from ?rule=&order=newest, and All rules goes back", async () => {
-  const sent = routes({ ...lists, "GET /api/rules/water-ferns": "rule", "GET /api/rule-log?rule=water-ferns&order=newest": "rule log" });
+test("an id opens the rule's page: GIVEN, WHEN with its data, THEN in order, its last run from ?rule=&order=newest&limit=1, and All rules goes back", async () => {
+  const sent = routes({ ...lists, "GET /api/rules/water-ferns": "rule", "GET /api/rule-log?rule=water-ferns&order=newest&limit=1": "rule log" });
   const m = await mount(h(RulesPanel, { formFor: (id) => ({ label: "Edit", href: "/rules/" + id + "/edit" }) }));
   await click([...m.box.querySelectorAll(".ui-rules-id")].find((b) => b.textContent === "water-ferns"));
-  assert.deepEqual(sent.slice(-2).map((s) => s.url), ["/api/rules/water-ferns", "/api/rule-log?rule=water-ferns&order=newest"]);
+  assert.deepEqual(sent.slice(-2).map((s) => s.url), ["/api/rules/water-ferns", "/api/rule-log?rule=water-ferns&order=newest&limit=1"]);
   assert.equal(m.box.querySelector(".ui-rules-head h3").textContent, "water-ferns");
   assert.equal(m.box.querySelector(".ui-rules-file").textContent, "rules/water-ferns.yaml");
   const dd = [...m.box.querySelectorAll(".ui-rules-does dd")].map((d) => d.textContent);
@@ -166,20 +209,21 @@ test("an id opens the rule's page: GIVEN, WHEN with its data, THEN in order, its
 });
 
 test("a rule that has not run says so, and All runs of this rule opens the run log filtered by it", async () => {
-  const sent = routes({ ...lists, "GET /api/rules/water-ferns": "rule", "GET /api/rule-log?rule=water-ferns&order=newest": "no runs" });
+  const sent = routes({ ...lists, "GET /api/rules/water-ferns": "rule", "GET /api/rule-log?rule=water-ferns&order=newest&limit=1": "no runs",
+    "GET /api/rule-log?rule=water-ferns&order=newest&limit=50": "no runs" });
   const m = await mount(h(RulesPanel, {}));
   await click([...m.box.querySelectorAll(".ui-rules-id")].find((b) => b.textContent === "water-ferns"));
   assert.equal(m.box.querySelector(".ui-rules-last .ui-empty").textContent, "It has not run yet.");
   await click(button(m.box, "All runs of this rule"));
   assert.equal(tab(m.box, "Run log").getAttribute("aria-selected"), "true");
   assert.equal(m.box.querySelector("select[name=rule]").value, "water-ferns");
-  assert.ok(sent.filter((s) => s.url === "/api/rule-log?rule=water-ferns&order=newest").length >= 2);
+  assert.ok(sent.some((s) => s.url === "/api/rule-log?rule=water-ferns&order=newest&limit=50"));
   assert.equal(m.box.querySelector(".ui-empty-title").textContent, "No runs yet");
   m.done();
 });
 
 test("the rule's Try it out, beside Edit, opens Test", async () => {
-  routes({ ...lists, "GET /api/rules/water-ferns": "rule", "GET /api/rule-log?rule=water-ferns&order=newest": "no runs" });
+  routes({ ...lists, "GET /api/rules/water-ferns": "rule", "GET /api/rule-log?rule=water-ferns&order=newest&limit=1": "no runs" });
   const m = await mount(h(RulesPanel, { formFor: (id) => ({ label: "Edit rule", href: "/rules/" + id + "/edit" }) }));
   await click([...m.box.querySelectorAll(".ui-rules-id")].find((b) => b.textContent === "water-ferns"));
   assert.deepEqual([...m.box.querySelectorAll(".ui-rules-opens .ui-btn")].map((b) => b.textContent), ["Edit rule", "Try it out"]);
@@ -220,21 +264,22 @@ test("Test with an event no rule takes says so, and an empty event is not sent",
   m.done();
 });
 
-test("Run log always asks ?order=newest and lists the runs as answered; the rule filter, from GET /api/rules's ids, sends ?rule= and All rules takes it off", async () => {
-  const sent = routes({ ...lists, "GET /api/rule-log?order=newest": "log", "GET /api/rule-log?rule=close-gate&order=newest": "no runs" });
+test("Run log always asks ?order=newest with the limit, never a limit alone, and lists the runs as answered; the rule filter, from GET /api/rules's ids, sends ?rule= and All rules takes it off", async () => {
+  const sent = routes({ ...lists, "GET /api/rule-log?order=newest&limit=50": "log", "GET /api/rule-log?rule=close-gate&order=newest&limit=50": "no runs" });
   const m = await mount(h(RulesPanel, {}));
   await click(tab(m.box, "Run log"));
-  assert.ok(sent.some((s) => s.url === "/api/rule-log?order=newest"));
-  assert.ok(!sent.some((s) => s.url === "/api/rule-log"));
+  assert.ok(sent.some((s) => s.url === "/api/rule-log?order=newest&limit=50"));
+  assert.equal(m.box.querySelector(".ui-rules-note").textContent, "Shows the newest 50 runs.");
+  assert.ok(sent.filter((s) => s.url.startsWith("/api/rule-log")).every((s) => new URL(s.url, "http://localhost").searchParams.get("order") === "newest"));
   assert.deepEqual([...m.box.querySelectorAll(".ui-rules-run-head b")].map((b) => b.textContent), ["close-gate", "water-ferns"]);
   assert.equal(m.box.querySelector(".ui-rules-run .ui-rules-acts li").textContent, "ok Send garden.gate.closed");
   const select = m.box.querySelector("select[name=rule]");
   assert.deepEqual([...select.options].map((o) => [o.value, o.textContent]), [["", "All rules"], ["close-gate", "close-gate"], ["water-ferns", "water-ferns"]]);
   await choose(select, "close-gate");
-  assert.equal(sent.at(-1).url, "/api/rule-log?rule=close-gate&order=newest");
+  assert.equal(sent.at(-1).url, "/api/rule-log?rule=close-gate&order=newest&limit=50");
   assert.equal(m.box.querySelector(".ui-empty-title").textContent, "No runs yet");
   await choose(m.box.querySelector("select[name=rule]"), "");
-  assert.equal(sent.at(-1).url, "/api/rule-log?order=newest");
+  assert.equal(sent.at(-1).url, "/api/rule-log?order=newest&limit=50");
   assert.equal(m.box.querySelectorAll(".ui-rules-run").length, 2);
   m.done();
 });

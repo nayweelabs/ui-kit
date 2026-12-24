@@ -12,8 +12,12 @@ const withQuery = (url, query) => {
   const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v));
   return q.size ? url + "?" + q : url;
 };
-// logOf is the run log's route, always newest first, with only rule's runs when rule is given.
-const logOf = (rule) => withQuery(ruleRoutes.log, { rule, order: "newest" });
+// logOf is the run log's route for the newest limit runs, with only rule's runs when rule is given: always order=newest with the limit, as a limit alone gives the oldest runs.
+const logOf = (rule, limit) => withQuery(ruleRoutes.log, { rule, order: "newest", limit: String(limit) });
+// logLimit is how many runs the Run log tab asks for, the newest.
+const logLimit = 50;
+// count is n with its noun, one or many as n is 1 or not.
+const count = (n, one, many) => n + " " + (n === 1 ? one : many);
 
 // readRules reads url, a rule-kit route that only reads, and gives { data } when it answers kind, else { problem }, the detail of what failed, and { errors }, the answer's problems.
 // It sends no Accept-Contract: the product answers the rule routes in rule-kit's own form, whatever contract it answers in.
@@ -63,6 +67,7 @@ function Runs({ runs }) {
 
 // RuleList is GET /api/rules's rows, ?q= the search when one is typed, then each rule file GET /api/rule-check refuses, as a row of its own with its problem's detail;
 // while a search is typed the refused files are a Notice above the table instead, so a search that matches no rule still says so.
+// Above the table is the answer's summary as rule-kit counts it: rules (matched of them while a search is typed), runs today and need a fix; each row shows when it last fired, or never.
 function RuleList({ q, search, open, formFor, yamlFor }) {
   const list = useRead(withQuery(ruleRoutes.rules, { q }), "RuleList");
   const check = useRead(ruleRoutes.check, "RuleList");
@@ -78,19 +83,23 @@ function RuleList({ q, search, open, formFor, yamlFor }) {
       { text: h("code", null, spec.when.event) },
       { text: spec.description },
       { text: String(row.runs), num: true },
+      { text: row.lastFired ? h("time", { dateTime: row.lastFired, title: exact(row.lastFired) }, clock(row.lastFired)) : "never" },
       { text: opens.length ? h("span", { className: "ui-rules-opens" }, opens.map((b, i) => h(Button, { key: i, size: "sm", ...b }))) : null },
     ] };
   });
+  const sum = list && list.data && list.data.summary;
+  const summary = h("p", { className: "ui-rules-summary", role: "status", "aria-live": "polite" }, sum ? [q ? sum.matched + " of " + count(sum.rules, "rule", "rules") + " match" : count(sum.rules, "rule", "rules"),
+    count(sum.runsToday, "run today", "runs today"), count(sum.needFix, "needs a fix", "need a fix")].join(" · ") : null);
   const apart = q && refused.length ? h(Notice, { tone: "warn", title: "Rule files the check refuses", text: refused.map((r) => r.error).join(" · ") }) : null;
-  return h(Fragment, null, toolbar, apart, h(Table, { label: "Rules", loading: !list, columns: [{ label: "Rule" }, { label: "Event" }, { label: "Description" }, { label: "Runs", num: true }, { label: "Open", hidden: true }],
+  return h(Fragment, null, toolbar, summary, apart, h(Table, { label: "Rules", loading: !list, columns: [{ label: "Rule" }, { label: "Event" }, { label: "Description" }, { label: "Runs", num: true }, { label: "Last fired" }, { label: "Open", hidden: true }],
     rows: apart ? rows : [...rows, ...refused], empty: q ? { title: "No rule holds “" + q + "”" } : { title: "No rules yet", text: "A rule is a file in the config folder’s rules/." } }));
 }
 
 // RuleView is one rule from GET /api/rules/{id} (RuleShow): GIVEN its source, WHEN its event and the data it must hold, THEN its actions in order, and its problems;
-// then its effect, last time: the first run GET /api/rule-log?rule=<id>&order=newest answers, and a link to all its runs in the run log (runs). Try it out opens Test (tryIt).
+// then its effect, last time: the run GET /api/rule-log?rule=<id>&order=newest&limit=1 answers, and a link to all its runs in the run log (runs). Try it out opens Test (tryIt).
 function RuleView({ id, back, runs, tryIt, formFor, yamlFor }) {
   const got = useRead(ruleRoutes.rules + "/" + encodeURIComponent(id), "RuleShow");
-  const log = useRead(logOf(id), "RuleRunList");
+  const log = useRead(logOf(id, 1), "RuleRunList");
   const head = h("div", { className: "ui-rules-head" }, h(Button, { size: "sm", variant: "quiet", label: "All rules", onClick: back }), h("h3", null, id),
     got && got.data ? h("code", { className: "ui-rules-file" }, got.data.file) : null,
     h("span", { className: "ui-rules-opens" }, [formFor && formFor(id), { label: "Try it out", onClick: tryIt }, yamlFor && yamlFor(id)].filter(Boolean).map((b, i) => h(Button, { key: i, size: "sm", ...b }))));
@@ -107,7 +116,7 @@ function RuleView({ id, back, runs, tryIt, formFor, yamlFor }) {
         data.length ? h("ul", null, data.map(([k, v]) => h("li", { key: k }, h("code", null, k), " is ", h("code", null, JSON.stringify(v))))) : null),
       h("dt", null, "Then"), h("dd", null, h("ol", { className: "ui-rules-acts" }, spec.then.map((a, i) => h("li", { key: i }, h(What, { action: a })))))),
     h("div", { className: "ui-rules-last" }, h("h3", { className: "ui-rules-fires" }, "Its effect, last time"),
-      !log ? null : log.problem ? said(log.problem) : log.data.length ? h(Runs, { runs: log.data.slice(0, 1) }) : h(Empty, { small: true, title: "It has not run yet." }),
+      !log ? null : log.problem ? said(log.problem) : log.data.length ? h(Runs, { runs: log.data }) : h(Empty, { small: true, title: "It has not run yet." }),
       h("div", null, h(Button, { size: "sm", variant: "quiet", label: "All runs of this rule", onClick: () => runs(id) }))));
 }
 
@@ -134,9 +143,9 @@ function TestView({ id }) {
     gate.dialog);
 }
 
-// LogView is GET /api/rule-log?order=newest's runs, newest first as rule-kit orders them, with ?rule= the rule picked in its filter (rule; pick sets it), whose choices are GET /api/rules's ids.
+// LogView is GET /api/rule-log?order=newest&limit=<logLimit>'s runs, the newest, newest first as rule-kit orders them, with ?rule= the rule picked in its filter (rule; pick sets it), whose choices are GET /api/rules's ids.
 function LogView({ rule, pick }) {
-  const got = useRead(logOf(rule), "RuleRunList");
+  const got = useRead(logOf(rule, logLimit), "RuleRunList");
   const rules = useRead(ruleRoutes.rules, "RuleList");
   const ids = ((rules && rules.data && rules.data.rows) || []).map((r) => r.rule.metadata.id);
   if (rule && !ids.includes(rule)) ids.push(rule);
@@ -146,7 +155,7 @@ function LogView({ rule, pick }) {
   if (!got) body = h(Table, { loading: true });
   else if (got.problem) body = h(ErrorBox, { title: "Can’t read the run log.", cause: got.problem });
   else body = got.data.length ? h(Runs, { runs: got.data }) : h(Empty, { title: "No runs yet", text: rule ? "The rule " + rule + " has not run." : "A rule runs when an event it watches for comes in." });
-  return h(Fragment, null, toolbar, body);
+  return h(Fragment, null, toolbar, h("p", { className: "ui-rules-note" }, "Shows the newest " + logLimit + " runs."), body);
 }
 
 const tabs = [["rules", "Rules"], ["test", "Test"], ["log", "Run log"]];
