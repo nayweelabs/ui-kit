@@ -88,8 +88,8 @@ function RuleList({ q, search, open, formFor, yamlFor }) {
     ] };
   });
   const sum = list && list.data && list.data.summary;
-  const summary = sum ? h("p", { className: "ui-rules-summary" }, [q ? sum.matched + " of " + count(sum.rules, "rule matches", "rules match") : count(sum.rules, "rule", "rules"),
-    count(sum.runsToday, "run today", "runs today"), count(sum.needFix, "needs a fix", "need a fix")].join(" · ")) : null;
+  const summary = h("p", { className: "ui-rules-summary", role: "status", "aria-live": "polite" }, sum ? [q ? sum.matched + " of " + count(sum.rules, "rule", "rules") + (sum.matched === 1 ? " matches" : " match") : count(sum.rules, "rule", "rules"),
+    count(sum.runsToday, "run today", "runs today"), count(sum.needFix, "needs a fix", "need a fix")].join(" · ") : null);
   const apart = q && refused.length ? h(Notice, { tone: "warn", title: "Rule files the check refuses", text: refused.map((r) => r.error).join(" · ") }) : null;
   return h(Fragment, null, toolbar, summary, apart, h(Table, { label: "Rules", loading: !list, columns: [{ label: "Rule" }, { label: "Event" }, { label: "Description" }, { label: "Runs", num: true }, { label: "Last fired" }, { label: "Open", hidden: true }],
     rows: apart ? rows : [...rows, ...refused], empty: q ? { title: "No rule holds “" + q + "”" } : { title: "No rules yet", text: "A rule is a file in the config folder’s rules/." } }));
@@ -155,7 +155,7 @@ function LogView({ rule, pick }) {
   if (!got) body = h(Table, { loading: true });
   else if (got.problem) body = h(ErrorBox, { title: "Can’t read the run log.", cause: got.problem });
   else body = got.data.length ? h(Runs, { runs: got.data }) : h(Empty, { title: "No runs yet", text: rule ? "The rule " + rule + " has not run." : "A rule runs when an event it watches for comes in." });
-  return h(Fragment, null, toolbar, body);
+  return h(Fragment, null, toolbar, h("p", { className: "ui-rules-note" }, "Shows the newest " + logLimit + " runs."), body);
 }
 
 const tabs = [["rules", "Rules"], ["test", "Test"], ["log", "Run log"]];
