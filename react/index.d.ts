@@ -277,8 +277,8 @@ export interface Rule { apiVersion: string; kind: "Rule"; metadata: { id: string
 /** One run of a rule, as rule test and rule log answer it (RuleRunList): each action with its result; a run action's env holds only names. */
 export interface RuleRunAction { run?: { program: string; args?: string[]; env?: string[] }; event?: { type: string; data?: Record<string, unknown> }; notify?: { to: string; text: string }; result: "ok" | "failed" | "skipped" | "dry"; error?: { code: string } }
 export interface RuleRun { apiVersion: string; kind: "RuleRun"; metadata: { rule: string; event: string }; spec: { type: string; source: string; traceparent: string; startedAt: string; endedAt?: string; actions: RuleRunAction[] } }
-/** The routes RulesPanel reads and posts to: a copy of rule-kit's routes/routes.go, which is their home. */
-export const ruleRoutes: { rules: string; check: string; test: string; log: string };
+/** The routes RulesPanel and RuleForm read and post to: a copy of rule-kit's routes/routes.go, which is their home. */
+export const ruleRoutes: { rules: string; check: string; test: string; log: string; menu: string };
 /** Reads a rule-kit route that only reads (no Accept-Contract): { data } when it answers kind, else the problem's words and the answer's problems. */
 export function readRules(url: string, kind: string): Promise<{ data?: unknown; problem?: string; errors?: { detail?: string; title?: string; reason?: string }[] }>;
 export interface RulesPanelProps {
@@ -296,3 +296,31 @@ export interface RulesPanelProps {
 }
 /** A machine's rules (GET /api/rules, ?q= the search, with GET /api/rule-check's refused files), one rule's page with its last run, Test (POST /api/rule-test, through serve's gate) and the run log (GET /api/rule-log?order=newest, ?rule= the rule picked). */
 export function RulesPanel(props: RulesPanelProps): ReactElement;
+/** One product's lists for the rule form, as GET /api/rule-menu answers them (Menu, by product id): its noun, the things a rule may name, the events with their fields, its commands and where it may tell. */
+export interface RuleMenu {
+  noun: string;
+  things: { name: string; title: string }[];
+  events: { type: string; name: string; data: { name: string; type: "string" | "number" | "integer" | "boolean" | "object" | "array" | "null"; description: string }[] }[];
+  commands: { program: string; name: string; args?: string }[];
+  notifyTo: { to: string; name: string }[];
+}
+/** What a save answers (RuleSaved): the rule as written and the file it is in. */
+export interface RuleSaved { rule: Rule; file: string }
+/** What a delete answers (RuleDeleted): the rule's id and the file removed. */
+export interface RuleDeleted { id: string; file: string }
+export interface RuleFormProps {
+  /** Prefix of the form's element ids; default "rule". */
+  id?: string;
+  /** The id of the rule to change, read from GET /api/rules/{id}; without it the form makes a new rule. */
+  rule?: string;
+  /** The YAML tab's schema route, as YamlEditor takes it. */
+  schemas?: string;
+  /** Called with what rule-kit answers once the rule is written. */
+  onSaved?: (saved: RuleSaved) => void;
+  /** Called with what rule-kit answers once the rule is deleted. */
+  onDeleted?: (deleted: RuleDeleted) => void;
+  /** Try it out, the product's: it gets the rule as the form holds it and decides on what it runs, a practice copy or the real thing. Without it there is no Try it out. */
+  tryIt?: (rule: Rule) => void;
+}
+/** One rule made or changed, in a form with the menu's lists or as YAML, saved and deleted through serve's gate. */
+export function RuleForm(props: RuleFormProps): ReactElement;

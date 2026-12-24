@@ -1,5 +1,5 @@
 {
- "about": "Made-up answers of rule-kit's routes (contracts rule-kit/v1), by name: status and body, and the Question serve's gate asks before rule test (question/v2). react/rules-panel.test.js mocks the routes with them, and contracttest holds each body to its schema.",
+ "about": "Made-up answers of rule-kit's routes (contracts rule-kit/v1), by name: status and body, and the Questions serve's gate asks before rule test, create, edit and delete (question/v2). react/rules-panel.test.js and react/rule-form.test.js mock the routes with them, and contracttest holds each body to its schema.",
  "answers": {
   "rules": {
    "schema": "rule-kit/v1/rule-list.schema.json",
@@ -490,6 +490,303 @@
      "detail": "Test the event against every rule?"
     },
     "errors": []
+   }
+  },
+  "menu": {
+   "schema": "rule-kit/v1/menu.schema.json",
+   "status": 200,
+   "body": {
+    "apiVersion": "naywee/rule-kit/app/v1",
+    "kind": "Menu",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": {
+     "garden": {
+      "noun": "bed",
+      "things": [
+       {
+        "name": "beds",
+        "title": "The fern beds"
+       },
+       {
+        "name": "bed-3",
+        "title": "Bed 3"
+       }
+      ],
+      "events": [
+       {
+        "type": "garden.bed.dried",
+        "name": "a bed dried out",
+        "data": [
+         {
+          "name": "plant",
+          "type": "string",
+          "description": "The plant in the bed."
+         },
+         {
+          "name": "soil.wet",
+          "type": "number",
+          "description": "How wet the soil is, 0 to 1."
+         },
+         {
+          "name": "shaded",
+          "type": "boolean",
+          "description": "Whether the bed is in shade."
+         }
+        ]
+       },
+       {
+        "type": "garden.dusk.fell",
+        "name": "dusk fell",
+        "data": []
+       }
+      ],
+      "commands": [
+       {
+        "program": "garden",
+        "name": "water a bed",
+        "args": "water <bed>"
+       }
+      ],
+      "notifyTo": [
+       {
+        "to": "owner",
+        "name": "the owner's phone"
+       }
+      ]
+     }
+    },
+    "errors": []
+   }
+  },
+  "no menu": {
+   "schema": "rule-kit/v1/menu.schema.json",
+   "status": 200,
+   "body": {
+    "apiVersion": "naywee/rule-kit/app/v1",
+    "kind": "Menu",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": {},
+    "errors": []
+   }
+  },
+  "edit question": {
+   "schema": "question/v2/question.schema.json",
+   "status": 428,
+   "statusText": "Precondition Required",
+   "body": {
+    "apiVersion": "naywee/contracts/question/v2",
+    "kind": "Question",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": {
+     "id": "rule-edit-q-0002",
+     "action": "edit",
+     "system": false,
+     "style": "yes_no",
+     "detail": "Change the rule water-ferns? It writes the rule water-ferns over rules/water-ferns.yaml in garden's config folder."
+    },
+    "errors": []
+   }
+  },
+  "create question": {
+   "schema": "question/v2/question.schema.json",
+   "status": 428,
+   "statusText": "Precondition Required",
+   "body": {
+    "apiVersion": "naywee/contracts/question/v2",
+    "kind": "Question",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": {
+     "id": "rule-make-q-0001",
+     "action": "create",
+     "system": false,
+     "style": "yes_no",
+     "detail": "Create the rule tell-at-dusk? It writes the rule tell-at-dusk to rules/tell-at-dusk.json in garden's config folder."
+    },
+    "errors": []
+   }
+  },
+  "delete question": {
+   "schema": "question/v2/question.schema.json",
+   "status": 428,
+   "statusText": "Precondition Required",
+   "body": {
+    "apiVersion": "naywee/contracts/question/v2",
+    "kind": "Question",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": {
+     "id": "rule-drop-q-0003",
+     "action": "delete",
+     "system": false,
+     "style": "type_name",
+     "detail": "Delete the rule water-ferns? It removes rules/water-ferns.yaml from garden's config folder; the run log keeps its runs."
+    },
+    "errors": []
+   }
+  },
+  "edited": {
+   "schema": "rule-kit/v1/rule-saved.schema.json",
+   "status": 200,
+   "body": {
+    "apiVersion": "naywee/rule-kit/app/v1",
+    "kind": "RuleSaved",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": {
+     "rule": {
+      "apiVersion": "naywee/rule-kit/rule/v1",
+      "kind": "Rule",
+      "metadata": {
+       "id": "water-ferns"
+      },
+      "spec": {
+       "description": "Water the ferns when a bed dries out",
+       "given": {
+        "source": "/garden/beds"
+       },
+       "when": {
+        "event": "garden.bed.dried",
+        "data": {
+         "plant": "fern"
+        }
+       },
+       "then": [
+        {
+         "run": {
+          "program": "garden",
+          "args": [
+           "water",
+           "bed-3"
+          ]
+         }
+        },
+        {
+         "notify": {
+          "to": "owner",
+          "text": "Bed 3 was watered: check it now"
+         }
+        }
+       ]
+      }
+     },
+     "file": "rules/water-ferns.yaml"
+    },
+    "errors": []
+   }
+  },
+  "created": {
+   "schema": "rule-kit/v1/rule-saved.schema.json",
+   "status": 201,
+   "statusText": "Created",
+   "body": {
+    "apiVersion": "naywee/rule-kit/app/v1",
+    "kind": "RuleSaved",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": {
+     "rule": {
+      "apiVersion": "naywee/rule-kit/rule/v1",
+      "kind": "Rule",
+      "metadata": {
+       "id": "tell-at-dusk"
+      },
+      "spec": {
+       "description": "Tell the owner at dusk",
+       "given": {
+        "source": "/garden/*"
+       },
+       "when": {
+        "event": "garden.dusk.fell"
+       },
+       "then": [
+        {
+         "notify": {
+          "to": "owner",
+          "text": "Dusk fell on {source}"
+         }
+        }
+       ]
+      }
+     },
+     "file": "rules/tell-at-dusk.json"
+    },
+    "errors": []
+   }
+  },
+  "deleted": {
+   "schema": "rule-kit/v1/rule-deleted.schema.json",
+   "status": 200,
+   "body": {
+    "apiVersion": "naywee/rule-kit/app/v1",
+    "kind": "RuleDeleted",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": {
+     "id": "water-ferns",
+     "file": "rules/water-ferns.yaml"
+    },
+    "errors": []
+   }
+  },
+  "save refused": {
+   "schema": "rule-kit/v1/error.schema.json",
+   "status": 400,
+   "statusText": "Bad Request",
+   "body": {
+    "apiVersion": "naywee/rule-kit/app/v1",
+    "kind": "Error",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": null,
+    "errors": [
+     {
+      "apiVersion": "naywee/contracts/problem/v2",
+      "kind": "Problem",
+      "type": "refused",
+      "detail": "the request body: spec.then is missing; nothing is written",
+      "reason": "invalid"
+     }
+    ]
    }
   }
  }

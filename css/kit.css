@@ -666,6 +666,28 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-rules-run-head code{color:var(--ui-muted)}
 .ui-rules-run-time{margin-left:auto;font-family:var(--ui-font-data);font-size:var(--ui-text-xs);color:var(--ui-muted)}
 
+/* ---------- rule form: one rule made or changed, in a form or as YAML ---------- */
+.ui-rule-form,.ui-rule-form-body,.ui-rule-form-panel{display:grid;gap:var(--ui-space-3);min-width:0}
+.ui-rule-form-body[aria-busy="true"]{cursor:progress}
+.ui-rule-form-all{display:grid;gap:var(--ui-space-3);min-width:0;margin:0;padding:0;border:0}
+.ui-rule-form-all:disabled{opacity:.6}
+.ui-rule-form-sec{display:grid;gap:var(--ui-space-2);min-width:0;margin:0;padding:var(--ui-space-3) var(--ui-space-4);border:1px solid var(--ui-rule);border-radius:var(--ui-radius-md);background:var(--ui-surface)}
+.ui-rule-form-sec>legend{padding:0 var(--ui-space-1);font-size:var(--ui-text-xs);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ui-muted)}
+.ui-rule-form-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:var(--ui-space-2) var(--ui-space-3);min-width:0}
+.ui-rule-form-row>.ui-field{flex:1 1 12rem;min-width:0}
+.ui-rule-form-adv>summary{cursor:pointer;font-size:var(--ui-text-sm);color:var(--ui-muted)}
+.ui-rule-form-adv[open]>summary{margin-bottom:var(--ui-space-2)}
+.ui-rule-form-conds,.ui-rule-form-args{display:grid;gap:var(--ui-space-2);min-width:0}
+.ui-rule-form-acts{display:grid;gap:var(--ui-space-2);margin:0;padding:0;list-style:none}
+.ui-rule-form-act{display:grid;gap:var(--ui-space-2);padding:var(--ui-space-3);border:1px solid var(--ui-rule);border-radius:var(--ui-radius-md);background:var(--ui-bg);min-width:0}
+.ui-rule-form-act-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-space-2);font-size:var(--ui-text-sm);color:var(--ui-ink)}
+.ui-rule-form-tools{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-space-2)}
+.ui-rule-form-act-head .ui-rule-form-tools{margin-left:auto}
+.ui-rule-form-note{margin:0;font-size:var(--ui-text-xs);color:var(--ui-muted)}
+.ui-rule-form-label{font-size:var(--ui-text-sm);color:var(--ui-muted)}
+.ui-rule-form-problems{display:grid;gap:var(--ui-space-2)}
+.ui-rule-form code{font-family:var(--ui-font-data);font-size:.92em}
+
 /* a stage draws a dialog or drawer in place, for galleries and docs */
 .ui-stage{position:relative;height:240px;border-radius:var(--ui-radius-md);background:var(--ui-bg);border:1px solid var(--ui-rule);overflow:hidden;transform:translateZ(0)}
 .ui-stage::before{content:"";position:absolute;inset:0;background:var(--ui-scrim)}

@@ -4,11 +4,12 @@ import { Component, createElement as h, Fragment, useEffect, useId, useRef, useS
 import { Button, Dialog, editorHead, problemOf, said, useGate, useModal } from "./parts.js";
 import { fetchCheck, fetchSchema, YamlEditor } from "./yaml-editor.js";
 import { readRules, ruleRoutes, RulesPanel } from "./rules-panel.js";
+import { RuleForm } from "./rule-form.js";
 import { EventsConsole, eventRow, logRow, openStream } from "./events-console.js";
 
 export { Button, Dialog };
 export { fetchCheck, fetchSchema, YamlEditor };
-export { readRules, ruleRoutes, RulesPanel };
+export { readRules, ruleRoutes, RulesPanel, RuleForm };
 export { EventsConsole, eventRow, logRow, openStream };
 
 const cx = (...names) => names.filter(Boolean).join(" ");

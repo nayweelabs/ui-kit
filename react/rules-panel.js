@@ -5,8 +5,8 @@ import { Button, problemOf, said, useGate } from "./parts.js";
 import { clock, exact } from "./events-console.js";
 import { Empty, ErrorBox, Notice, Pill, Table, Tabs, Toolbar } from "./index.js";
 
-// The routes RulesPanel reads and posts to: a copy of rule-kit's routes/routes.go, which is their home.
-export const ruleRoutes = { rules: "/api/rules", check: "/api/rule-check", test: "/api/rule-test", log: "/api/rule-log" };
+// The routes RulesPanel and RuleForm read and post to: a copy of rule-kit's routes/routes.go, which is their home.
+export const ruleRoutes = { rules: "/api/rules", check: "/api/rule-check", test: "/api/rule-test", log: "/api/rule-log", menu: "/api/rule-menu" };
 // withQuery is url with each query value that is not empty; rule-kit searches, filters and orders, the page only sends what was typed or picked.
 const withQuery = (url, query) => {
   const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v));
