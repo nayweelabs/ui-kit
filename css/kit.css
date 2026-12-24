@@ -633,6 +633,38 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-console-subject-link{border:0;padding:0;background:none;font:inherit;color:var(--ui-accent);text-decoration:underline;text-underline-offset:2px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ui-console-subject-link:focus-visible{outline:2px solid var(--ui-ring);outline-offset:1px;border-radius:2px}
 
+/* ---------- rules panel: a machine's rules, one rule, Test and the run log ---------- */
+.ui-rules{display:grid;gap:var(--ui-space-3);min-width:0}
+.ui-rules-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-space-1) var(--ui-space-3)}
+.ui-rules-head h3{margin:0;font-family:var(--ui-font-data);font-size:var(--ui-text-md);font-weight:650;color:var(--ui-ink)}
+.ui-rules-tools,.ui-rules-opens{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-space-2);margin-left:auto}
+.ui-rules-file{font-family:var(--ui-font-data);font-size:var(--ui-text-xs);color:var(--ui-muted);overflow-wrap:anywhere}
+.ui-rules-body{display:grid;gap:var(--ui-space-3);min-width:0}
+.ui-rules-id{padding:0;border:0;background:none;color:var(--ui-accent);font-family:var(--ui-font-data);font-size:var(--ui-text-sm);font-weight:600;cursor:pointer;text-align:left}
+.ui-rules-id:hover{text-decoration:underline}
+.ui-rules-id:focus-visible{outline:2px solid var(--ui-ring);outline-offset:2px;border-radius:var(--ui-radius-sm)}
+.ui-rules-rule{display:grid;gap:var(--ui-space-3);min-width:0}
+.ui-rules-rule[aria-busy="true"]{cursor:progress}
+.ui-rules-desc{margin:0;color:var(--ui-ink);font-size:var(--ui-text-sm);line-height:1.5}
+.ui-rules-does{display:grid;grid-template-columns:auto 1fr;gap:var(--ui-space-2) var(--ui-space-4);margin:0;padding:var(--ui-space-3) var(--ui-space-4);border:1px solid var(--ui-rule);border-radius:var(--ui-radius-md);background:var(--ui-surface)}
+.ui-rules-does dt{font-size:var(--ui-text-xs);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ui-muted)}
+.ui-rules-does dd{margin:0;min-width:0;font-size:var(--ui-text-sm);color:var(--ui-ink);overflow-wrap:anywhere}
+.ui-rules-does ul{margin:var(--ui-space-1) 0 0;padding-left:var(--ui-space-4)}
+.ui-rules-does code,.ui-rules-runs code{font-family:var(--ui-font-data);font-size:.92em}
+.ui-rules-acts{display:grid;gap:var(--ui-space-1);margin:0;padding-left:var(--ui-space-5);font-size:var(--ui-text-sm);overflow-wrap:anywhere}
+.ui-rules-err{color:var(--ui-bad)}
+.ui-rules-form{display:grid;gap:var(--ui-space-2);min-width:0}
+.ui-rules-form[aria-busy="true"]{cursor:progress;opacity:.6;pointer-events:none}
+.ui-rules-event{display:block;width:100%;min-height:10em;box-sizing:border-box;margin:0;padding:var(--ui-space-2) var(--ui-space-3);border:1px solid var(--ui-rule-strong);border-radius:var(--ui-radius-md);background:var(--ui-surface);color:var(--ui-ink);font-family:var(--ui-font-data);font-size:var(--ui-text-xs);line-height:1.6;tab-size:2;resize:vertical}
+.ui-rules-event:focus-visible{outline:2px solid var(--ui-ring);outline-offset:1px}
+.ui-rules-note{margin:0;font-size:var(--ui-text-xs);color:var(--ui-muted)}
+.ui-rules-fires{margin:0;font-size:var(--ui-text-md);font-weight:650;color:var(--ui-ink)}
+.ui-rules-runs{display:grid;gap:var(--ui-space-2);margin:0;padding:0;list-style:none}
+.ui-rules-run{display:grid;gap:var(--ui-space-2);padding:var(--ui-space-3);border:1px solid var(--ui-rule);border-radius:var(--ui-radius-md);background:var(--ui-surface);min-width:0}
+.ui-rules-run-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--ui-space-1) var(--ui-space-3);font-size:var(--ui-text-sm);color:var(--ui-ink)}
+.ui-rules-run-head code{color:var(--ui-muted)}
+.ui-rules-run-time{margin-left:auto;font-family:var(--ui-font-data);font-size:var(--ui-text-xs);color:var(--ui-muted)}
+
 /* a stage draws a dialog or drawer in place, for galleries and docs */
 .ui-stage{position:relative;height:240px;border-radius:var(--ui-radius-md);background:var(--ui-bg);border:1px solid var(--ui-rule);overflow:hidden;transform:translateZ(0)}
 .ui-stage::before{content:"";position:absolute;inset:0;background:var(--ui-scrim)}

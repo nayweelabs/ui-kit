@@ -270,3 +270,29 @@ export function EventsConsole(props: EventsConsoleProps): ReactElement;
 export function openStream(url: string): ConsoleStream;
 export function eventRow(e: Record<string, unknown>): ConsoleEventRow;
 export function logRow(r: Record<string, unknown>): ConsoleLogRow;
+
+/** A rule as contracts rule-kit/v1 rule.schema.json writes it (naywee/rule-kit/rule/v1). */
+export interface RuleAction { run?: { program: string; args?: string[]; env?: Record<string, string> }; event?: { type: string; data?: Record<string, unknown> }; notify?: { to: string; text: string } }
+export interface Rule { apiVersion: string; kind: "Rule"; metadata: { id: string }; spec: { description: string; given: { source: string }; when: { event: string; data?: Record<string, unknown> }; then: RuleAction[] } }
+/** One run of a rule, as rule test and rule log answer it (RuleRunList): each action with its result; a run action's env holds only names. */
+export interface RuleRunAction { run?: { program: string; args?: string[]; env?: string[] }; event?: { type: string; data?: Record<string, unknown> }; notify?: { to: string; text: string }; result: "ok" | "failed" | "skipped" | "dry"; error?: { code: string } }
+export interface RuleRun { metadata: { rule: string; event: string }; spec: { type: string; source?: string; traceparent?: string; startedAt: string; endedAt?: string; actions: RuleRunAction[] } }
+/** The routes RulesPanel reads and posts to, as rule-kit's package routes names them. */
+export const ruleRoutes: { rules: string; check: string; test: string; log: string };
+/** Reads a rule-kit route that only reads (no Accept-Contract): { data } when it answers kind, else the problem's words and the answer's problems. */
+export function readRules(url: string, kind: string): Promise<{ data?: unknown; problem?: string; errors?: { detail?: string; title?: string; reason?: string }[] }>;
+export interface RulesPanelProps {
+  id?: string;
+  /** Whether the rules feature is on, as the product's license show row says; false shows "Rules are off" and reads nothing. */
+  on?: boolean;
+  /** The product's switch for the feature, such as its LicenseFeatures row; shown in the head. */
+  rulesSwitch?: ReactNode;
+  /** New rule: Button props the product gives, such as an href to its rule form. */
+  create?: ButtonProps;
+  /** Button props that open a rule in the product's rule form. */
+  formFor?: (id: string) => ButtonProps | undefined;
+  /** Button props that open a rule's file in the product's YamlEditor. */
+  yamlFor?: (id: string) => ButtonProps | undefined;
+}
+/** A machine's rules (GET /api/rules with GET /api/rule-check's refused files), one rule's page, Test (POST /api/rule-test, through serve's gate) and the run log (GET /api/rule-log). */
+export function RulesPanel(props: RulesPanelProps): ReactElement;

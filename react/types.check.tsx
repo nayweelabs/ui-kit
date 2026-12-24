@@ -1,5 +1,5 @@
 // Compiles only if the types in index.d.ts fit the way an app uses the wrappers.
-import { Shell, Section, PrList, Products, Pill, Count, Field, Dialog, ConfirmForm, ConfirmSettings, resolveConfirm, Locations, License, LicenseAdd, ConfigEditor, YamlEditor, EventsConsole, LicenseFeatures, Light, type PR, type Product } from "./index";
+import { Shell, Section, PrList, Products, Pill, Count, Field, Dialog, ConfirmForm, ConfirmSettings, resolveConfirm, Locations, License, LicenseAdd, ConfigEditor, YamlEditor, EventsConsole, LicenseFeatures, Light, RulesPanel, type PR, type Product } from "./index";
 
 const prs: PR[] = [{ repo: "checkman", number: "5", title: "chore: close the accepted review cards", review: { tone: "accent", label: "your review" }, ci: { tone: "good", label: "CI passing" } }];
 const products: Product[] = [{ name: "hubman", href: "/p/hubman", focus: true, facts: [{ label: "Installed", tone: "good", num: { text: "v0.7.0" }, text: "current" }] }];
@@ -25,6 +25,8 @@ export const page = (
     <YamlEditor title="Bed" name="bed.yaml" text="plant: fern\n" readOnly note="Shown read only." />
     <YamlEditor title="Bed" name="bed.yaml" text="plant: fern\n" kind="example/garden/v1:Bed" form={false} values={(path) => (path[0] === "colour" ? [{ value: "moss", label: "Moss", swatch: "#4a7a3a", doc: "A soft green" }] : undefined)} onDirty={(dirty: boolean) => void dirty} onSave={async (text, replaces) => (text === replaces ? undefined : { errors: [{ detail: "plant must be fern or moss", at: [{ line: 1 }] }] })} onReload={() => ({ text: "plant: moss\n" })} />
     <EventsConsole />
+    <RulesPanel />
+    <RulesPanel id="rules" on rulesSwitch={<Pill label="on" />} create={{ href: "/rules/new" }} formFor={(id) => ({ label: "Edit", href: "/rules/" + id })} yamlFor={(id) => (id ? { label: "YAML", onClick: () => {} } : undefined)} />
     <EventsConsole subjectAction={(row) => (row.subject === "garden" ? () => void row.raw : undefined)} />
     <EventsConsole subjectAction={(row) => ({ run: () => void row.raw, label: `Select ${row.subject} on the board` })} />
     <EventsConsole subjectAction={() => ({ run: () => {}, label: "Select Payments on the board", text: "Payments", title: "garden" })} sources={{ events: (on) => { on.open(); return () => {}; } }} />
