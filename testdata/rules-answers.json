@@ -13,75 +13,85 @@
      "version": "1.0.0",
      "contract": "v1"
     },
-    "data": [
-     {
-      "rule": {
-       "apiVersion": "naywee/rule-kit/rule/v1",
-       "kind": "Rule",
-       "metadata": {
-        "id": "close-gate"
-       },
-       "spec": {
-        "description": "Close the gate at dusk",
-        "given": {
-         "source": "/garden/gate"
+    "data": {
+     "rows": [
+      {
+       "rule": {
+        "apiVersion": "naywee/rule-kit/rule/v1",
+        "kind": "Rule",
+        "metadata": {
+         "id": "close-gate"
         },
-        "when": {
-         "event": "garden.dusk.fell"
-        },
-        "then": [
-         {
-          "event": {
-           "type": "garden.gate.closed"
+        "spec": {
+         "description": "Close the gate at dusk",
+         "given": {
+          "source": "/garden/gate"
+         },
+         "when": {
+          "event": "garden.dusk.fell"
+         },
+         "then": [
+          {
+           "event": {
+            "type": "garden.gate.closed"
+           }
           }
-         }
-        ]
-       }
-      },
-      "file": "rules/close-gate.yaml",
-      "runs": 0
-     },
-     {
-      "rule": {
-       "apiVersion": "naywee/rule-kit/rule/v1",
-       "kind": "Rule",
-       "metadata": {
-        "id": "water-ferns"
+         ]
+        }
        },
-       "spec": {
-        "description": "Water the ferns when a bed dries out",
-        "given": {
-         "source": "/garden/beds"
+       "file": "rules/close-gate.yaml",
+       "runs": 0,
+       "lastFired": null
+      },
+      {
+       "rule": {
+        "apiVersion": "naywee/rule-kit/rule/v1",
+        "kind": "Rule",
+        "metadata": {
+         "id": "water-ferns"
         },
-        "when": {
-         "event": "garden.bed.dried",
-         "data": {
-          "plant": "fern"
-         }
-        },
-        "then": [
-         {
-          "run": {
-           "program": "garden",
-           "args": [
-            "water",
-            "bed-3"
-           ]
+        "spec": {
+         "description": "Water the ferns when a bed dries out",
+         "given": {
+          "source": "/garden/beds"
+         },
+         "when": {
+          "event": "garden.bed.dried",
+          "data": {
+           "plant": "fern"
           }
          },
-         {
-          "notify": {
-           "to": "owner",
-           "text": "Bed 3 was watered"
+         "then": [
+          {
+           "run": {
+            "program": "garden",
+            "args": [
+             "water",
+             "bed-3"
+            ]
+           }
+          },
+          {
+           "notify": {
+            "to": "owner",
+            "text": "Bed 3 was watered"
+           }
           }
-         }
-        ]
-       }
-      },
-      "file": "rules/water-ferns.yaml",
-      "runs": 2
+         ]
+        }
+       },
+       "file": "rules/water-ferns.yaml",
+       "runs": 2,
+       "lastFired": "2026-12-23T07:30:00Z"
+      }
+     ],
+     "summary": {
+      "rules": 2,
+      "runsToday": 0,
+      "needFix": 0,
+      "matched": 2
      }
-    ],
+    },
     "errors": []
    }
   },
@@ -97,48 +107,57 @@
      "version": "1.0.0",
      "contract": "v1"
     },
-    "data": [
-     {
-      "rule": {
-       "apiVersion": "naywee/rule-kit/rule/v1",
-       "kind": "Rule",
-       "metadata": {
-        "id": "water-ferns"
-       },
-       "spec": {
-        "description": "Water the ferns when a bed dries out",
-        "given": {
-         "source": "/garden/beds"
+    "data": {
+     "rows": [
+      {
+       "rule": {
+        "apiVersion": "naywee/rule-kit/rule/v1",
+        "kind": "Rule",
+        "metadata": {
+         "id": "water-ferns"
         },
-        "when": {
-         "event": "garden.bed.dried",
-         "data": {
-          "plant": "fern"
-         }
-        },
-        "then": [
-         {
-          "run": {
-           "program": "garden",
-           "args": [
-            "water",
-            "bed-3"
-           ]
+        "spec": {
+         "description": "Water the ferns when a bed dries out",
+         "given": {
+          "source": "/garden/beds"
+         },
+         "when": {
+          "event": "garden.bed.dried",
+          "data": {
+           "plant": "fern"
           }
          },
-         {
-          "notify": {
-           "to": "owner",
-           "text": "Bed 3 was watered"
+         "then": [
+          {
+           "run": {
+            "program": "garden",
+            "args": [
+             "water",
+             "bed-3"
+            ]
+           }
+          },
+          {
+           "notify": {
+            "to": "owner",
+            "text": "Bed 3 was watered"
+           }
           }
-         }
-        ]
-       }
-      },
-      "file": "rules/water-ferns.yaml",
-      "runs": 2
+         ]
+        }
+       },
+       "file": "rules/water-ferns.yaml",
+       "runs": 2,
+       "lastFired": "2026-12-23T07:30:00Z"
+      }
+     ],
+     "summary": {
+      "rules": 2,
+      "runsToday": 0,
+      "needFix": 0,
+      "matched": 1
      }
-    ],
+    },
     "errors": []
    }
   },
@@ -154,7 +173,15 @@
      "version": "1.0.0",
      "contract": "v1"
     },
-    "data": [],
+    "data": {
+     "rows": [],
+     "summary": {
+      "rules": 0,
+      "runsToday": 0,
+      "needFix": 0,
+      "matched": 0
+     }
+    },
     "errors": []
    }
   },
@@ -262,6 +289,7 @@
       }
      },
      "file": "rules/water-ferns.yaml",
+     "text": "apiVersion: naywee/rule-kit/rule/v1\nkind: Rule\nmetadata:\n  id: water-ferns\nspec:\n  description: Water the ferns when a bed dries out\n  given:\n    source: /garden/beds\n  when:\n    event: garden.bed.dried\n    data:\n      plant: fern\n  then:\n    - run:\n        program: garden\n        args: [water, bed-3]\n    - notify:\n        to: owner\n        text: Bed 3 was watered\n",
      "problems": []
     },
     "errors": []

@@ -274,6 +274,11 @@ export function logRow(r: Record<string, unknown>): ConsoleLogRow;
 /** A rule as contracts rule-kit/v1 rule.schema.json writes it (naywee/rule-kit/rule/v1). */
 export interface RuleAction { run?: { program: string; args?: string[]; env?: Record<string, string> }; event?: { type: string; data?: Record<string, unknown> }; notify?: { to: string; text: string } }
 export interface Rule { apiVersion: string; kind: "Rule"; metadata: { id: string }; spec: { description: string; given: { source: string }; when: { event: string; data?: Record<string, unknown> }; then: RuleAction[] } }
+/** What GET /api/rules answers as data (RuleList): the rules as rows, each with its file, runs and lastFired (null when it never ran), and the summary rule-kit counts. */
+export interface RuleListRow { rule: Rule; file: string; runs: number; lastFired: string | null }
+export interface RuleListData { rows: RuleListRow[]; summary: { rules: number; runsToday: number; needFix: number; matched: number } }
+/** What GET /api/rules/{id} answers as data (RuleShow): the rule, its file, the file's text as written and the check's problems. */
+export interface RuleShowData { rule: Rule; file: string; text: string; problems: { title?: string; detail?: string }[] }
 /** One run of a rule, as rule test and rule log answer it (RuleRunList): each action with its result; a run action's env holds only names. */
 export interface RuleRunAction { run?: { program: string; args?: string[]; env?: string[] }; event?: { type: string; data?: Record<string, unknown> }; notify?: { to: string; text: string }; result: "ok" | "failed" | "skipped" | "dry"; error?: { code: string } }
 export interface RuleRun { apiVersion: string; kind: "RuleRun"; metadata: { rule: string; event: string }; spec: { type: string; source: string; traceparent: string; startedAt: string; endedAt?: string; actions: RuleRunAction[] } }
