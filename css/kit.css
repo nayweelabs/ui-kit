@@ -684,7 +684,6 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-rule-form-tools{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-space-2)}
 .ui-rule-form-act-head .ui-rule-form-tools{margin-left:auto}
 .ui-rule-form-note{margin:0;font-size:var(--ui-text-xs);color:var(--ui-muted)}
-.ui-rule-form-label{font-size:var(--ui-text-sm);color:var(--ui-muted)}
 .ui-rule-form-problems{display:grid;gap:var(--ui-space-2)}
 .ui-rule-form code{font-family:var(--ui-font-data);font-size:.92em}
 

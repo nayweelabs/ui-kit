@@ -1,5 +1,5 @@
-// The few parts both the kit's components and the YamlEditor draw with, kept here so neither file imports the other; the gate (useGate) too, for the RulesPanel.
-import { createElement as h, Fragment, useRef, useState } from "react";
+// The few parts both the kit's components and the YamlEditor draw with, kept here so neither file imports the other; the gate (useGate) and the CLI-only actions (useCliOnly, CliOnly) too, for the RulesPanel and the RuleForm.
+import { createElement as h, Fragment, useEffect, useRef, useState } from "react";
 
 export function Button({ label, variant, size, type = "button", href, kbd, disabled, busy, onClick, children, ...rest }) {
   const props = { className: "ui-btn", "data-variant": variant || undefined, "data-size": size || undefined, onClick, ...rest };
@@ -102,4 +102,41 @@ export function useGate(id) {
       h("div", { className: "ui-input" }, h("input", { id: id + "-name", value: typed, onChange: (e) => setTyped(e.target.value), autoComplete: "off", spellCheck: false, autoCapitalize: "off" }))) : null,
     offer ? h("label", { className: "ui-check" }, h("input", { type: "checkbox", checked: remembered, onChange: (e) => setRemembered(e.target.checked) }), h("span", null, "Remember my answer")) : null) : null;
   return { send, busy, problem, setProblem, dialog };
+}
+
+// readCommands reads GET /api/commands's data (mankit/v4 commands), as kit.js does: the app's command and its commands, each saying whether this machine made it CLI only (ADR-S04),
+// or none when it fails, as on an older server with no such route, so nothing is disabled.
+const noCommands = { command: "", commands: [] };
+async function readCommands() {
+  try {
+    const res = await fetch("/api/commands", { credentials: "same-origin", headers: { Accept: "application/json" } });
+    const answer = res.ok ? await res.json() : null;
+    const data = answer && answer.kind === "CommandList" && answer.data;
+    return data && Array.isArray(data.commands) ? { command: data.command || "", commands: data.commands } : noCommands;
+  } catch {
+    return noCommands;
+  }
+}
+
+// useCliOnly is what a part disables as CLI only: from commands (GET /api/commands's data) as given by the section it sits in, or by the app, else read when need says the part has such an action.
+// A command is CLI only when its entry says cliOnly; one not listed is not. data is the answer, to hand to the part's own parts; commands are the CLI-only names;
+// refuse(cmd) adds a command a click was refused for (403 cli_only), as the list was read before the machine made it CLI only.
+export function useCliOnly(commands, need) {
+  const [read, setRead] = useState(noCommands);
+  const [later, setLater] = useState([]);
+  useEffect(() => {
+    if (!commands && need) readCommands().then(setRead);
+  }, [need]);
+  const data = commands || read;
+  const names = data.commands.filter((c) => c && c.cliOnly).map((c) => c.name);
+  return { data, command: data.command, commands: [...names, ...later], refuse: (cmd) => setLater((l) => (l.includes(cmd) ? l : [...l, cmd])) };
+}
+
+// CliOnly is the line after an action this machine made CLI only, as kit.js draws it: the variable that makes it so, as the answer gives it (cli, useCliOnly's), and run the command, with the app's command before it, in a terminal.
+// id describes the actions it covers.
+export function CliOnly({ id, cli, cmd }) {
+  const entry = cli.data.commands.find((c) => c && c.name === cmd);
+  const variable = entry && entry.variable;
+  return h("p", { className: "ui-cli-only", id }, "CLI only on this machine", variable ? [", as ", h("code", { key: "v" }, variable), " says"] : null, ": run " + (cli.command ? "" : "the app's "),
+    h("code", null, cli.command ? cli.command + " " + cmd : cmd), " in a terminal");
 }

@@ -536,6 +536,16 @@
           "name": "shaded",
           "type": "boolean",
           "description": "Whether the bed is in shade."
+         },
+         {
+          "name": "spot",
+          "type": "object",
+          "description": "Where the bed is, as x and y."
+         },
+         {
+          "name": "tags",
+          "type": "array",
+          "description": "The bed's tags."
          }
         ]
        },

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
-import "./commands-server.js";
+import { commands } from "./commands-server.js";
 
 const dom = new JSDOM("<!doctype html><body></body>", { url: "http://localhost/" });
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, FormData: dom.window.FormData, IS_REACT_ACT_ENVIRONMENT: true });
@@ -121,15 +121,20 @@ test("conditions are the event's fields from the menu with an input by their typ
   const m = await mount(h(RuleForm, { rule: "water-ferns" }));
   const field = m.box.querySelector("#rule-cond-0");
   assert.equal(field.value, "plant");
-  assert.deepEqual(options(field).map(([v]) => v), ["plant", "soil.wet", "shaded", "\u0001other"]);
+  assert.deepEqual(options(field).map(([v]) => v), ["plant", "soil.wet", "shaded", "\u0001other"], "a list or an object is not offered");
+  assert.equal(m.box.querySelector(".ui-rule-form-conds .ui-rule-form-note").textContent, "A condition on spot or tags, a list or an object, is written on the YAML tab.");
   assert.equal(m.box.querySelector("#rule-cond-0-value").value, "fern");
+  assert.equal(m.box.querySelector("label[for=rule-cond-0]").textContent, "Field of condition 1");
   await click(button(m.box, "+ only when…"));
   assert.equal(button(m.box, "+ only when…").disabled, true, "a row with no field yet holds the next");
+  assert.deepEqual(options(m.box.querySelector("#rule-cond-1")).map(([v]) => v), ["", "soil.wet", "shaded", "\u0001other"], "a field another row uses is not offered");
   await choose(m.box.querySelector("#rule-cond-1"), "shaded");
+  assert.deepEqual(options(m.box.querySelector("#rule-cond-0")).map(([v]) => v), ["plant", "soil.wet", "\u0001other"]);
   const shaded = m.box.querySelector("#rule-cond-1-value");
   assert.equal(shaded.tagName, "SELECT");
   await choose(shaded, "true");
   await click(m.box.querySelector("[aria-label='Remove the condition on plant']"));
+  assert.equal(document.activeElement, button(m.box, "+ only when…"), "the focus goes to + only when…");
   await submit(form(m.box));
   await yes(m.box, "Save the rule");
   assert.deepEqual(changes(sent).at(-1)[2].spec.when.data, { shaded: true });
@@ -205,6 +210,7 @@ test("Delete sends DELETE /api/rules/{id}; its Question asks to type the name, a
   assert.deepEqual(gone, [answers.deleted.body.data]);
   assert.equal(m.box.querySelector(".ui-box[data-tone=good] .ui-box-title").textContent, "The rule water-ferns is deleted");
   assert.equal(m.box.querySelector("form"), null);
+  assert.equal(document.activeElement, m.box.querySelector("h3"), "the focus goes to the heading");
   m.done();
 });
 
@@ -218,6 +224,7 @@ test("Then adds a run, an event and a tell, moves one up and removes one", async
   assert.deepEqual(heads(), ["1. Run", "2. Send", "3. Tell"]);
   await click(m.box.querySelector("[aria-label='Remove action 1']"));
   assert.deepEqual(heads(), ["1. Send", "2. Tell"]);
+  assert.equal(document.activeElement, button(m.box, "+ run"), "the focus goes to + run");
   await click(button(m.box, "+ run"));
   await click(button(m.box, "+ argument"));
   assert.equal(m.box.querySelector("#rule-act-2-arg-0").placeholder, "");
@@ -315,5 +322,80 @@ test("a rule not read shows its problem's detail", async () => {
   routes({ "GET /api/rule-menu": "menu", "GET /api/rules/water-ferns": "rules off" });
   const m = await mount(h(RuleForm, { rule: "water-ferns" }));
   assert.match(m.box.querySelector(".ui-box[data-tone=bad]").textContent, /Can’t read this rule\.the feature rules is off/);
+  m.done();
+});
+
+test("a true-or-false field not set yet shows Choose…, and the rule saved holds what the form showed", async () => {
+  const sent = routes({ ...reads, "PUT /api/rules/water-ferns": (url) => (url.includes("confirm=") ? "edited" : "edit question") });
+  const m = await mount(h(RuleForm, { rule: "water-ferns" }));
+  await click(button(m.box, "+ only when…"));
+  await choose(m.box.querySelector("#rule-cond-1"), "shaded");
+  const shaded = m.box.querySelector("#rule-cond-1-value");
+  assert.equal(shaded.value, "");
+  assert.equal(shaded.selectedOptions[0].textContent, "Choose…");
+  await submit(form(m.box));
+  await yes(m.box, "Save the rule");
+  assert.deepEqual(changes(sent).at(-1)[2].spec.when.data, { plant: "fern", shaded: "" }, "rule-kit is sent what is shown; what a condition may hold is its to check");
+  m.done();
+});
+
+test("a field picked starts its value afresh when the value is not of its type", async () => {
+  routes(reads);
+  const m = await mount(h(RuleForm, { rule: "water-ferns" }));
+  await choose(m.box.querySelector("#rule-cond-0"), "soil.wet");
+  const wet = m.box.querySelector("#rule-cond-0-value");
+  assert.equal(wet.type, "number");
+  assert.equal(wet.value, "");
+  m.done();
+});
+
+test("a row removed or moved does not hand its typed Other… to the next", async () => {
+  routes(reads);
+  const m = await mount(h(RuleForm, { rule: "water-ferns" }));
+  await click(button(m.box, "+ only when…"));
+  await choose(m.box.querySelector("#rule-cond-1"), "shaded");
+  await choose(m.box.querySelector("#rule-cond-0"), "\u0001other");
+  assert.ok(m.box.querySelector("#rule-cond-0-own"));
+  await click(m.box.querySelector("[aria-label='Remove the condition on a field']"));
+  assert.equal(m.box.querySelector("#rule-cond-0").value, "shaded");
+  assert.equal(m.box.querySelector("#rule-cond-0-own"), null);
+  m.done();
+});
+
+test("Try it out waits while the YAML tab holds changes not saved", async () => {
+  routes(reads);
+  const tried = [];
+  const m = await mount(h(RuleForm, { rule: "water-ferns", tryIt: (r) => tried.push(r) }));
+  await click(tab(m.box, "YAML"));
+  const box = m.box.querySelector("textarea");
+  await type(box, box.value.replace("text: Bed 3 was watered", "text: Bed 3 is wet"));
+  assert.equal(button(m.box, "Try it out").disabled, true);
+  m.done();
+});
+
+test("YAML that is no rule at all is sent, for rule-kit to refuse, on a new rule as on an edit", async () => {
+  const sent = routes({ "GET /api/rule-menu": "menu", "POST /api/rules": "save refused" });
+  const m = await mount(h(RuleForm, {}));
+  await click(tab(m.box, "YAML"));
+  await type(m.box.querySelector("textarea"), "just words\n");
+  await submit(m.box.querySelector("form.ui-config-form"));
+  assert.deepEqual(changes(sent), [["POST", "/api/rules", "just words"]]);
+  assert.doesNotMatch(m.box.querySelector("[role=tabpanel]").textContent, /Cannot read properties/);
+  m.done();
+});
+
+test("Save and Delete whose commands this machine made CLI only are disabled, each with its line", async () => {
+  commands.answer = [200, { kind: "CommandList", data: { command: "nw-garden", commands: [{ name: "rule edit", cliOnly: true, variable: "GARDEN_CLI_ONLY" }, { name: "rule delete", cliOnly: true }, { name: "rule create", cliOnly: false }] } }];
+  const sent = routes(reads);
+  const m = await mount(h(RuleForm, { rule: "water-ferns" }));
+  const save = button(m.box, "Save");
+  const del = button(m.box, "Delete");
+  assert.equal(save.disabled, true);
+  assert.equal(del.disabled, true);
+  assert.equal(m.box.querySelector("#" + save.getAttribute("aria-describedby")).textContent, "CLI only on this machine, as GARDEN_CLI_ONLY says: run nw-garden rule edit in a terminal");
+  assert.equal(m.box.querySelector("#" + del.getAttribute("aria-describedby")).textContent, "CLI only on this machine: run nw-garden rule delete in a terminal");
+  await submit(form(m.box));
+  assert.deepEqual(changes(sent), []);
+  commands.answer = [404, undefined, "Not Found"];
   m.done();
 });

@@ -301,7 +301,7 @@ export interface RuleMenu {
   noun: string;
   things: { name: string; title: string }[];
   events: { type: string; name: string; data: { name: string; type: "string" | "number" | "integer" | "boolean" | "object" | "array" | "null"; description: string }[] }[];
-  commands: { program: string; name: string; args?: string }[];
+  commands: { program: string; name: string; args: string }[];
   notifyTo: { to: string; name: string }[];
 }
 /** What a save answers (RuleSaved): the rule as written and the file it is in. */
@@ -321,6 +321,8 @@ export interface RuleFormProps {
   onDeleted?: (deleted: RuleDeleted) => void;
   /** Try it out, the product's: it gets the rule as the form holds it and decides on what it runs, a practice copy or the real thing. Without it there is no Try it out. */
   tryIt?: (rule: Rule) => void;
+  /** GET /api/commands's data, when the app has read it; else the form reads it. Save or Delete whose command (rule create, rule edit, rule delete) is CLI only is disabled, with a line to run it in a terminal. */
+  commands?: CommandList;
 }
 /** One rule made or changed, in a form with the menu's lists or as YAML, saved and deleted through serve's gate. */
 export function RuleForm(props: RuleFormProps): ReactElement;
