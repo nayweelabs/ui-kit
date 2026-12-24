@@ -1,5 +1,5 @@
 // Tests RulesPanel in a browser-like DOM (jsdom): what it asks rule-kit's routes, what it sends to rule test through serve's gate, and what it shows for each answer.
-// The answers are testdata/rules-answers.json's, made up, which contracttest holds to the rule-kit/v1 schemas.
+// The answers are testdata/rules-answers.json's, made up, which contracttest holds to the rule-kit/v1 schemas and the Question to question/v2's.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -82,6 +82,44 @@ test("search sends what was typed as ?q= and shows rule-kit's answer; Clear read
   m.done();
 });
 
+test("while a search is typed, the refused files are a Notice above the table, so a search that matches no rule still says so", async () => {
+  routes({ ...lists, "GET /api/rule-check": "check refused", "GET /api/rules?q=moss": "no rules" });
+  const m = await mount(h(RulesPanel, {}));
+  await type(m.box.querySelector("input[name=q]"), "moss");
+  await submit(m.box.querySelector("form.ui-toolbar"));
+  assert.equal(m.box.querySelector(".ui-empty-title").textContent, "No rule holds “moss”");
+  assert.equal(m.box.querySelector("tbody [data-error]"), null);
+  const notice = m.box.querySelector(".ui-box[data-tone=warn]");
+  assert.equal(notice.querySelector(".ui-box-title").textContent, "Rule files the check refuses");
+  assert.equal(notice.querySelector("p").textContent, "bad-rule.yaml: spec.then is missing");
+  m.done();
+});
+
+test("the tabs move with the arrow keys, Home and End, each selected and focused, and the panel is labelled by the selected tab", async () => {
+  routes({ ...lists, "GET /api/rule-log?order=newest": "no runs" });
+  const m = await mount(h(RulesPanel, {}));
+  const tablist = m.box.querySelector("[role=tablist]");
+  const key = async (k) => { await act(async () => tablist.dispatchEvent(new window.KeyboardEvent("keydown", { key: k, bubbles: true }))); await settle(); };
+  const selected = () => m.box.querySelector("[role=tab][aria-selected=true]");
+  const panel = () => m.box.querySelector("[role=tabpanel]");
+  assert.equal(panel().getAttribute("aria-labelledby"), selected().id);
+  await key("ArrowRight");
+  assert.equal(selected().textContent, "Test");
+  assert.equal(document.activeElement, selected());
+  assert.equal(panel().getAttribute("aria-labelledby"), "rules-test-tab");
+  await key("End");
+  assert.equal(selected().textContent, "Run log");
+  await key("ArrowRight");
+  assert.equal(selected().textContent, "Rules");
+  await key("ArrowLeft");
+  assert.equal(selected().textContent, "Run log");
+  await key("Home");
+  assert.equal(selected().textContent, "Rules");
+  assert.equal(document.activeElement, selected());
+  assert.deepEqual([...m.box.querySelectorAll("[role=tab][aria-controls]")].map((t) => t.textContent), ["Rules"]);
+  m.done();
+});
+
 test("with no rules it shows the empty state, and the head New rule, the product's create", async () => {
   routes({ "GET /api/rules": "no rules", "GET /api/rule-check": "no rules" });
   const m = await mount(h(RulesPanel, { on: true, create: { href: "/rules/new" } }));
@@ -119,6 +157,9 @@ test("an id opens the rule's page: GIVEN, WHEN with its data, THEN in order, its
   assert.deepEqual(dd, ["source /garden/beds", "event garden.bed.dried" + "plant is \"fern\"", "Run garden water bed-3Tell owner: Bed 3 was watered"]);
   assert.deepEqual([...m.box.querySelectorAll(".ui-rules-last .ui-rules-acts li")].map((li) => li.textContent), ["dry Run garden water bed-3", "failed Tell owner: Bed 3 was watered notify_off"]);
   assert.equal(m.box.querySelector(".ui-rules-opens a").getAttribute("href"), "/rules/water-ferns/edit");
+  const at = m.box.querySelector(".ui-rules-last .ui-rules-run-time time");
+  assert.match(at.textContent, /\d\d:\d\d:\d\d$/);
+  assert.notEqual(at.textContent, at.getAttribute("dateTime"));
   await click(button(m.box, "All rules"));
   assert.ok(m.box.querySelector("tbody .ui-rules-id"));
   m.done();
@@ -137,11 +178,20 @@ test("a rule that has not run says so, and All runs of this rule opens the run l
   m.done();
 });
 
+test("the rule's Try it out, beside Edit, opens Test", async () => {
+  routes({ ...lists, "GET /api/rules/water-ferns": "rule", "GET /api/rule-log?rule=water-ferns&order=newest": "no runs" });
+  const m = await mount(h(RulesPanel, { formFor: (id) => ({ label: "Edit rule", href: "/rules/" + id + "/edit" }) }));
+  await click([...m.box.querySelectorAll(".ui-rules-id")].find((b) => b.textContent === "water-ferns"));
+  assert.deepEqual([...m.box.querySelectorAll(".ui-rules-opens .ui-btn")].map((b) => b.textContent), ["Edit rule", "Try it out"]);
+  await click(button(m.box, "Try it out"));
+  assert.equal(tab(m.box, "Test").getAttribute("aria-selected"), "true");
+  assert.ok(m.box.querySelector("textarea.ui-rules-event"));
+  m.done();
+});
+
 test("Test posts the pasted event as it is; rule-kit's Question asks first, and the yes posts again with confirm and shows each action's result", async () => {
   const event = '{"specversion":"1.0","id":"ev-1","type":"garden.bed.dried","source":"/garden/beds","data":{"plant":"fern"}}';
-  const question = { kind: "Question", data: { id: "q-7", style: "yes_no", action: "run", system: false, detail: "Test the event against every rule?" }, errors: [] };
-  answers.question = { status: 428, statusText: "Precondition Required", body: question };
-  const sent = routes({ ...lists, "POST /api/rule-test": (url) => (url.includes("confirm=q-7") ? "tested" : "question") });
+  const sent = routes({ ...lists, "POST /api/rule-test": (url) => (url.includes("confirm=rule-test-q-0007") ? "tested" : "question") });
   const m = await mount(h(RulesPanel, {}));
   await click(tab(m.box, "Test"));
   await type(m.box.querySelector("textarea.ui-rules-event"), event);
@@ -151,10 +201,9 @@ test("Test posts the pasted event as it is; rule-kit's Question asks first, and 
   assert.match(dialog.textContent, /Test the event against every rule\?/);
   assert.equal(m.box.querySelector(".ui-rules-fires"), null);
   await click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "Test the event"));
-  assert.deepEqual(sent.filter((s) => s.method === "POST").map((s) => [s.url, s.body]), [["/api/rule-test", event], ["/api/rule-test?confirm=q-7", event]]);
+  assert.deepEqual(sent.filter((s) => s.method === "POST").map((s) => [s.url, s.body]), [["/api/rule-test", event], ["/api/rule-test?confirm=rule-test-q-0007", event]]);
   assert.equal(m.box.querySelector(".ui-rules-fires").textContent, "Fires 1 rule");
   assert.deepEqual([...m.box.querySelectorAll(".ui-rules-run .ui-rules-acts li")].map((li) => li.textContent), ["dry Run garden water bed-3", "failed Tell owner: Bed 3 was watered notify_off"]);
-  delete answers.question;
   m.done();
 });
 

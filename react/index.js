@@ -249,11 +249,23 @@ export function Toolbar({ search, filters = [], clear, count, view, onView, prim
     primary ? h(Button, primary) : null);
 }
 
+// Tabs moves with the arrow keys, Home and End, as a tablist does: the tab reached gets focus and, when it is no link, is selected (onSelect). It stops the key there, so kit.js does not move the tabs again.
 export function Tabs({ label, items = [], onSelect }) {
-  return h("div", { className: "ui-tabs", role: "tablist", "aria-label": label },
+  const onKey = (e) => {
+    const at = Math.max(0, items.findIndex((t) => t.selected));
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: items.length - 1 }[e.key];
+    if (to === undefined || !items.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const i = (to + items.length) % items.length;
+    const tab = e.currentTarget.querySelectorAll("[role=tab]")[i];
+    if (tab) tab.focus();
+    if (!items[i].href && onSelect) onSelect(items[i]);
+  };
+  return h("div", { className: "ui-tabs", role: "tablist", "aria-label": label, onKeyDown: onKey },
     items.map((t) => t.href
-      ? h("a", { key: t.label, className: "ui-tab", role: "tab", href: t.href, "aria-selected": String(!!t.selected), "aria-current": t.selected ? "page" : undefined, tabIndex: t.selected ? undefined : -1 }, t.label, t.count ? h(Fragment, null, " ", h(Count, t.count)) : null)
-      : h("button", { key: t.label, className: "ui-tab", role: "tab", type: "button", "aria-controls": t.panel, "aria-selected": String(!!t.selected), tabIndex: t.selected ? undefined : -1, onClick: () => onSelect && onSelect(t) }, t.label, t.count ? h(Fragment, null, " ", h(Count, t.count)) : null)));
+      ? h("a", { key: t.label, id: t.id, className: "ui-tab", role: "tab", href: t.href, "aria-selected": String(!!t.selected), "aria-current": t.selected ? "page" : undefined, tabIndex: t.selected ? undefined : -1 }, t.label, t.count ? h(Fragment, null, " ", h(Count, t.count)) : null)
+      : h("button", { key: t.label, id: t.id, className: "ui-tab", role: "tab", type: "button", "aria-controls": t.panel, "aria-selected": String(!!t.selected), tabIndex: t.selected ? undefined : -1, onClick: () => onSelect && onSelect(t) }, t.label, t.count ? h(Fragment, null, " ", h(Count, t.count)) : null)));
 }
 
 export function Crumb({ items = [] }) {

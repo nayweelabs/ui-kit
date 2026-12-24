@@ -57,7 +57,7 @@ export interface FieldProps {
   id: string; name?: string; label: string; type?: string; value?: string; defaultValue?: string; placeholder?: string;
   onChange?: ChangeEventHandler<HTMLInputElement>; hint?: string; error?: string; secret?: boolean; saved?: string; savedAction?: ButtonProps;
 }
-export interface Tab { label: string; href?: string; panel?: string; count?: CountProps; selected?: boolean }
+export interface Tab { label: string; id?: string; href?: string; panel?: string; count?: CountProps; selected?: boolean }
 export interface TabsProps { label: string; items?: Tab[]; onSelect?: (tab: Tab) => void }
 export interface DialogProps { id: string; title: string; text?: string; cancel?: string; confirm: ButtonProps; open?: boolean; onClose?: () => void; onConfirm?: () => void; children?: ReactNode }
 export interface ConfirmFormProps extends Omit<FormHTMLAttributes<HTMLFormElement>, "id" | "onSubmit"> {
@@ -277,7 +277,7 @@ export interface Rule { apiVersion: string; kind: "Rule"; metadata: { id: string
 /** One run of a rule, as rule test and rule log answer it (RuleRunList): each action with its result; a run action's env holds only names. */
 export interface RuleRunAction { run?: { program: string; args?: string[]; env?: string[] }; event?: { type: string; data?: Record<string, unknown> }; notify?: { to: string; text: string }; result: "ok" | "failed" | "skipped" | "dry"; error?: { code: string } }
 export interface RuleRun { apiVersion: string; kind: "RuleRun"; metadata: { rule: string; event: string }; spec: { type: string; source: string; traceparent: string; startedAt: string; endedAt?: string; actions: RuleRunAction[] } }
-/** The routes RulesPanel reads and posts to, as rule-kit's package routes names them. */
+/** The routes RulesPanel reads and posts to: a copy of rule-kit's routes/routes.go, which is their home. */
 export const ruleRoutes: { rules: string; check: string; test: string; log: string };
 /** Reads a rule-kit route that only reads (no Accept-Contract): { data } when it answers kind, else the problem's words and the answer's problems. */
 export function readRules(url: string, kind: string): Promise<{ data?: unknown; problem?: string; errors?: { detail?: string; title?: string; reason?: string }[] }>;

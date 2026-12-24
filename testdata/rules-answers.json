@@ -1,5 +1,5 @@
 {
- "about": "Made-up answers of rule-kit's routes (contracts rule-kit/v1), by name: status and body. react/rules-panel.test.js mocks the routes with them, and contracttest holds each body to its schema.",
+ "about": "Made-up answers of rule-kit's routes (contracts rule-kit/v1), by name: status and body, and the Question serve's gate asks before rule test (question/v2). react/rules-panel.test.js mocks the routes with them, and contracttest holds each body to its schema.",
  "answers": {
   "rules": {
    "schema": "rule-kit/v1/rule-list.schema.json",
@@ -466,6 +466,29 @@
       }
      }
     ],
+    "errors": []
+   }
+  },
+  "question": {
+   "schema": "question/v2/question.schema.json",
+   "status": 428,
+   "statusText": "Precondition Required",
+   "body": {
+    "apiVersion": "naywee/contracts/question/v2",
+    "kind": "Question",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": {
+     "id": "rule-test-q-0007",
+     "action": "run",
+     "system": false,
+     "style": "yes_no",
+     "detail": "Test the event against every rule?"
+    },
     "errors": []
    }
   }
