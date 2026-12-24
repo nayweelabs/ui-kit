@@ -88,7 +88,7 @@ function RuleList({ q, search, open, formFor, yamlFor }) {
     ] };
   });
   const sum = list && list.data && list.data.summary;
-  const summary = h("p", { className: "ui-rules-summary", role: "status", "aria-live": "polite" }, sum ? [q ? sum.matched + " of " + count(sum.rules, "rule", "rules") + (sum.matched === 1 ? " matches" : " match") : count(sum.rules, "rule", "rules"),
+  const summary = h("p", { className: "ui-rules-summary", role: "status", "aria-live": "polite" }, sum ? [q ? sum.matched + " of " + count(sum.rules, "rule", "rules") + " match" : count(sum.rules, "rule", "rules"),
     count(sum.runsToday, "run today", "runs today"), count(sum.needFix, "needs a fix", "need a fix")].join(" · ") : null);
   const apart = q && refused.length ? h(Notice, { tone: "warn", title: "Rule files the check refuses", text: refused.map((r) => r.error).join(" · ") }) : null;
   return h(Fragment, null, toolbar, summary, apart, h(Table, { label: "Rules", loading: !list, columns: [{ label: "Rule" }, { label: "Event" }, { label: "Description" }, { label: "Runs", num: true }, { label: "Last fired" }, { label: "Open", hidden: true }],

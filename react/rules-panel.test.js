@@ -83,8 +83,8 @@ test("the summary line agrees with each count (1 rule, 2 runs today, 2 need a fi
   m.done();
 });
 
-test("while a search is typed, the summary's verb agrees with how many match, and its noun with how many rules there are", async () => {
-  for (const [rules, matched, want] of [[1, 0, "0 of 1 rule match"], [1, 1, "1 of 1 rule matches"], [2, 1, "1 of 2 rules matches"], [2, 2, "2 of 2 rules match"], [3, 0, "0 of 3 rules match"]]) {
+test("while a search is typed, the summary always says match, and its noun agrees with how many rules there are", async () => {
+  for (const [rules, matched, want] of [[1, 0, "0 of 1 rule match"], [1, 1, "1 of 1 rule match"], [2, 1, "1 of 2 rules match"], [2, 2, "2 of 2 rules match"], [3, 0, "0 of 3 rules match"]]) {
     answers.found = withSummary("rules found", { rules, runsToday: 1, needFix: 1, matched });
     routes({ ...lists, "GET /api/rules?q=fern": "found" });
     const m = await mount(h(RulesPanel, {}));
@@ -114,7 +114,7 @@ test("search sends what was typed as ?q= and shows rule-kit's answer; Clear read
   await submit(m.box.querySelector("form.ui-toolbar"));
   assert.equal(sent.at(-1).url, "/api/rules?q=Fern+bed");
   assert.deepEqual([...m.box.querySelectorAll("tbody .ui-rules-id")].map((b) => b.textContent), ["water-ferns"]);
-  assert.equal(m.box.querySelector(".ui-rules-summary").textContent, "1 of 2 rules matches · 1 run today · 1 needs a fix");
+  assert.equal(m.box.querySelector(".ui-rules-summary").textContent, "1 of 2 rules match · 1 run today · 1 needs a fix");
   await type(m.box.querySelector("input[name=q]"), "moss");
   await submit(m.box.querySelector("form.ui-toolbar"));
   assert.equal(m.box.querySelector(".ui-empty-title").textContent, "No rule holds “moss”");
