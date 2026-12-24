@@ -4,6 +4,8 @@ github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 h1:1EYB5IzjZawrrnELUi78f9fPu57Hu
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3/go.mod h1:JXeL+ps8p7/KNMjDQk3TCwPpBy0wYklyWTfbkIzdIFU=
 go.naywee.com/contracts/v2 v2.24.1-0.20261223221004-ff105579504d h1:k+fj4TReDIrBQA4vCQmdmWNF5X2+mUBHyFQ2YszdzJM=
 go.naywee.com/contracts/v2 v2.24.1-0.20261223221004-ff105579504d/go.mod h1:Em6eWKjEjF7wFcGd/dW6vWK9pdCW3MJ9YOsuGhOyOeM=
+go.naywee.com/contracts/v2 v2.24.1-0.20261224015444-1279d2ef006a h1:4D+OrjiacCcMicZessO1c1ESri65KbDGISZpwKzQN9o=
+go.naywee.com/contracts/v2 v2.24.1-0.20261224015444-1279d2ef006a/go.mod h1:Em6eWKjEjF7wFcGd/dW6vWK9pdCW3MJ9YOsuGhOyOeM=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
 go.yaml.in/yaml/v3 v3.0.6/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
 golang.org/x/text v0.14.0 h1:ScX5w1eTa3QqT8oi6+ziP7dTV1S2+ALU0bI+0zXKWiQ=
