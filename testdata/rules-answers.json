@@ -289,7 +289,7 @@
       }
      },
      "file": "rules/water-ferns.yaml",
-     "text": "apiVersion: naywee/rule-kit/rule/v1\nkind: Rule\nmetadata:\n  id: water-ferns\nspec:\n  description: Water the ferns when a bed dries out\n  given:\n    source: /garden/beds\n  when:\n    event: garden.bed.dried\n    data:\n      plant: fern\n  then:\n    - run:\n        program: garden\n        args: [water, bed-3]\n    - notify:\n        to: owner\n        text: Bed 3 was watered\n",
+     "text": "apiVersion: naywee/rule-kit/rule/v1\nkind: Rule\nmetadata:\n  id: water-ferns\nspec:\n  description: Water the ferns when a bed dries out\n  given:\n    source: /garden/beds\n  when:\n    event: garden.bed.dried\n    data:\n      plant: fern\n  # Water the bed first, then tell the owner.\n  then:\n    - run:\n        program: garden\n        args: [water, bed-3]\n    - notify:\n        to: owner\n        text: Bed 3 was watered\n",
      "problems": []
     },
     "errors": []
