@@ -70,7 +70,7 @@ function RuleList({ q, search, open, formFor, yamlFor }) {
     onSubmit: (data) => search(String(data.get("q") || "").trim()) });
   if (list && list.problem) return h(Fragment, null, toolbar, h(ErrorBox, { title: "Can’t read the rules.", cause: list.problem }));
   const refused = check && check.problem ? (check.errors.length ? check.errors.map((p) => ({ error: p.detail || p.title || check.problem })) : [{ error: check.problem }]) : [];
-  const rows = ((list && list.data) || []).map((row) => {
+  const rows = ((list && list.data && list.data.rows) || []).map((row) => {
     const id = row.rule.metadata.id, spec = row.rule.spec;
     const opens = [formFor && formFor(id), yamlFor && yamlFor(id)].filter(Boolean);
     return { cells: [
@@ -138,7 +138,7 @@ function TestView({ id }) {
 function LogView({ rule, pick }) {
   const got = useRead(logOf(rule), "RuleRunList");
   const rules = useRead(ruleRoutes.rules, "RuleList");
-  const ids = ((rules && rules.data) || []).map((r) => r.rule.metadata.id);
+  const ids = ((rules && rules.data && rules.data.rows) || []).map((r) => r.rule.metadata.id);
   if (rule && !ids.includes(rule)) ids.push(rule);
   const toolbar = h(Toolbar, { key: rule + ":" + ids.length, filters: [{ name: "rule", label: "Rule", active: !!rule, onChange: (e) => pick(e.target.value),
     options: [{ value: "", label: "All rules", selected: !rule }, ...ids.map((v) => ({ value: v, label: v, selected: v === rule }))] }], clear: rule ? { onClick: () => pick("") } : undefined });
