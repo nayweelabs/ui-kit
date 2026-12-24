@@ -11,12 +11,13 @@ Object.assign(globalThis, { window: dom.window, document: dom.window.document, F
 globalThis.HTMLElement = dom.window.HTMLElement;
 const { createElement: h, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
-const { parse } = await import("yaml");
+const { parse, stringify } = await import("yaml");
 const { RuleForm } = await import("./index.js");
 
-const answers = JSON.parse(readFileSync(new URL("../testdata/rules-answers.json", import.meta.url), "utf8")).answers;
+const { answers, requests } = JSON.parse(readFileSync(new URL("../testdata/rules-answers.json", import.meta.url), "utf8"));
 const answer = (name) => { const a = answers[name]; return [a.status, a.body, a.statusText]; };
 const shown = answers.rule.body.data.rule;
+const shownText = answers.rule.body.data.text;
 
 async function mount(el) {
   const box = document.body.appendChild(document.createElement("div"));
@@ -60,6 +61,8 @@ function routes(table) {
 }
 const reads = { "GET /api/rule-menu": "menu", "GET /api/rules/water-ferns": "rule" };
 const changes = (sent) => sent.filter((s) => s.method !== "GET" && !s.url.startsWith("/api/schemas")).map((s) => [s.method, s.url, s.body && JSON.parse(s.body)]);
+// sentRule is the rule the last change sent, its { text } read as YAML.
+const sentRule = (sent) => parse(changes(sent).at(-1)[2].text);
 
 test("it reads GET /api/rules/{id} and GET /api/rule-menu and shows the rule in the form, its name fixed", async () => {
   const sent = routes(reads);
@@ -102,7 +105,7 @@ test("WHEN, Run and Tell pick from the menu's lists by their plain names, with O
   assert.deepEqual(options(event), [["garden.bed.dried", "a bed dried out"], ["garden.dusk.fell", "dusk fell"], ["\u0001other", "Other…"]]);
   assert.equal(event.value, "garden.bed.dried");
   assert.equal(m.box.querySelector("#rule-event-hint code").textContent, "garden.bed.dried");
-  assert.deepEqual(options(m.box.querySelector("#rule-act-0-program")), [["garden", "water a bed"], ["\u0001other", "Other…"]]);
+  assert.deepEqual(options(m.box.querySelector("#rule-act-0-program")), [["garden", "water a bed"], ["\u0001other", "Other program… (Advanced)"]], "Run's Other is named as the design names it");
   assert.deepEqual([...m.box.querySelectorAll("[id^=rule-act-0-arg-]")].filter((e) => e.tagName === "INPUT").map((i) => i.value), ["water", "bed-3"]);
   assert.equal(m.box.querySelector("#rule-act-0-program-hint code").textContent, "garden water bed-3");
   assert.deepEqual(options(m.box.querySelector("#rule-act-1-to")), [["owner", "the owner's phone"], ["\u0001other", "Other…"]]);
@@ -137,11 +140,11 @@ test("conditions are the event's fields from the menu with an input by their typ
   assert.equal(document.activeElement, button(m.box, "+ only when…"), "the focus goes to + only when…");
   await submit(form(m.box));
   await yes(m.box, "Save the rule");
-  assert.deepEqual(changes(sent).at(-1)[2].spec.when.data, { shaded: true });
+  assert.deepEqual(sentRule(sent).spec.when.data, { shaded: true });
   m.done();
 });
 
-test("Save sends the whole rule as JSON with PUT /api/rules/{id}; the Question's yes sends it again with confirm, and onSaved gets RuleSaved", async () => {
+test("Save sends the form's rule as YAML text, { text }, with PUT /api/rules/{id}; the Question's yes sends it again with confirm, and onSaved gets RuleSaved", async () => {
   const sent = routes({ ...reads, "PUT /api/rules/water-ferns": (url) => (url.includes("confirm=rule-edit-q-0002") ? "edited" : "edit question") });
   const saved = [];
   const m = await mount(h(RuleForm, { rule: "water-ferns", onSaved: (s) => saved.push(s) }));
@@ -151,7 +154,9 @@ test("Save sends the whole rule as JSON with PUT /api/rules/{id}; the Question's
   await yes(m.box, "Save the rule");
   const want = structuredClone(shown);
   want.spec.then[1].notify.text = "Bed 3 was watered: check it now";
-  assert.deepEqual(changes(sent), [["PUT", "/api/rules/water-ferns", want], ["PUT", "/api/rules/water-ferns?confirm=rule-edit-q-0002", want]]);
+  const body = { text: stringify(want) };
+  assert.deepEqual(changes(sent), [["PUT", "/api/rules/water-ferns", body], ["PUT", "/api/rules/water-ferns?confirm=rule-edit-q-0002", body]]);
+  assert.deepEqual(parse(body.text), want);
   assert.equal(sent.at(-1).headers["Content-Type"], "application/json");
   assert.deepEqual(saved, [answers.edited.body.data]);
   m.done();
@@ -175,7 +180,9 @@ test("a new rule starts empty; Create sends POST /api/rules, and after it the fo
   await submit(form(m.box));
   await yes(m.box, "Create the rule");
   const rule = answers.created.body.data.rule;
-  assert.deepEqual(changes(sent), [["POST", "/api/rules", rule], ["POST", "/api/rules?confirm=rule-make-q-0001", rule]]);
+  assert.deepEqual(changes(sent).map(([method, url]) => method + " " + url), ["POST /api/rules", "POST /api/rules?confirm=rule-make-q-0001"]);
+  assert.deepEqual(changes(sent).map(([, , body]) => Object.keys(body)), [["text"], ["text"]], "the body is { text } alone");
+  assert.deepEqual(sentRule(sent), rule);
   assert.deepEqual(saved, [answers.created.body.data]);
   assert.equal(m.box.querySelector("h3").textContent, "tell-at-dusk");
   assert.equal(m.box.querySelector(".ui-rules-file").textContent, "rules/tell-at-dusk.json");
@@ -233,7 +240,7 @@ test("Then adds a run, an event and a tell, moves one up and removes one", async
   m.done();
 });
 
-test("the YAML tab holds the same rule; its save sends it as JSON, and the form shows what was saved", async () => {
+test("the YAML tab holds the same rule; its save sends its text as written, and the form shows what was saved", async () => {
   const sent = routes({ ...reads, "PUT /api/rules/water-ferns": (url) => (url.includes("confirm=") ? "edited" : "edit question") });
   const m = await mount(h(RuleForm, { rule: "water-ferns" }));
   await type(m.box.querySelector("#rule-description"), "Water the ferns");
@@ -243,28 +250,65 @@ test("the YAML tab holds the same rule; its save sends it as JSON, and the form 
   want.spec.description = "Water the ferns";
   assert.deepEqual(parse(box.value), want);
   want.spec.then[1].notify.text = "Bed 3 was watered: check it now";
-  await type(box, box.value.replace("text: Bed 3 was watered", "text: \"Bed 3 was watered: check it now\""));
+  const typed = box.value.replace("text: Bed 3 was watered", "text: \"Bed 3 was watered: check it now\"");
+  await type(box, typed);
   await click(tab(m.box, "Form"));
   assert.equal(m.box.querySelector(".ui-rule-form-all").disabled, true, "the form waits for the YAML's changes");
   assert.equal(m.box.querySelector(".ui-box[data-tone=warn] .ui-box-title").textContent, "The YAML tab holds changes not saved");
   await click(tab(m.box, "YAML"));
   await submit(m.box.querySelector("form.ui-config-form"));
   await yes(m.box, "Save the rule");
-  assert.deepEqual(changes(sent).at(-1), ["PUT", "/api/rules/water-ferns?confirm=rule-edit-q-0002", want]);
+  assert.deepEqual(changes(sent).at(-1), ["PUT", "/api/rules/water-ferns?confirm=rule-edit-q-0002", { text: typed }]);
+  assert.deepEqual(parse(typed), want);
   await click(tab(m.box, "Form"));
   assert.equal(m.box.querySelector(".ui-rule-form-all").disabled, false);
   assert.equal(m.box.querySelector("#rule-act-1-text").value, "Bed 3 was watered: check it now");
   m.done();
 });
 
-test("YAML that cannot be read is the editor's problem and nothing is sent", async () => {
-  const sent = routes(reads);
+test("YAML the page cannot read is sent all the same, and rule-kit's refusal is shown", async () => {
+  const sent = routes({ ...reads, "PUT /api/rules/water-ferns": "unreadable" });
   const m = await mount(h(RuleForm, { rule: "water-ferns" }));
   await click(tab(m.box, "YAML"));
   await type(m.box.querySelector("textarea"), "spec: [unclosed\n");
   await submit(m.box.querySelector("form.ui-config-form"));
-  assert.deepEqual(changes(sent), []);
-  assert.match(m.box.querySelector("[role=tabpanel]").textContent, /The YAML cannot be read/);
+  assert.deepEqual(changes(sent), [["PUT", "/api/rules/water-ferns", { text: "spec: [unclosed\n" }]]);
+  assert.match(m.box.querySelector("[role=tabpanel]").textContent, /unreadable: yaml: line 1/);
+  m.done();
+});
+
+test("a text of two documents is sent for rule-kit to read, its Question naming the rule unnamed", async () => {
+  const sent = routes({ "GET /api/rule-menu": "menu", "POST /api/rules": (url) => (url.includes("confirm=") ? "created" : "create question") });
+  const m = await mount(h(RuleForm, {}));
+  await click(tab(m.box, "YAML"));
+  const text = stringify(answers.created.body.data.rule) + "---\nsecond: document\n";
+  assert.throws(() => parse(text), "the page's own parse cannot read it");
+  await type(m.box.querySelector("textarea"), text);
+  await submit(m.box.querySelector("form.ui-config-form"));
+  await yes(m.box, "Create the rule");
+  assert.deepEqual(changes(sent).map(([method, url, body]) => [method, url, body.text]), [["POST", "/api/rules", text], ["POST", "/api/rules?confirm=rule-make-q-0001", text]]);
+  m.done();
+});
+
+test("an edit under another id is refused by rule-kit, and its problem is shown on the YAML tab", async () => {
+  const sent = routes({ ...reads, "PUT /api/rules/water-ferns": "id changed" });
+  const m = await mount(h(RuleForm, { rule: "water-ferns" }));
+  await click(tab(m.box, "YAML"));
+  const box = m.box.querySelector("textarea");
+  await type(box, box.value.replace("id: water-ferns", "id: water-roses"));
+  await submit(m.box.querySelector("form.ui-config-form"));
+  assert.match(changes(sent).at(-1)[2].text, /id: water-roses/);
+  assert.match(m.box.querySelector("[role=tabpanel]").textContent, /has id water-roses, not water-ferns; an id never changes once written/);
+  m.done();
+});
+
+test("a condition whose value does not fit its field is refused by rule-kit, and the form shows why", async () => {
+  routes({ ...reads, "PUT /api/rules/water-ferns": "bad value" });
+  const m = await mount(h(RuleForm, { rule: "water-ferns" }));
+  await click(button(m.box, "+ only when…"));
+  await choose(m.box.querySelector("#rule-cond-1"), "shaded");
+  await submit(form(m.box));
+  assert.deepEqual([...m.box.querySelectorAll(".ui-rule-form-problems [role=alert]")].map((p) => p.textContent), [answers["bad value"].body.errors[0].detail]);
   m.done();
 });
 
@@ -335,7 +379,7 @@ test("a true-or-false field not set yet shows Choose…, and the rule saved hold
   assert.equal(shaded.selectedOptions[0].textContent, "Choose…");
   await submit(form(m.box));
   await yes(m.box, "Save the rule");
-  assert.deepEqual(changes(sent).at(-1)[2].spec.when.data, { plant: "fern", shaded: "" }, "rule-kit is sent what is shown; what a condition may hold is its to check");
+  assert.deepEqual(sentRule(sent).spec.when.data, { plant: "fern", shaded: "" }, "rule-kit is sent what is shown; what a condition may hold is its to check");
   m.done();
 });
 
@@ -379,7 +423,7 @@ test("YAML that is no rule at all is sent, for rule-kit to refuse, on a new rule
   await click(tab(m.box, "YAML"));
   await type(m.box.querySelector("textarea"), "just words\n");
   await submit(m.box.querySelector("form.ui-config-form"));
-  assert.deepEqual(changes(sent), [["POST", "/api/rules", "just words"]]);
+  assert.deepEqual(changes(sent), [["POST", "/api/rules", { text: "just words\n" }]]);
   assert.doesNotMatch(m.box.querySelector("[role=tabpanel]").textContent, /Cannot read properties/);
   m.done();
 });
@@ -398,4 +442,162 @@ test("Save and Delete whose commands this machine made CLI only are disabled, ea
   assert.deepEqual(changes(sent), []);
   commands.answer = [404, undefined, "Not Found"];
   m.done();
+});
+
+test("a YAML rule saved from the YAML tab keeps its comments: the tab opens on the file's text, and Save sends it as written", async () => {
+  const sent = routes({ ...reads, "PUT /api/rules/water-ferns": (url) => (url.includes("confirm=") ? "edited" : "edit question") });
+  const m = await mount(h(RuleForm, { rule: "water-ferns" }));
+  await click(tab(m.box, "YAML"));
+  const box = m.box.querySelector("textarea");
+  assert.equal(box.value, shownText, "the file's text as rule show read it, comment and all");
+  const typed = shownText.replace("text: Bed 3 was watered", "text: \"Bed 3 was watered: check it now\"");
+  await type(box, typed);
+  await submit(m.box.querySelector("form.ui-config-form"));
+  await yes(m.box, "Save the rule");
+  assert.deepEqual(changes(sent).at(-1)[2], { text: typed });
+  assert.match(changes(sent).at(-1)[2].text, /# Water the bed first, then tell the owner\./);
+  assert.equal(m.box.querySelector("textarea").value, typed, "the tab keeps the text saved");
+  m.done();
+});
+
+test("the form's Save of a rule it has not changed sends the file's text as read, comments kept", async () => {
+  const sent = routes({ ...reads, "PUT /api/rules/water-ferns": (url) => (url.includes("confirm=") ? "edited" : "edit question") });
+  const m = await mount(h(RuleForm, { rule: "water-ferns" }));
+  await type(m.box.querySelector("#rule-description"), "Water the ferns");
+  await type(m.box.querySelector("#rule-description"), shown.spec.description);
+  await submit(form(m.box));
+  await yes(m.box, "Save the rule");
+  assert.deepEqual(changes(sent).at(-1)[2], requests.save.body, "the body contracttest holds to rule-save");
+  assert.equal(requests.save.body.text, shownText);
+  m.done();
+});
+
+test("a rule holding the same in another key order is no change: no Changed line, and Save sends the file's text", async () => {
+  const two = structuredClone(answers.rule);
+  two.body.data.rule.spec.when.data = { plant: "fern", "soil.wet": 3 };
+  answers["rule two conditions"] = two;
+  const sent = routes({ ...reads, "GET /api/rules/water-ferns": "rule two conditions", "PUT /api/rules/water-ferns": (url) => (url.includes("confirm=") ? "edited" : "edit question") });
+  const m = await mount(h(RuleForm, { rule: "water-ferns" }));
+  await click(m.box.querySelector("[aria-label='Remove the condition on plant']"));
+  assert.equal(m.box.querySelector(".ui-rule-form-changed").textContent, "Changed: the conditions.");
+  await click(button(m.box, "+ only when…"));
+  await choose(m.box.querySelector("#rule-cond-1"), "plant");
+  await type(m.box.querySelector("#rule-cond-1-value"), "fern");
+  assert.equal(m.box.querySelector(".ui-rule-form-changed"), null, "soil.wet before plant holds what the rule holds");
+  await submit(form(m.box));
+  await yes(m.box, "Save the rule");
+  assert.deepEqual(changes(sent).at(-1)[2], { text: shownText });
+  delete answers["rule two conditions"];
+  m.done();
+});
+
+test("a Changed line says what the form's rule differs in from the rule as read, and goes once it is saved", async () => {
+  routes({ ...reads, "PUT /api/rules/water-ferns": (url) => (url.includes("confirm=") ? "edited" : "edit question") });
+  const m = await mount(h(RuleForm, { rule: "water-ferns" }));
+  const line = () => m.box.querySelector(".ui-rule-form-changed");
+  assert.equal(line(), null, "nothing changed yet");
+  const status = m.box.querySelector(".ui-rule-form-all [role=status]");
+  assert.equal(status.getAttribute("aria-live"), "polite", "the line's box is there before it, so its coming is told");
+  await type(m.box.querySelector("#rule-act-1-text"), "Bed 3 was watered: check it now");
+  assert.equal(line().textContent, "Changed: the text of action 2 (was “Bed 3 was watered”).");
+  assert.equal(line().parentElement, status);
+  await type(m.box.querySelector("#rule-description"), "Water the ferns");
+  await click(button(m.box, "+ event"));
+  assert.equal(line().textContent, "Changed: the description (was “Water the ferns when a bed dries out”), the actions, 3 (were 2).");
+  await click(m.box.querySelector("[aria-label='Remove action 3']"));
+  await type(m.box.querySelector("#rule-description"), shown.spec.description);
+  await submit(form(m.box));
+  await yes(m.box, "Save the rule");
+  assert.equal(line(), null, "the rule saved is the one it compares with");
+  m.done();
+});
+
+test("a new rule has no Changed line", async () => {
+  routes({ "GET /api/rule-menu": "menu" });
+  const m = await mount(h(RuleForm, {}));
+  await type(m.box.querySelector("#rule-description"), "Tell the owner at dusk");
+  assert.equal(m.box.querySelector(".ui-rule-form-changed"), null);
+  m.done();
+});
+
+test("a typed Other… field name another row has is not written over it: the form says the name is used", async () => {
+  const sent = routes({ ...reads, "PUT /api/rules/water-ferns": (url) => (url.includes("confirm=") ? "edited" : "edit question") });
+  const m = await mount(h(RuleForm, { rule: "water-ferns" }));
+  await click(button(m.box, "+ only when…"));
+  await choose(m.box.querySelector("#rule-cond-1"), "\u0001other");
+  await type(m.box.querySelector("#rule-cond-1-own"), "plant");
+  assert.equal(m.box.querySelectorAll(".ui-rule-form-conds > .ui-rule-form-row").length, 2, "the two rows stay");
+  assert.equal(m.box.querySelector("#rule-cond-1-own").value, "plant", "the row keeps what was typed");
+  assert.equal(m.box.querySelector("#rule-cond-1-used").textContent, "The name plant is already used by condition 1; give this one another.");
+  assert.equal(m.box.querySelector("#rule-cond-0-value").value, "fern", "the other row keeps its value");
+  await type(m.box.querySelector("#rule-cond-1-own"), "plants");
+  assert.equal(m.box.querySelector("#rule-cond-1-used"), null);
+  await submit(form(m.box));
+  await yes(m.box, "Save the rule");
+  assert.deepEqual(sentRule(sent).spec.when.data, { plant: "fern", plants: "" });
+  m.done();
+});
+
+test("a name typed letter by letter that another row has is held: none of it reaches the rule, Save waits with why, and the hold stays over other edits", async () => {
+  const sent = routes({ ...reads, "PUT /api/rules/water-ferns": (url) => (url.includes("confirm=") ? "edited" : "edit question") });
+  const m = await mount(h(RuleForm, { rule: "water-ferns" }));
+  await click(button(m.box, "+ only when…"));
+  await choose(m.box.querySelector("#rule-cond-1"), "\u0001other");
+  for (const typed of ["p", "pl", "pla", "plan", "plant"]) await type(m.box.querySelector("#rule-cond-1-own"), typed);
+  const save = button(m.box, "Save");
+  assert.equal(save.disabled, true, "Save waits while a name is held");
+  assert.equal(m.box.querySelector("#" + save.getAttribute("aria-describedby")).textContent, "Save waits: condition 2 needs a name no other condition has.");
+  await submit(form(m.box));
+  assert.deepEqual(changes(sent), [], "Enter sends nothing either");
+  await type(m.box.querySelector("#rule-cond-1-value"), "fern");
+  await type(m.box.querySelector("#rule-description"), "Water the ferns");
+  assert.equal(m.box.querySelector("#rule-cond-1-own").value, "plant", "the row keeps what was typed over other edits");
+  assert.match(m.box.querySelector("#rule-cond-1-used").textContent, /The name plant is already used by condition 1/);
+  assert.equal(button(m.box, "Save").disabled, true);
+  await click(tab(m.box, "YAML"));
+  assert.equal(m.box.querySelector("form.ui-config-form button[type=submit]").disabled, true, "the YAML tab's Save waits too");
+  await click(tab(m.box, "Form"));
+  await type(m.box.querySelector("#rule-cond-1-own"), "plants");
+  assert.equal(m.box.querySelector("#rule-cond-1-used"), null);
+  assert.equal(button(m.box, "Save").disabled, false);
+  await submit(form(m.box));
+  await yes(m.box, "Save the rule");
+  assert.deepEqual(sentRule(sent).spec.when.data, { plant: "fern", plants: "fern" });
+  m.done();
+});
+
+test("a held name is written once the row that had it takes another", async () => {
+  routes(reads);
+  const m = await mount(h(RuleForm, { rule: "water-ferns" }));
+  await click(button(m.box, "+ only when…"));
+  await choose(m.box.querySelector("#rule-cond-1"), "\u0001other");
+  await type(m.box.querySelector("#rule-cond-1-own"), "plant");
+  await choose(m.box.querySelector("#rule-cond-0"), "shaded");
+  assert.equal(m.box.querySelector("#rule-cond-1-used"), null);
+  assert.equal(button(m.box, "Save").disabled, false);
+  await click(tab(m.box, "YAML"));
+  assert.deepEqual(parse(m.box.querySelector("textarea").value).spec.when.data, { shaded: "", plant: "" });
+  m.done();
+});
+
+test("the Changed line says what an empty or a non-text value was: empty, or as YAML", async () => {
+  routes(reads);
+  const m = await mount(h(RuleForm, { rule: "water-ferns" }));
+  const line = () => m.box.querySelector(".ui-rule-form-changed").textContent;
+  await type(m.box.querySelector("#rule-act-0-arg-1"), "bed-4");
+  assert.equal(line(), "Changed: the arguments of action 1 (was “[ water, bed-3 ]”).");
+  await type(m.box.querySelector("#rule-act-0-arg-1"), "bed-3");
+  await type(m.box.querySelector("#rule-description"), "");
+  await type(m.box.querySelector("#rule-description"), "Water the ferns");
+  assert.equal(line(), "Changed: the description (was “Water the ferns when a bed dries out”).");
+  m.done();
+  const blank = structuredClone(answers.rule);
+  blank.body.data.rule.spec.description = "";
+  answers["rule no description"] = blank;
+  routes({ ...reads, "GET /api/rules/water-ferns": "rule no description" });
+  const n = await mount(h(RuleForm, { rule: "water-ferns" }));
+  await type(n.box.querySelector("#rule-description"), "Water the ferns");
+  assert.equal(n.box.querySelector(".ui-rule-form-changed").textContent, "Changed: the description (was empty).");
+  delete answers["rule no description"];
+  n.done();
 });

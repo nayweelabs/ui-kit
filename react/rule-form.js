@@ -30,9 +30,9 @@ function Text({ id, label, sr, value, onChange, readOnly, placeholder, hint, typ
 }
 
 // Pick is a list from the menu with Other…: options are [{ value, label }], the label shown and the value written. A value not on the list, or Other… picked, is typed in a field of its own;
-// with no list at all it is only that field. hint, under it, says what is written; sr is as Text's.
+// with no list at all it is only that field. hint, under it, says what is written; sr is as Text's; otherLabel, when given, is what Other… reads.
 // typed is the value this Pick last wrote from Other… or its own field: while the value is still that, it stays typed, so a value from outside (a row removed or moved) is drawn as it is.
-function Pick({ id, label, sr, value, options, onChange, placeholder, hint }) {
+function Pick({ id, label, sr, value, options, onChange, placeholder, hint, otherLabel = "Other…" }) {
   const listed = options.some((o) => o.value === value);
   const [typed, setTyped] = useState(null);
   const own = (!!value && !listed) || typed === value;
@@ -43,7 +43,7 @@ function Pick({ id, label, sr, value, options, onChange, placeholder, hint }) {
       onChange: (e) => { const v = e.target.value; write(v === other ? "" : v, v === other); } },
       !own && !value ? h("option", { value: "", disabled: true }, "Choose…") : null,
       options.map((o) => h("option", { key: o.value, value: o.value }, o.label)),
-      h("option", { value: other }, "Other…")),
+      h("option", { value: other }, otherLabel)),
     own ? h("div", { className: "ui-input" }, h("input", { id: id + "-own", "aria-label": label + (sr || "") + ", typed", value, placeholder, spellCheck: false, autoComplete: "off", autoCapitalize: "off",
       onChange: (e) => write(e.target.value, true) })) : null,
     hint ? h("span", { className: "ui-hint", id: id + "-hint" }, hint) : null);
@@ -97,11 +97,27 @@ function Given({ id, source, menus, set }) {
 
 // Conditions is WHEN's data: each field (from the menu's fields of the event, or Other…) and the value it must equal. Rows keep the data's order; a field is renamed in place.
 // A row's list leaves out the fields other rows use, and the fields of a list or an object, which a note sends to the YAML tab. A field picked starts its value afresh when the value it had is not of its type.
-// focus(id) is the form's: after Remove, + only when… takes the focus.
-function Conditions({ id, data, fields, set, focus }) {
+// A name typed for a row that another row already has is not written, as the data would hold one field for both: the row keeps it, says the name is used, and the form's Save waits.
+// held is the form's { [row]: name }, the names so held, and hold(held) sets it; a held name is written once no other row has it. focus(id) is the form's: after Remove, + only when… takes the focus.
+function Conditions({ id, data, fields, set, focus, held, hold }) {
   const rows = Object.entries(data || {});
-  const put = (list) => set(list.length ? Object.fromEntries(list) : undefined);
+  const usedBy = (name, i, list = rows) => (name ? list.findIndex(([o], j) => j !== i && o === name) : -1);
   const typeOf = (name) => (fields.find((x) => x.name === name) || {}).type;
+  // named is row r under name, its value kept when it is of the field's type, else started afresh.
+  const named = (name, r) => [name, !typeOf(name) || fits(typeOf(name), r[1]) ? r[1] : ""];
+  // put writes the rows with each name in keep (the rows held, as they are after this change) that they leave free; the others stay held.
+  const put = (list, keep = held) => {
+    const still = {};
+    Object.entries(keep).forEach(([at, name]) => {
+      const i = Number(at);
+      if (i >= list.length) return;
+      if (usedBy(name, i, list) >= 0) still[i] = name;
+      else list = list.map((r, j) => (j === i ? named(name, r) : r));
+    });
+    hold(still);
+    set(list.length ? Object.fromEntries(list) : undefined);
+  };
+  const without = (i) => Object.fromEntries(Object.entries(held).filter(([at]) => Number(at) !== i));
   const yamlOnly = fields.filter((f) => listOrObject(f.type)).map((f) => f.name);
   return h("div", { className: "ui-rule-form-conds" },
     rows.map(([k, v], i) => {
@@ -109,10 +125,15 @@ function Conditions({ id, data, fields, set, focus }) {
       const type = t && fits(t, v) ? t : kindOf(v);
       const options = fields.filter((f) => f.name === k || (!listOrObject(f.type) && !rows.some(([o], j) => j !== i && o === f.name))).map((f) => ({ value: f.name, label: f.name + " · " + f.description }));
       const sr = " of condition " + (i + 1);
+      const mine = held[i] ?? null;
+      const rename = (name) => (usedBy(name, i) >= 0 ? put(rows, { ...held, [i]: name }) : put(rows.map((r, j) => (j === i ? named(name, r) : r)), without(i)));
+      // Removing a row moves the names held below it up one.
+      const drop = () => put(rows.filter((_, j) => j !== i), Object.fromEntries(Object.entries(without(i)).map(([at, name]) => [Number(at) > i ? Number(at) - 1 : at, name])));
       return h("div", { className: "ui-rule-form-row", key: i },
-        h(Pick, { id: id + "-cond-" + i, label: "Field", sr, value: k, options, onChange: (name) => put(rows.map((r, j) => (j === i ? [name, !typeOf(name) || fits(typeOf(name), r[1]) ? r[1] : ""] : r))) }),
+        h(Pick, { id: id + "-cond-" + i, label: "Field", sr, value: mine ?? k, options, onChange: rename }),
         h(Value, { id: id + "-cond-" + i + "-value", label: "is", sr, type, value: v, onChange: (val) => put(rows.map((r, j) => (j === i ? [r[0], val] : r))) }),
-        h(Button, { size: "sm", variant: "quiet", label: "Remove", "aria-label": "Remove the condition on " + (k || "a field"), onClick: () => { put(rows.filter((_, j) => j !== i)); focus(id + "-cond-add"); } }));
+        h(Button, { size: "sm", variant: "quiet", label: "Remove", "aria-label": "Remove the condition on " + (k || "a field"), onClick: () => { drop(); focus(id + "-cond-add"); } }),
+        mine !== null ? h("p", { className: "ui-rule-form-note", id: id + "-cond-" + i + "-used", role: "alert" }, "The name " + mine + " is already used by condition " + (usedBy(mine, i) + 1) + "; give this one another.") : null);
     }),
     yamlOnly.length ? h("p", { className: "ui-rule-form-note" }, "A condition on " + yamlOnly.join(" or ") + ", a list or an object, is written on the YAML tab.") : null,
     h("div", null, h(Button, { size: "sm", id: id + "-cond-add", label: "+ only when…", disabled: rows.some(([k]) => !k), onClick: () => put([...rows, ["", ""]]) })));
@@ -132,7 +153,7 @@ function Action({ id, n, action: a, menu, set, remove, up, focus }) {
     const args = a.run.args || [];
     const run = (fn) => set({ run: fn({ ...a.run }) });
     body = h(Fragment, null,
-      h(Pick, { id: id + "-program", label: "Command", value: a.run.program, options: menu.commands.map((c) => ({ value: c.program, label: c.name })), onChange: (v) => run((r) => ({ ...r, program: v })),
+      h(Pick, { id: id + "-program", label: "Command", value: a.run.program, options: menu.commands.map((c) => ({ value: c.program, label: c.name })), onChange: (v) => run((r) => ({ ...r, program: v })), otherLabel: "Other program… (Advanced)",
         hint: a.run.program ? h(Fragment, null, "Runs: ", h("code", null, [a.run.program, ...args].join(" "))) : null }),
       h("div", { className: "ui-rule-form-args" },
         args.map((v, i) => h("div", { className: "ui-rule-form-row", key: i },
@@ -157,12 +178,45 @@ function Action({ id, n, action: a, menu, set, remove, up, focus }) {
     body);
 }
 
+// sorted is a value with its objects' keys in order, so two values that hold the same compare the same whatever order their keys were written in.
+const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
+// same says whether two rules, or two parts of them, hold the same, the order of keys aside.
+const same = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+// was is what a value was, for the Changed line: a text quoted, "empty" for an empty one, any other value as YAML on one line, each cut short; a field the rule did not have says nothing.
+const was = (v) => {
+  if (v === undefined) return "";
+  if (v === "") return " (was empty)";
+  const t = typeof v === "string" ? v : stringify(v, { collectionStyle: "flow" }).trim();
+  return " (was “" + (t.length > 40 ? t.slice(0, 39) + "…" : t) + "”)";
+};
+// words are the form's words for an action's fields, as the Changed line names them.
+const words = { program: "command", args: "arguments", env: "environment", type: "event", data: "data", to: "place", text: "text" };
+// changed is the Changed line's parts: what the rule now differs in from the rule before, in the form's words, such as "the text of action 2 (was …)". Display only: it compares, it checks nothing.
+function changed(before, now) {
+  if (same(before, now)) return [];
+  const out = [];
+  [["the name", (r) => r.metadata.id], ["the description", (r) => r.spec.description], ["the source", (r) => r.spec.given.source], ["the event", (r) => r.spec.when.event]]
+    .forEach(([what, get]) => { if (!same(get(before), get(now))) out.push(what + was(get(before))); });
+  if (!same(before.spec.when.data, now.spec.when.data)) out.push("the conditions");
+  const [a, b] = [before.spec.then || [], now.spec.then || []];
+  if (a.length !== b.length) out.push("the actions, " + b.length + " (were " + a.length + ")");
+  else a.forEach((x, i) => {
+    const [kx, ky] = [kinds.find(([k]) => x[k]), kinds.find(([k]) => b[i][k])];
+    if (!kx || !ky || kx !== ky) { if (!same(x, b[i])) out.push("action " + (i + 1) + (kx ? " (was " + kx[1] + ")" : "")); return; }
+    const [p, q] = [x[kx[0]], b[i][kx[0]]];
+    [...new Set([...Object.keys(p), ...Object.keys(q)])].forEach((f) => { if (!same(p[f], q[f])) out.push("the " + (words[f] || f) + " of action " + (i + 1) + was(p[f])); });
+  });
+  return out.length ? out : ["the rule"];
+}
+
 // empty is the menu of a product with none: no lists, so every pick is typed.
 const empty = { noun: "thing", things: [], events: [], commands: [], notifyTo: [] };
 
 // RuleForm is the Edit rule (or New rule) page's body. rule is the id of the rule to change, read from GET /api/rules/{id}; without it the form makes a new one.
-// The Form tab and the YAML tab change the same rule: the YAML tab opens on the rule as the form holds it, and while it holds changes not saved the form waits for them to be saved or cancelled.
-// Save writes the whole rule as JSON, POST /api/rules for a new one (asked as create) or PUT /api/rules/{id} (asked as edit); Delete is DELETE /api/rules/{id} (asked as delete). A refused save shows each problem and nothing is written.
+// The Form tab and the YAML tab change the same rule: the YAML tab opens on the rule's file text while the form holds the rule as read (comments and order kept), else on the form's rule as YAML,
+// and while it holds changes not saved the form waits for them to be saved or cancelled. Editing a rule, a Changed line says what the form's rule differs in from the rule as read or last saved.
+// Save sends the rule's text, { text } (rule-kit/v1 rule-save): the YAML tab's as written, the form's as that text or as YAML, POST /api/rules for a new one (asked as create) or PUT /api/rules/{id} (asked as edit);
+// Delete is DELETE /api/rules/{id} (asked as delete). A refused save shows each problem and nothing is written.
 // onSaved and onDeleted get what rule-kit answers (RuleSaved, RuleDeleted). tryIt, when the product gives it, is Try it out with the rule as the form holds it: the product decides on what it runs, a practice copy or the real thing.
 // schemas is the YAML tab's schema route, as the YamlEditor takes it. When GET /api/commands says rule create, rule edit or rule delete is CLI only (commands, when given, is that answer's data),
 // its Save or Delete is disabled and a line says to run it in a terminal, as the kit's other writing parts do (ADR-S04). Try it out waits while the YAML tab holds changes not saved.
@@ -173,6 +227,10 @@ export function RuleForm({ id = "rule", rule: ruleId, schemas, onSaved, onDelete
   const [menu, setMenu] = useState(null);
   const [draft, setDraft] = useState(null);
   const [stored, setStored] = useState(ruleId ? { id: ruleId, file: "" } : null);
+  // kept is the rule as read or last saved and its file's text, which the Changed line and the YAML tab start from; a new rule not yet saved has none.
+  const [kept, setKept] = useState(null);
+  // held is the condition names typed that another condition has, by row, which Conditions holds out of the rule; Save waits while there is one.
+  const [held, setHeld] = useState({});
   const [tab, setTab] = useState("form");
   const [yamlDirty, setYamlDirty] = useState(false);
   const [problems, setProblems] = useState([]);
@@ -194,7 +252,11 @@ export function RuleForm({ id = "rule", rule: ruleId, schemas, onSaved, onDelete
   useEffect(() => {
     if (read && read.data) {
       setDraft(read.data.rule);
-      if (ruleId) setStored({ id: ruleId, file: read.data.file });
+      setHeld({});
+      if (ruleId) {
+        setStored({ id: ruleId, file: read.data.file });
+        setKept({ rule: read.data.rule, text: read.data.text });
+      }
     }
   }, [read]);
   const title = stored ? stored.id : "New rule";
@@ -216,30 +278,40 @@ export function RuleForm({ id = "rule", rule: ruleId, schemas, onSaved, onDelete
   const saveCmd = stored ? "rule edit" : "rule create";
   const deleteCmd = "rule delete";
   const saveOff = cli.commands.includes(saveCmd);
+  // waits is the first condition whose name is held, as a number from 1, which Save waits for; 0 when none is.
+  const waits = Object.keys(held).length ? Math.min(...Object.keys(held).map(Number)) + 1 : 0;
+  const waitLine = (lineId) => h("p", { className: "ui-rule-form-note", id: lineId }, "Save waits: condition " + waits + " needs a name no other condition has.");
   const deleteOff = cli.commands.includes(deleteCmd);
-  const save = async (rule) => {
+  // text is the rule's file text as the form holds it: the text as read or saved while the rule is still that one, else the form's rule as YAML.
+  const text = kept && kept.text && same(draft, kept.rule) ? kept.text : stringify(draft);
+  // save sends the rule's text, named name in the Question; once written, that text is the rule's.
+  const save = async (text, name) => {
     setProblems([]);
+    const body = JSON.stringify({ text });
     const got = await send(stored
-      ? { key: "save", url: ruleRoutes.rules + "/" + encodeURIComponent(stored.id), method: "PUT", body: JSON.stringify(rule), label: "Save the rule", name: stored.id }
-      : { key: "save", url: ruleRoutes.rules, method: "POST", body: JSON.stringify(rule), label: "Create the rule", name: rule && rule.metadata ? rule.metadata.id : "" }, saveCmd);
+      ? { key: "save", url: ruleRoutes.rules + "/" + encodeURIComponent(stored.id), method: "PUT", body, label: "Save the rule", name: stored.id }
+      : { key: "save", url: ruleRoutes.rules, method: "POST", body, label: "Create the rule", name }, saveCmd);
     if (got.refused) setProblems((got.refused.errors || []).length ? got.refused.errors.map((p) => p.detail || got.refused.problem) : [got.refused.problem]);
     if (got.data) {
       setSaved(true);
       setDraft(got.data.rule);
+      setKept({ rule: got.data.rule, text });
       setStored({ id: got.data.rule.metadata.id, file: got.data.file });
       if (onSaved) onSaved(got.data);
     }
     return got;
   };
-  // saveYaml is the YAML tab's save: its text read as the rule and saved as the form saves; the answer is the YamlEditor's (the text saved, the problems refused, or a problem).
+  // saveYaml is the YAML tab's save: its text sent as written. It is read here only for the rule's name, which the Question names; a text it cannot read is sent all the same, unnamed,
+  // as reading the rule is rule-kit's, which refuses what it cannot read (G-STACK-7). The answer is the YamlEditor's (the text saved, the problems refused, or a problem).
   const saveYaml = async (text) => {
-    let rule;
+    let name = "";
     try {
-      rule = parse(text);
-    } catch (err) {
-      return { problem: "The YAML cannot be read: " + err.message };
+      const rule = parse(text);
+      if (rule && rule.metadata && typeof rule.metadata.id === "string") name = rule.metadata.id;
+    } catch {
+      name = "";
     }
-    const got = await save(rule);
+    const got = await save(text, name);
     if (got.data) return { text };
     if (got.refused) return (got.refused.errors || []).length ? { errors: got.refused.errors } : { problem: got.refused.problem };
   };
@@ -253,7 +325,8 @@ export function RuleForm({ id = "rule", rule: ruleId, schemas, onSaved, onDelete
     }
   };
   const spec = draft.spec;
-  const form = h("form", { className: "ui-rule-form-body", hidden: tab !== "form", "aria-busy": gate.busy ? "true" : undefined, onSubmit: (e) => { e.preventDefault(); if (!saveOff) save(draft); } },
+  const changes = kept ? changed(kept.rule, draft) : [];
+  const form = h("form", { className: "ui-rule-form-body", hidden: tab !== "form", "aria-busy": gate.busy ? "true" : undefined, onSubmit: (e) => { e.preventDefault(); if (!saveOff && !waits) save(text, draft.metadata.id); } },
     menu.problem ? h(Notice, { tone: "warn", title: "Can’t read the lists", text: menu.problem + "; type each value in." }) : null,
     yamlDirty ? h(Notice, { tone: "warn", title: "The YAML tab holds changes not saved", text: "Save them there, or cancel them, to change the rule here." }) : null,
     h("fieldset", { className: "ui-rule-form-all", disabled: yamlDirty },
@@ -266,22 +339,27 @@ export function RuleForm({ id = "rule", rule: ruleId, schemas, onSaved, onDelete
       h("fieldset", { className: "ui-rule-form-sec" }, h("legend", null, "When · the event that fires it"),
         h(Pick, { id: id + "-event", label: "Event", value: spec.when.event, options: m.events.map((e) => ({ value: e.type, label: e.name })), onChange: (v) => edit((r) => { r.spec.when.event = v; }),
           hint: spec.when.event ? h(Fragment, null, "In the file: ", h("code", null, spec.when.event)) : null }),
-        h(Conditions, { id, data: spec.when.data, fields: event ? event.data : [], focus, set: (v) => edit((r) => { if (v) r.spec.when.data = v; else delete r.spec.when.data; }) })),
+        h(Conditions, { id, data: spec.when.data, fields: event ? event.data : [], focus, held, hold: setHeld, set: (v) => edit((r) => { if (v) r.spec.when.data = v; else delete r.spec.when.data; }) })),
       h("fieldset", { className: "ui-rule-form-sec" }, h("legend", null, "Then · the actions, in order"),
         h("ol", { className: "ui-rule-form-acts" }, spec.then.map((a, i) => h(Action, { key: i, id: id + "-act-" + i, n: i + 1, action: a, menu: m, focus,
           set: (v) => edit((r) => { r.spec.then[i] = v; }),
           remove: () => { edit((r) => { r.spec.then.splice(i, 1); }); focus(id + "-add-run"); },
           up: i ? () => edit((r) => { r.spec.then.splice(i - 1, 2, r.spec.then[i], r.spec.then[i - 1]); }) : null }))),
         h("div", { className: "ui-rule-form-tools" }, kinds.map(([k, , start]) => h(Button, { key: k, id: id + "-add-" + k, size: "sm", label: "+ " + (k === "notify" ? "tell" : k), onClick: () => edit((r) => { r.spec.then.push(start()); }) })))),
+      // The Changed line's box is there while editing, so a screen reader is told when the line comes or changes.
+      stored && kept ? h("div", { role: "status", "aria-live": "polite" }, changes.length ? h("p", { className: "ui-rule-form-note ui-rule-form-changed" }, "Changed: " + changes.join(", ") + ".") : null) : null,
       problems.length ? h("div", { className: "ui-rule-form-problems" }, problems.map((p, i) => h(Fragment, { key: i }, said(p)))) : null,
-      h("div", { className: "ui-rule-form-tools" }, h(Button, { type: "submit", variant: "primary", label: stored ? "Save" : "Create", busy: gate.busy === "save", disabled: saveOff, "aria-describedby": saveOff ? id + "-cli-save" : undefined }),
+      h("div", { className: "ui-rule-form-tools" }, h(Button, { type: "submit", variant: "primary", label: stored ? "Save" : "Create", busy: gate.busy === "save", disabled: saveOff || !!waits,
+          "aria-describedby": [saveOff ? id + "-cli-save" : "", waits ? id + "-waits" : ""].filter(Boolean).join(" ") || undefined }),
         stored ? h(Button, { variant: "danger", label: "Delete", busy: gate.busy === "delete", disabled: deleteOff, "aria-describedby": deleteOff ? id + "-cli-delete" : undefined, onClick: remove }) : null),
       saveOff ? h(CliOnly, { id: id + "-cli-save", cli, cmd: saveCmd }) : null,
+      waits ? waitLine(id + "-waits") : null,
       stored && deleteOff ? h(CliOnly, { id: id + "-cli-delete", cli, cmd: deleteCmd }) : null));
   // The YAML tab is drawn while it is shown, and kept while it holds changes not saved, so they are not lost on the Form tab.
   const yaml = tab === "yaml" || yamlDirty ? h("div", { hidden: tab !== "yaml" }, h(YamlEditor, { id: id + "-yaml", title: stored && stored.file ? stored.file : "New rule", path: stored ? stored.file : undefined,
-    name: stored && stored.file ? stored.file.replace(/^.*\//, "") : "the rule", what: "the rule", text: stringify(draft), schemas, form: false, onSave: saveYaml, busy: !!gate.busy, onDirty: setYamlDirty,
-    saveOff: saveOff ? id + "-yaml-cli" : undefined, after: saveOff ? h(CliOnly, { id: id + "-yaml-cli", cli, cmd: saveCmd }) : null })) : null;
+    name: stored && stored.file ? stored.file.replace(/^.*\//, "") : "the rule", what: "the rule", text, schemas, form: false, onSave: saveYaml, busy: !!gate.busy, onDirty: setYamlDirty,
+    saveOff: saveOff ? id + "-yaml-cli" : waits ? id + "-yaml-waits" : undefined,
+    after: saveOff ? h(CliOnly, { id: id + "-yaml-cli", cli, cmd: saveCmd }) : waits ? waitLine(id + "-yaml-waits") : null })) : null;
   const tabs = [["form", "Form"], ["yaml", "YAML"]];
   return section(head(stored ? stored.file : ""),
     h(Tabs, { label: "Rule", items: tabs.map(([v, label]) => ({ label, id: id + "-" + v + "-tab", panel: tab === v ? id + "-panel" : undefined, selected: tab === v, value: v })), onSelect: (t) => setTab(t.value) }),
