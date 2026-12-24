@@ -1,12 +1,14 @@
 // Thin React wrappers over the kit's classes. Plain ES modules with createElement, so consumers need no build step;
 // types are in index.d.ts. Each wrapper draws the same markup as the Go partial of the same name; kit.css does the rest.
 import { Component, createElement as h, Fragment, useEffect, useId, useRef, useState } from "react";
-import { Button, Dialog, editorHead, problemOf, said, useModal } from "./parts.js";
+import { Button, Dialog, editorHead, problemOf, said, useGate, useModal } from "./parts.js";
 import { fetchCheck, fetchSchema, YamlEditor } from "./yaml-editor.js";
+import { readRules, ruleRoutes, RulesPanel } from "./rules-panel.js";
 import { EventsConsole, eventRow, logRow, openStream } from "./events-console.js";
 
 export { Button, Dialog };
 export { fetchCheck, fetchSchema, YamlEditor };
+export { readRules, ruleRoutes, RulesPanel };
 export { EventsConsole, eventRow, logRow, openStream };
 
 const cx = (...names) => names.filter(Boolean).join(" ");
@@ -247,11 +249,23 @@ export function Toolbar({ search, filters = [], clear, count, view, onView, prim
     primary ? h(Button, primary) : null);
 }
 
+// Tabs moves with the arrow keys, Home and End, as a tablist does: the tab reached gets focus and, when it is no link, is selected (onSelect). It stops the key there, so kit.js does not move the tabs again.
 export function Tabs({ label, items = [], onSelect }) {
-  return h("div", { className: "ui-tabs", role: "tablist", "aria-label": label },
+  const onKey = (e) => {
+    const at = Math.max(0, items.findIndex((t) => t.selected));
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: items.length - 1 }[e.key];
+    if (to === undefined || !items.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const i = (to + items.length) % items.length;
+    const tab = e.currentTarget.querySelectorAll("[role=tab]")[i];
+    if (tab) tab.focus();
+    if (!items[i].href && onSelect) onSelect(items[i]);
+  };
+  return h("div", { className: "ui-tabs", role: "tablist", "aria-label": label, onKeyDown: onKey },
     items.map((t) => t.href
-      ? h("a", { key: t.label, className: "ui-tab", role: "tab", href: t.href, "aria-selected": String(!!t.selected), "aria-current": t.selected ? "page" : undefined, tabIndex: t.selected ? undefined : -1 }, t.label, t.count ? h(Fragment, null, " ", h(Count, t.count)) : null)
-      : h("button", { key: t.label, className: "ui-tab", role: "tab", type: "button", "aria-controls": t.panel, "aria-selected": String(!!t.selected), tabIndex: t.selected ? undefined : -1, onClick: () => onSelect && onSelect(t) }, t.label, t.count ? h(Fragment, null, " ", h(Count, t.count)) : null)));
+      ? h("a", { key: t.label, id: t.id, className: "ui-tab", role: "tab", href: t.href, "aria-selected": String(!!t.selected), "aria-current": t.selected ? "page" : undefined, tabIndex: t.selected ? undefined : -1 }, t.label, t.count ? h(Fragment, null, " ", h(Count, t.count)) : null)
+      : h("button", { key: t.label, id: t.id, className: "ui-tab", role: "tab", type: "button", "aria-controls": t.panel, "aria-selected": String(!!t.selected), tabIndex: t.selected ? undefined : -1, onClick: () => onSelect && onSelect(t) }, t.label, t.count ? h(Fragment, null, " ", h(Count, t.count)) : null)));
 }
 
 export function Crumb({ items = [] }) {
@@ -374,23 +388,6 @@ function featureWhy(f) {
   return byWords[f.by] || f.by;
 }
 
-// postGated posts (or sends with method, such as the config file's PUT) to a route behind serve's confirm gate (mankit's feature switches, license add and config door) and reads the answer: a 428 Question ({ question }),
-// a problem's detail with its status and the answer's errors ({ problem, status, errors }, such as refused feature_locked) or the answer that went through ({ data }); confirm is the Question's id, sent with the yes, and body, when given, goes as JSON.
-async function postGated(url, confirm, body, method = "POST", remember = false) {
-  let res;
-  const headers = { Accept: "application/json" };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  try {
-    res = await fetch(confirm ? url + (url.includes("?") ? "&" : "?") + "confirm=" + encodeURIComponent(confirm) + (remember ? "&remember=yes" : "") : url, { method, credentials: "same-origin", headers, body });
-  } catch (err) {
-    return { problem: "The page could not reach the server (" + err.message + ")" };
-  }
-  const answer = await res.json().catch(() => null);
-  if (res.status === 428 && answer && answer.kind === "Question" && answer.data && answer.data.id) return { question: answer.data };
-  if (!res.ok) return { problem: problemOf(res, answer), status: res.status, errors: (answer && answer.errors) || [] };
-  return { data: answer && answer.data };
-}
-
 // readCommands reads GET /api/commands's data (mankit/v4 commands), as kit.js does: the app's command and its commands, each saying whether this machine made it CLI only (ADR-S04),
 // or none when it fails, as on an older server with no such route, so nothing is disabled.
 const noCommands = { command: "", commands: [] };
@@ -419,9 +416,6 @@ function useCliOnly(commands, need) {
   return { data, command: data.command, commands: [...names, ...later], refuse: (cmd) => setLater((l) => (l.includes(cmd) ? l : [...l, cmd])) };
 }
 
-// cliOnlyRefused says whether got, a problem from useGate, is a refusal as CLI only.
-const cliOnlyRefused = (got) => got.status === 403 && got.errors[0] && got.errors[0].reason === "cli_only";
-
 // CliOnly is the line after an action this machine made CLI only, as kit.js draws it: the variable that makes it so, as the answer gives it (cli, useCliOnly's), and run the command, with the app's command before it, in a terminal.
 // id describes the actions it covers.
 const CliOnly = ({ id, cli, cmd }) => {
@@ -430,51 +424,6 @@ const CliOnly = ({ id, cli, cmd }) => {
   return h("p", { className: "ui-cli-only", id }, "CLI only on this machine", variable ? [", as ", h("code", { key: "v" }, variable), " says"] : null, ": run " + (cli.command ? "" : "the app's "),
     h("code", null, cli.command ? cli.command + " " + cmd : cmd), " in a terminal");
 };
-
-// useGate is a part's posts through serve's gate (postGated), as kit.js's post does: send(req) posts req.url with req.body and ignores presses while a post is out (busy is req.key);
-// a Question asks in the kit's Dialog (req.label on the yes, req.name to type for type_name) and posts again with confirm=<its id>; one that names its action and is no change to the system itself
-// offers Remember my answer, which adds remember=yes, so the gate stops asking for that type; a problem is req.refused's to draw when it says so, else its detail is kept to show; req.done gets what went through, and req.cancelled a Question closed without its yes, or a press while a post is out.
-// A refusal as CLI only (403 cli_only) calls req.cliOnly first, so the part marks the action CLI only from then on.
-function useGate(id) {
-  const out = useRef(false);
-  const [busy, setBusy] = useState(null);
-  const [asking, setAsking] = useState(null);
-  const [problem, setProblem] = useState("");
-  const [typed, setTyped] = useState("");
-  const [remembered, setRemembered] = useState(false);
-  const yes = useRef(false);
-  const send = async (req, confirm, remember) => {
-    if (out.current) return req.cancelled && req.cancelled();
-    out.current = true;
-    setBusy(req.key);
-    setProblem("");
-    const got = await postGated(req.url, confirm, req.body, req.method, remember);
-    out.current = false;
-    setBusy(null);
-    if (got.question) {
-      yes.current = false;
-      setTyped("");
-      setRemembered(false);
-      return setAsking({ req, q: got.question });
-    }
-    if (got.problem) {
-      if (req.cliOnly && cliOnlyRefused(got)) req.cliOnly();
-      return req.refused && req.refused(got) ? undefined : setProblem(got.problem);
-    }
-    req.done(got.data);
-  };
-  const name = asking && asking.q.style === "type_name" ? asking.req.name : "";
-  const named = !name || typed.trim() === name;
-  const offer = asking && !!asking.q.action && !asking.q.system;
-  const dialog = asking ? h(Dialog, { id, title: asking.q.detail, open: true, confirm: { label: asking.req.label, variant: "primary", disabled: !named },
-    // A form's yes closes the dialog too, so only a close without it is a no.
-    onClose: () => { if (!yes.current && asking.req.cancelled) asking.req.cancelled(); setAsking(null); },
-    onConfirm: () => { if (!named) return; yes.current = true; send(asking.req, asking.q.id, offer && remembered); } },
-    name ? h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-name" }, "Type ", h("code", null, name), " to go ahead"),
-      h("div", { className: "ui-input" }, h("input", { id: id + "-name", value: typed, onChange: (e) => setTyped(e.target.value), autoComplete: "off", spellCheck: false, autoCapitalize: "off" }))) : null,
-    offer ? h("label", { className: "ui-check" }, h("input", { type: "checkbox", checked: remembered, onChange: (e) => setRemembered(e.target.checked) }), h("span", null, "Remember my answer")) : null) : null;
-  return { send, busy, problem, setProblem, dialog };
-}
 
 // FeatureSwitch is a feature row's on/off switch, drawn from license show's row; a row a license locks (by: license, as the State column says) has a locked switch that says why and can still take focus,
 // and a row this machine holds off (by: env) a greyed one that names its variable, as the row gives it, and posts nothing.
