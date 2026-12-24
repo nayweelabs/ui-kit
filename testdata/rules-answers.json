@@ -1,5 +1,5 @@
 {
- "about": "Made-up answers of rule-kit's routes (contracts rule-kit/v1), by name: status and body, and the Questions serve's gate asks before rule test, create, edit and delete (question/v2). react/rules-panel.test.js and react/rule-form.test.js mock the routes with them, and contracttest holds each body to its schema.",
+ "about": "Made-up answers of rule-kit's routes (contracts rule-kit/v1), by name: status and body, and the Questions serve's gate asks before rule test, create, edit and delete (question/v2). react/rules-panel.test.js and react/rule-form.test.js mock the routes with them, and contracttest holds each body to its schema. requests are bodies the page sends, by name, which the tests check a sent body against and contracttest holds to its schema too.",
  "answers": {
   "rules": {
    "schema": "rule-kit/v1/rule-list.schema.json",
@@ -825,6 +825,89 @@
       "reason": "invalid"
      }
     ]
+   }
+  },
+  "id changed": {
+   "schema": "rule-kit/v1/error.schema.json",
+   "status": 400,
+   "statusText": "Bad Request",
+   "body": {
+    "apiVersion": "naywee/rule-kit/app/v1",
+    "kind": "Error",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": null,
+    "errors": [
+     {
+      "apiVersion": "naywee/contracts/problem/v2",
+      "kind": "Problem",
+      "type": "refused",
+      "detail": "the rule in the request body has id water-roses, not water-ferns; an id never changes once written, so `nw-garden rule create` writes it as a new rule",
+      "reason": "id_changed"
+     }
+    ]
+   }
+  },
+  "bad value": {
+   "schema": "rule-kit/v1/error.schema.json",
+   "status": 400,
+   "statusText": "Bad Request",
+   "body": {
+    "apiVersion": "naywee/rule-kit/app/v1",
+    "kind": "Error",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": null,
+    "errors": [
+     {
+      "apiVersion": "naywee/contracts/problem/v2",
+      "kind": "Problem",
+      "type": "refused",
+      "detail": "the request body: the condition when.data.shaded never matches: its value is empty, which is no boolean, the type of the field shaded of garden.bed.dried, as garden's menu says",
+      "reason": "bad_value"
+     }
+    ]
+   }
+  },
+  "unreadable": {
+   "schema": "rule-kit/v1/error.schema.json",
+   "status": 400,
+   "statusText": "Bad Request",
+   "body": {
+    "apiVersion": "naywee/rule-kit/app/v1",
+    "kind": "Error",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": null,
+    "errors": [
+     {
+      "apiVersion": "naywee/contracts/problem/v2",
+      "kind": "Problem",
+      "type": "refused",
+      "detail": "the request body: unreadable: yaml: line 1: did not find expected node content",
+      "reason": "unreadable"
+     }
+    ]
+   }
+  }
+ },
+ "requests": {
+  "save": {
+   "schema": "rule-kit/v1/rule-save.schema.json",
+   "body": {
+    "text": "apiVersion: naywee/rule-kit/rule/v1\nkind: Rule\nmetadata:\n  id: water-ferns\nspec:\n  description: Water the ferns when a bed dries out\n  given:\n    source: /garden/beds\n  when:\n    event: garden.bed.dried\n    data:\n      plant: fern\n  # Water the bed first, then tell the owner.\n  then:\n    - run:\n        program: garden\n        args: [water, bed-3]\n    - notify:\n        to: owner\n        text: Bed 3 was watered\n"
    }
   }
  }
