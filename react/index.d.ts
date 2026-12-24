@@ -299,7 +299,7 @@ export interface RulesPanelProps {
   /** Button props that open a rule's file in the product's YamlEditor. */
   yamlFor?: (id: string) => ButtonProps | undefined;
 }
-/** A machine's rules (GET /api/rules, ?q= the search, with GET /api/rule-check's refused files), one rule's page with its last run, Test (POST /api/rule-test, through serve's gate) and the run log (GET /api/rule-log?order=newest, ?rule= the rule picked). */
+/** A machine's rules (GET /api/rules, ?q= the search, with GET /api/rule-check's refused files) under the answer's summary line, each with when it last fired or never, one rule's page with its last run (GET /api/rule-log?rule=<id>&order=newest&limit=1), Test (POST /api/rule-test, through serve's gate) and the run log (GET /api/rule-log?order=newest&limit=50, ?rule= the rule picked). */
 export function RulesPanel(props: RulesPanelProps): ReactElement;
 /** One product's lists for the rule form, as GET /api/rule-menu answers them (Menu, by product id): its noun, the things a rule may name, the events with their fields, its commands and where it may tell. */
 export interface RuleMenu {
