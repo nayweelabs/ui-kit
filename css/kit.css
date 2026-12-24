@@ -640,6 +640,7 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-rules-tools,.ui-rules-opens{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-space-2);margin-left:auto}
 .ui-rules-file{font-family:var(--ui-font-data);font-size:var(--ui-text-xs);color:var(--ui-muted);overflow-wrap:anywhere}
 .ui-rules-body{display:grid;gap:var(--ui-space-3);min-width:0}
+.ui-rules-summary{margin:0;font-size:var(--ui-text-sm);color:var(--ui-muted)}
 .ui-rules-id{padding:0;border:0;background:none;color:var(--ui-accent);font-family:var(--ui-font-data);font-size:var(--ui-text-sm);font-weight:600;cursor:pointer;text-align:left}
 .ui-rules-id:hover{text-decoration:underline}
 .ui-rules-id:focus-visible{outline:2px solid var(--ui-ring);outline-offset:2px;border-radius:var(--ui-radius-sm)}

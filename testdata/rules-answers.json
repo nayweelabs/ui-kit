@@ -87,8 +87,8 @@
      ],
      "summary": {
       "rules": 2,
-      "runsToday": 0,
-      "needFix": 0,
+      "runsToday": 1,
+      "needFix": 1,
       "matched": 2
      }
     },
@@ -153,8 +153,8 @@
      ],
      "summary": {
       "rules": 2,
-      "runsToday": 0,
-      "needFix": 0,
+      "runsToday": 1,
+      "needFix": 1,
       "matched": 1
      }
     },
