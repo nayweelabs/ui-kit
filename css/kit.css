@@ -653,6 +653,7 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-rules-does code,.ui-rules-runs code{font-family:var(--ui-font-data);font-size:.92em}
 .ui-rules-acts{display:grid;gap:var(--ui-space-1);margin:0;padding-left:var(--ui-space-5);font-size:var(--ui-text-sm);overflow-wrap:anywhere}
 .ui-rules-err{color:var(--ui-bad)}
+.ui-rules-last{display:grid;gap:var(--ui-space-2);min-width:0}
 .ui-rules-form{display:grid;gap:var(--ui-space-2);min-width:0}
 .ui-rules-form[aria-busy="true"]{cursor:progress;opacity:.6;pointer-events:none}
 .ui-rules-event{display:block;width:100%;min-height:10em;box-sizing:border-box;margin:0;padding:var(--ui-space-2) var(--ui-space-3);border:1px solid var(--ui-rule-strong);border-radius:var(--ui-radius-md);background:var(--ui-surface);color:var(--ui-ink);font-family:var(--ui-font-data);font-size:var(--ui-text-xs);line-height:1.6;tab-size:2;resize:vertical}

@@ -1,0 +1,473 @@
+{
+ "about": "Made-up answers of rule-kit's routes (contracts rule-kit/v1), by name: status and body. react/rules-panel.test.js mocks the routes with them, and contracttest holds each body to its schema.",
+ "answers": {
+  "rules": {
+   "schema": "rule-kit/v1/rule-list.schema.json",
+   "status": 200,
+   "body": {
+    "apiVersion": "naywee/rule-kit/app/v1",
+    "kind": "RuleList",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": [
+     {
+      "rule": {
+       "apiVersion": "naywee/rule-kit/rule/v1",
+       "kind": "Rule",
+       "metadata": {
+        "id": "close-gate"
+       },
+       "spec": {
+        "description": "Close the gate at dusk",
+        "given": {
+         "source": "/garden/gate"
+        },
+        "when": {
+         "event": "garden.dusk.fell"
+        },
+        "then": [
+         {
+          "event": {
+           "type": "garden.gate.closed"
+          }
+         }
+        ]
+       }
+      },
+      "file": "rules/close-gate.yaml",
+      "runs": 0
+     },
+     {
+      "rule": {
+       "apiVersion": "naywee/rule-kit/rule/v1",
+       "kind": "Rule",
+       "metadata": {
+        "id": "water-ferns"
+       },
+       "spec": {
+        "description": "Water the ferns when a bed dries out",
+        "given": {
+         "source": "/garden/beds"
+        },
+        "when": {
+         "event": "garden.bed.dried",
+         "data": {
+          "plant": "fern"
+         }
+        },
+        "then": [
+         {
+          "run": {
+           "program": "garden",
+           "args": [
+            "water",
+            "bed-3"
+           ]
+          }
+         },
+         {
+          "notify": {
+           "to": "owner",
+           "text": "Bed 3 was watered"
+          }
+         }
+        ]
+       }
+      },
+      "file": "rules/water-ferns.yaml",
+      "runs": 2
+     }
+    ],
+    "errors": []
+   }
+  },
+  "rules found": {
+   "schema": "rule-kit/v1/rule-list.schema.json",
+   "status": 200,
+   "body": {
+    "apiVersion": "naywee/rule-kit/app/v1",
+    "kind": "RuleList",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": [
+     {
+      "rule": {
+       "apiVersion": "naywee/rule-kit/rule/v1",
+       "kind": "Rule",
+       "metadata": {
+        "id": "water-ferns"
+       },
+       "spec": {
+        "description": "Water the ferns when a bed dries out",
+        "given": {
+         "source": "/garden/beds"
+        },
+        "when": {
+         "event": "garden.bed.dried",
+         "data": {
+          "plant": "fern"
+         }
+        },
+        "then": [
+         {
+          "run": {
+           "program": "garden",
+           "args": [
+            "water",
+            "bed-3"
+           ]
+          }
+         },
+         {
+          "notify": {
+           "to": "owner",
+           "text": "Bed 3 was watered"
+          }
+         }
+        ]
+       }
+      },
+      "file": "rules/water-ferns.yaml",
+      "runs": 2
+     }
+    ],
+    "errors": []
+   }
+  },
+  "no rules": {
+   "schema": "rule-kit/v1/rule-list.schema.json",
+   "status": 200,
+   "body": {
+    "apiVersion": "naywee/rule-kit/app/v1",
+    "kind": "RuleList",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": [],
+    "errors": []
+   }
+  },
+  "rules off": {
+   "schema": "rule-kit/v1/error.schema.json",
+   "status": 403,
+   "statusText": "Forbidden",
+   "body": {
+    "apiVersion": "naywee/rule-kit/app/v1",
+    "kind": "Error",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": null,
+    "errors": [
+     {
+      "apiVersion": "naywee/contracts/problem/v2",
+      "kind": "Problem",
+      "type": "refused",
+      "detail": "the feature rules is off, so rule list cannot run; `example feature enable rules` switches it on"
+     }
+    ]
+   }
+  },
+  "check refused": {
+   "schema": "rule-kit/v1/error.schema.json",
+   "status": 400,
+   "statusText": "Bad Request",
+   "body": {
+    "apiVersion": "naywee/rule-kit/app/v1",
+    "kind": "Error",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": null,
+    "errors": [
+     {
+      "apiVersion": "naywee/contracts/problem/v2",
+      "kind": "Problem",
+      "type": "refused",
+      "detail": "bad-rule.yaml: spec.then is missing",
+      "reason": "invalid",
+      "at": [
+       {
+        "file": "rules/bad-rule.yaml"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "rule": {
+   "schema": "rule-kit/v1/rule-show.schema.json",
+   "status": 200,
+   "body": {
+    "apiVersion": "naywee/rule-kit/app/v1",
+    "kind": "RuleShow",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": {
+     "rule": {
+      "apiVersion": "naywee/rule-kit/rule/v1",
+      "kind": "Rule",
+      "metadata": {
+       "id": "water-ferns"
+      },
+      "spec": {
+       "description": "Water the ferns when a bed dries out",
+       "given": {
+        "source": "/garden/beds"
+       },
+       "when": {
+        "event": "garden.bed.dried",
+        "data": {
+         "plant": "fern"
+        }
+       },
+       "then": [
+        {
+         "run": {
+          "program": "garden",
+          "args": [
+           "water",
+           "bed-3"
+          ]
+         }
+        },
+        {
+         "notify": {
+          "to": "owner",
+          "text": "Bed 3 was watered"
+         }
+        }
+       ]
+      }
+     },
+     "file": "rules/water-ferns.yaml",
+     "problems": []
+    },
+    "errors": []
+   }
+  },
+  "log": {
+   "schema": "rule-kit/v1/rule-run-list.schema.json",
+   "status": 200,
+   "body": {
+    "apiVersion": "naywee/rule-kit/app/v1",
+    "kind": "RuleRunList",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": [
+     {
+      "apiVersion": "naywee/rule-kit/log/v1",
+      "kind": "RuleRun",
+      "metadata": {
+       "rule": "close-gate",
+       "event": "ev-2"
+      },
+      "spec": {
+       "type": "garden.dusk.fell",
+       "source": "/garden/gate",
+       "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+       "startedAt": "2026-12-01T11:00:00Z",
+       "endedAt": "2026-12-01T11:00:01Z",
+       "actions": [
+        {
+         "event": {
+          "type": "garden.gate.closed",
+          "data": {}
+         },
+         "result": "ok"
+        }
+       ]
+      }
+     },
+     {
+      "apiVersion": "naywee/rule-kit/log/v1",
+      "kind": "RuleRun",
+      "metadata": {
+       "rule": "water-ferns",
+       "event": "ev-1"
+      },
+      "spec": {
+       "type": "garden.bed.dried",
+       "source": "/garden/beds",
+       "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+       "startedAt": "2026-12-01T10:00:00Z",
+       "endedAt": "2026-12-01T10:00:01Z",
+       "actions": [
+        {
+         "run": {
+          "program": "garden",
+          "args": [
+           "water",
+           "bed-3"
+          ]
+         },
+         "result": "dry"
+        },
+        {
+         "notify": {
+          "to": "owner",
+          "text": "Bed 3 was watered"
+         },
+         "result": "failed",
+         "error": {
+          "code": "notify_off"
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "errors": []
+   }
+  },
+  "rule log": {
+   "schema": "rule-kit/v1/rule-run-list.schema.json",
+   "status": 200,
+   "body": {
+    "apiVersion": "naywee/rule-kit/app/v1",
+    "kind": "RuleRunList",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": [
+     {
+      "apiVersion": "naywee/rule-kit/log/v1",
+      "kind": "RuleRun",
+      "metadata": {
+       "rule": "water-ferns",
+       "event": "ev-1"
+      },
+      "spec": {
+       "type": "garden.bed.dried",
+       "source": "/garden/beds",
+       "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+       "startedAt": "2026-12-01T10:00:00Z",
+       "endedAt": "2026-12-01T10:00:01Z",
+       "actions": [
+        {
+         "run": {
+          "program": "garden",
+          "args": [
+           "water",
+           "bed-3"
+          ]
+         },
+         "result": "dry"
+        },
+        {
+         "notify": {
+          "to": "owner",
+          "text": "Bed 3 was watered"
+         },
+         "result": "failed",
+         "error": {
+          "code": "notify_off"
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "errors": []
+   }
+  },
+  "no runs": {
+   "schema": "rule-kit/v1/rule-run-list.schema.json",
+   "status": 200,
+   "body": {
+    "apiVersion": "naywee/rule-kit/app/v1",
+    "kind": "RuleRunList",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": [],
+    "errors": []
+   }
+  },
+  "tested": {
+   "schema": "rule-kit/v1/rule-run-list.schema.json",
+   "status": 200,
+   "body": {
+    "apiVersion": "naywee/rule-kit/app/v1",
+    "kind": "RuleRunList",
+    "source": {
+     "name": "garden",
+     "app": "example",
+     "version": "1.0.0",
+     "contract": "v1"
+    },
+    "data": [
+     {
+      "apiVersion": "naywee/rule-kit/log/v1",
+      "kind": "RuleRun",
+      "metadata": {
+       "rule": "water-ferns",
+       "event": "ev-1"
+      },
+      "spec": {
+       "type": "garden.bed.dried",
+       "source": "/garden/beds",
+       "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+       "startedAt": "2026-12-01T10:00:00Z",
+       "endedAt": "2026-12-01T10:00:01Z",
+       "actions": [
+        {
+         "run": {
+          "program": "garden",
+          "args": [
+           "water",
+           "bed-3"
+          ]
+         },
+         "result": "dry"
+        },
+        {
+         "notify": {
+          "to": "owner",
+          "text": "Bed 3 was watered"
+         },
+         "result": "failed",
+         "error": {
+          "code": "notify_off"
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "errors": []
+   }
+  }
+ }
+}

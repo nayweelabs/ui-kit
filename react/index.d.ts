@@ -276,7 +276,7 @@ export interface RuleAction { run?: { program: string; args?: string[]; env?: Re
 export interface Rule { apiVersion: string; kind: "Rule"; metadata: { id: string }; spec: { description: string; given: { source: string }; when: { event: string; data?: Record<string, unknown> }; then: RuleAction[] } }
 /** One run of a rule, as rule test and rule log answer it (RuleRunList): each action with its result; a run action's env holds only names. */
 export interface RuleRunAction { run?: { program: string; args?: string[]; env?: string[] }; event?: { type: string; data?: Record<string, unknown> }; notify?: { to: string; text: string }; result: "ok" | "failed" | "skipped" | "dry"; error?: { code: string } }
-export interface RuleRun { metadata: { rule: string; event: string }; spec: { type: string; source?: string; traceparent?: string; startedAt: string; endedAt?: string; actions: RuleRunAction[] } }
+export interface RuleRun { apiVersion: string; kind: "RuleRun"; metadata: { rule: string; event: string }; spec: { type: string; source: string; traceparent: string; startedAt: string; endedAt?: string; actions: RuleRunAction[] } }
 /** The routes RulesPanel reads and posts to, as rule-kit's package routes names them. */
 export const ruleRoutes: { rules: string; check: string; test: string; log: string };
 /** Reads a rule-kit route that only reads (no Accept-Contract): { data } when it answers kind, else the problem's words and the answer's problems. */
@@ -294,5 +294,5 @@ export interface RulesPanelProps {
   /** Button props that open a rule's file in the product's YamlEditor. */
   yamlFor?: (id: string) => ButtonProps | undefined;
 }
-/** A machine's rules (GET /api/rules with GET /api/rule-check's refused files), one rule's page, Test (POST /api/rule-test, through serve's gate) and the run log (GET /api/rule-log). */
+/** A machine's rules (GET /api/rules, ?q= the search, with GET /api/rule-check's refused files), one rule's page with its last run, Test (POST /api/rule-test, through serve's gate) and the run log (GET /api/rule-log?order=newest, ?rule= the rule picked). */
 export function RulesPanel(props: RulesPanelProps): ReactElement;

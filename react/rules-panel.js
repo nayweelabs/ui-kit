@@ -2,10 +2,17 @@
 // Its own module, exported by index.js. It draws with the kit's parts from index.js, which imports this file back: only function declarations are taken, and only while drawing, so the cycle is safe.
 import { createElement as h, Fragment, useEffect, useState } from "react";
 import { Button, problemOf, said, useGate } from "./parts.js";
-import { Empty, ErrorBox, Notice, Pill, Table, Tabs } from "./index.js";
+import { Empty, ErrorBox, Notice, Pill, Table, Tabs, Toolbar } from "./index.js";
 
 // The routes, as rule-kit's package routes names them.
 export const ruleRoutes = { rules: "/api/rules", check: "/api/rule-check", test: "/api/rule-test", log: "/api/rule-log" };
+// withQuery is url with each query value that is not empty; rule-kit searches, filters and orders, the page only sends what was typed or picked.
+const withQuery = (url, query) => {
+  const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v));
+  return q.size ? url + "?" + q : url;
+};
+// logOf is the run log's route, always newest first, with only rule's runs when rule is given.
+const logOf = (rule) => withQuery(ruleRoutes.log, { rule, order: "newest" });
 
 // readRules reads url, a rule-kit route that only reads, and gives { data } when it answers kind, else { problem }, the detail of what failed, and { errors }, the answer's problems.
 // It sends no Accept-Contract: the product answers the rule routes in rule-kit's own form, whatever contract it answers in.
@@ -53,11 +60,13 @@ function Runs({ runs }) {
       h(Pill, { tone: resultTone[a.result], label: a.result }), " ", h(What, { action: a }), a.error ? h(Fragment, null, " ", h("code", { className: "ui-rules-err" }, a.error.code)) : null))))));
 }
 
-// RuleList is GET /api/rules's rows, then each rule file GET /api/rule-check refuses, as a row of its own with its problem's detail.
-function RuleList({ open, formFor, yamlFor }) {
-  const list = useRead(ruleRoutes.rules, "RuleList");
+// RuleList is GET /api/rules's rows, ?q= the search when one is typed, then each rule file GET /api/rule-check refuses, as a row of its own with its problem's detail.
+function RuleList({ q, search, open, formFor, yamlFor }) {
+  const list = useRead(withQuery(ruleRoutes.rules, { q }), "RuleList");
   const check = useRead(ruleRoutes.check, "RuleList");
-  if (list && list.problem) return h(ErrorBox, { title: "Can’t read the rules.", cause: list.problem });
+  const toolbar = h(Toolbar, { key: q, search: { name: "q", value: q, label: "Search the rules", placeholder: "Search the rules" }, clear: q ? { onClick: () => search("") } : undefined,
+    onSubmit: (data) => search(String(data.get("q") || "").trim()) });
+  if (list && list.problem) return h(Fragment, null, toolbar, h(ErrorBox, { title: "Can’t read the rules.", cause: list.problem }));
   const refused = check && check.problem ? (check.errors.length ? check.errors.map((p) => ({ error: p.detail || p.title || check.problem })) : [{ error: check.problem }]) : [];
   const rows = ((list && list.data) || []).map((row) => {
     const id = row.rule.metadata.id, spec = row.rule.spec;
@@ -70,13 +79,15 @@ function RuleList({ open, formFor, yamlFor }) {
       { text: opens.length ? h("span", { className: "ui-rules-opens" }, opens.map((b, i) => h(Button, { key: i, size: "sm", ...b }))) : null },
     ] };
   });
-  return h(Table, { label: "Rules", loading: !list, columns: [{ label: "Rule" }, { label: "Event" }, { label: "Description" }, { label: "Runs", num: true }, { label: "Open", hidden: true }],
-    rows: [...rows, ...refused], empty: { title: "No rules yet", text: "A rule is a file in the config folder’s rules/." } });
+  return h(Fragment, null, toolbar, h(Table, { label: "Rules", loading: !list, columns: [{ label: "Rule" }, { label: "Event" }, { label: "Description" }, { label: "Runs", num: true }, { label: "Open", hidden: true }],
+    rows: [...rows, ...refused], empty: q ? { title: "No rule holds “" + q + "”" } : { title: "No rules yet", text: "A rule is a file in the config folder’s rules/." } }));
 }
 
-// RuleView is one rule from GET /api/rules/{id} (RuleShow): GIVEN its source, WHEN its event and the data it must hold, THEN its actions in order, and its problems.
-function RuleView({ id, back, formFor, yamlFor }) {
+// RuleView is one rule from GET /api/rules/{id} (RuleShow): GIVEN its source, WHEN its event and the data it must hold, THEN its actions in order, and its problems;
+// then its effect, last time: the first run GET /api/rule-log?rule=<id>&order=newest answers, and a link to all its runs in the run log (runs).
+function RuleView({ id, back, runs, formFor, yamlFor }) {
   const got = useRead(ruleRoutes.rules + "/" + encodeURIComponent(id), "RuleShow");
+  const log = useRead(logOf(id), "RuleRunList");
   const head = h("div", { className: "ui-rules-head" }, h(Button, { size: "sm", variant: "quiet", label: "All rules", onClick: back }), h("h3", null, id),
     got && got.data ? h("code", { className: "ui-rules-file" }, got.data.file) : null,
     h("span", { className: "ui-rules-opens" }, [formFor && formFor(id), yamlFor && yamlFor(id)].filter(Boolean).map((b, i) => h(Button, { key: i, size: "sm", ...b }))));
@@ -91,10 +102,13 @@ function RuleView({ id, back, formFor, yamlFor }) {
       h("dt", null, "Given"), h("dd", null, "source ", h("code", null, spec.given.source)),
       h("dt", null, "When"), h("dd", null, "event ", h("code", null, spec.when.event),
         data.length ? h("ul", null, data.map(([k, v]) => h("li", { key: k }, h("code", null, k), " is ", h("code", null, JSON.stringify(v))))) : null),
-      h("dt", null, "Then"), h("dd", null, h("ol", { className: "ui-rules-acts" }, spec.then.map((a, i) => h("li", { key: i }, h(What, { action: a })))))));
+      h("dt", null, "Then"), h("dd", null, h("ol", { className: "ui-rules-acts" }, spec.then.map((a, i) => h("li", { key: i }, h(What, { action: a })))))),
+    h("div", { className: "ui-rules-last" }, h("h3", { className: "ui-rules-fires" }, "Its effect, last time"),
+      !log ? null : log.problem ? said(log.problem) : log.data.length ? h(Runs, { runs: log.data.slice(0, 1) }) : h(Empty, { small: true, title: "It has not run yet." }),
+      h("div", null, h(Button, { size: "sm", variant: "quiet", label: "All runs of this rule", onClick: () => runs(id) }))));
 }
 
-// TestView sends a pasted CloudEvent as it is to POST /api/rule-test, through serve's gate as any post: a Question asks in the kit's Dialog. The answer is the runs it would make; nothing runs and nothing is sent.
+// TestView sends a pasted CloudEvent as it is to POST /api/rule-test, through serve's gate: rule-kit asks first as the run type (428), and the Question asks in the kit's Dialog. The answer is the runs it would make; nothing runs and nothing is sent.
 function TestView({ id }) {
   const gate = useGate(id + "-ask");
   const [text, setText] = useState("");
@@ -117,12 +131,19 @@ function TestView({ id }) {
     gate.dialog);
 }
 
-// LogView is GET /api/rule-log's runs, in the order the log gives them.
-function LogView() {
-  const got = useRead(ruleRoutes.log, "RuleRunList");
-  if (!got) return h(Table, { loading: true });
-  if (got.problem) return h(ErrorBox, { title: "Can’t read the run log.", cause: got.problem });
-  return got.data.length ? h(Runs, { runs: got.data }) : h(Empty, { title: "No runs yet", text: "A rule runs when an event it watches for comes in." });
+// LogView is GET /api/rule-log?order=newest's runs, newest first as rule-kit orders them, with ?rule= the rule picked in its filter (rule; pick sets it), whose choices are GET /api/rules's ids.
+function LogView({ rule, pick }) {
+  const got = useRead(logOf(rule), "RuleRunList");
+  const rules = useRead(ruleRoutes.rules, "RuleList");
+  const ids = ((rules && rules.data) || []).map((r) => r.rule.metadata.id);
+  if (rule && !ids.includes(rule)) ids.push(rule);
+  const toolbar = h(Toolbar, { key: rule + ":" + ids.length, filters: [{ name: "rule", label: "Rule", active: !!rule, onChange: (e) => pick(e.target.value),
+    options: [{ value: "", label: "All rules", selected: !rule }, ...ids.map((v) => ({ value: v, label: v, selected: v === rule }))] }], clear: rule ? { onClick: () => pick("") } : undefined });
+  let body;
+  if (!got) body = h(Table, { loading: true });
+  else if (got.problem) body = h(ErrorBox, { title: "Can’t read the run log.", cause: got.problem });
+  else body = got.data.length ? h(Runs, { runs: got.data }) : h(Empty, { title: "No runs yet", text: rule ? "The rule " + rule + " has not run." : "A rule runs when an event it watches for comes in." });
+  return h(Fragment, null, toolbar, body);
 }
 
 const tabs = [["rules", "Rules"], ["test", "Test"], ["log", "Run log"]];
@@ -133,6 +154,8 @@ const tabs = [["rules", "Rules"], ["test", "Test"], ["log", "Run log"]];
 export function RulesPanel({ id = "rules", on, rulesSwitch, create, formFor, yamlFor }) {
   const [tab, setTab] = useState("rules");
   const [rule, setRule] = useState(null);
+  const [q, setQ] = useState("");
+  const [logRule, setLogRule] = useState("");
   const head = h("div", { className: "ui-rules-head" }, h("h2", { className: "ui-section-title" }, "Rules"),
     h("span", { className: "ui-rules-tools" }, rulesSwitch || null, on !== false && create ? h(Button, { size: "sm", variant: "primary", label: "New rule", ...create }) : null));
   if (on === false) {
@@ -141,9 +164,9 @@ export function RulesPanel({ id = "rules", on, rulesSwitch, create, formFor, yam
   }
   let body;
   if (tab === "test") body = h(TestView, { id });
-  else if (tab === "log") body = h(LogView);
-  else if (rule) body = h(RuleView, { id: rule, back: () => setRule(null), formFor, yamlFor });
-  else body = h(RuleList, { open: setRule, formFor, yamlFor });
+  else if (tab === "log") body = h(LogView, { rule: logRule, pick: setLogRule });
+  else if (rule) body = h(RuleView, { id: rule, back: () => setRule(null), runs: (r) => { setLogRule(r); setTab("log"); setRule(null); }, formFor, yamlFor });
+  else body = h(RuleList, { q, search: setQ, open: setRule, formFor, yamlFor });
   return h("section", { className: "ui-rules", "aria-label": "Rules" }, head,
     h(Tabs, { label: "Rules", items: tabs.map(([v, label]) => ({ label, panel: id + "-panel", selected: tab === v, value: v })), onSelect: (t) => { setTab(t.value); setRule(null); } }),
     h("div", { className: "ui-rules-body", id: id + "-panel", role: "tabpanel", "aria-label": tabs.find(([v]) => v === tab)[1] }, body));
