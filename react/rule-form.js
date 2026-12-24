@@ -182,8 +182,13 @@ function Action({ id, n, action: a, menu, set, remove, up, focus }) {
 const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
 // same says whether two rules, or two parts of them, hold the same, the order of keys aside.
 const same = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
-// was is what a text was, quoted and cut short, for the Changed line; a value that was no text, or empty, is not shown.
-const was = (v) => (typeof v === "string" && v ? " (was “" + (v.length > 40 ? v.slice(0, 39) + "…" : v) + "”)" : "");
+// was is what a value was, for the Changed line: a text quoted, "empty" for an empty one, any other value as YAML on one line, each cut short; a field the rule did not have says nothing.
+const was = (v) => {
+  if (v === undefined) return "";
+  if (v === "") return " (was empty)";
+  const t = typeof v === "string" ? v : stringify(v, { collectionStyle: "flow" }).trim();
+  return " (was “" + (t.length > 40 ? t.slice(0, 39) + "…" : t) + "”)";
+};
 // words are the form's words for an action's fields, as the Changed line names them.
 const words = { program: "command", args: "arguments", env: "environment", type: "event", data: "data", to: "place", text: "text" };
 // changed is the Changed line's parts: what the rule now differs in from the rule before, in the form's words, such as "the text of action 2 (was …)". Display only: it compares, it checks nothing.

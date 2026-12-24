@@ -579,3 +579,25 @@ test("a held name is written once the row that had it takes another", async () =
   assert.deepEqual(parse(m.box.querySelector("textarea").value).spec.when.data, { shaded: "", plant: "" });
   m.done();
 });
+
+test("the Changed line says what an empty or a non-text value was: empty, or as YAML", async () => {
+  routes(reads);
+  const m = await mount(h(RuleForm, { rule: "water-ferns" }));
+  const line = () => m.box.querySelector(".ui-rule-form-changed").textContent;
+  await type(m.box.querySelector("#rule-act-0-arg-1"), "bed-4");
+  assert.equal(line(), "Changed: the arguments of action 1 (was “[ water, bed-3 ]”).");
+  await type(m.box.querySelector("#rule-act-0-arg-1"), "bed-3");
+  await type(m.box.querySelector("#rule-description"), "");
+  await type(m.box.querySelector("#rule-description"), "Water the ferns");
+  assert.equal(line(), "Changed: the description (was “Water the ferns when a bed dries out”).");
+  m.done();
+  const blank = structuredClone(answers.rule);
+  blank.body.data.rule.spec.description = "";
+  answers["rule no description"] = blank;
+  routes({ ...reads, "GET /api/rules/water-ferns": "rule no description" });
+  const n = await mount(h(RuleForm, { rule: "water-ferns" }));
+  await type(n.box.querySelector("#rule-description"), "Water the ferns");
+  assert.equal(n.box.querySelector(".ui-rule-form-changed").textContent, "Changed: the description (was empty).");
+  delete answers["rule no description"];
+  n.done();
+});
