@@ -159,59 +159,93 @@ const retryAfter = 800;
 // reasonOf is the reason of a refusal, from a problem (contracts problem/v2) or the envelope's first error, as mankit sends one.
 const reasonOf = (body) => (body && (body.reason || (Array.isArray(body.errors) && body.errors[0] && body.errors[0].reason))) || "";
 
-// eventKeys and logKeys are what makes two rows the same: an event's id; a record's place when known, and its time and message, as a history record carries no place.
-const eventKeys = (r) => (r.id ? [r.id] : []);
-const logKeys = (r) => (r.id ? [r.id, "@" + r.time + "\n" + r.message] : ["@" + r.time + "\n" + r.message]);
+// holdMost is the most rows a tab holds, live and read back together, so memory stays flat: past it the rows farthest from the view are let go, to be read again.
+// holdLeast is the least the history keeps of it, for an app whose keep is near holdMost or above.
+const holdMost = 5000;
+const holdLeast = 1000;
+
+// Two rows are the same record when both have an id and the ids are equal. A history record carries no place, so a record of a page read with no anchor ("loose": it may hold rows the stream replays)
+// is the same as a live one by its time and message; each live row is so matched once, so two real records alike are both kept. A record of a page read before an anchor is older than it, so never so matched.
+const textOf = (r) => r.time + "\n" + r.message;
+// counts is how many rows have each time and message; take uses one up, true when there was one.
+const counts = (rows) => { const n = new Map(); for (const r of rows) n.set(textOf(r), (n.get(textOf(r)) || 0) + 1); return n; };
+const take = (n, k) => { const c = n.get(k); if (!c) return false; n.set(k, c - 1); return true; };
+// cursorOf is where a read of the rows before a row starts: its id, else, for the oldest row kept of a page, that page's next.
+const cursorOf = (r) => r.id || r.olderAt;
+// stalled is a history that stopped reading: a failure, a busy server, or a search it cannot run. Rows let go then are not kept.
+const stalled = (status) => status === "failed" || status === "busy" || status === "bad";
 
 // useHistory reads a tab's history a page at a time (contracts mankit/v5 event-history, log-history): load asks the page before the oldest row shown, with the filters the server runs (query, over those url holds),
-// and puts its rows above, oldest first, leaving out any row the list holds (keys). A new query starts again, and asks its first page at once when it filters, after a short wait as a text is typed.
-// A first page with no live row to start before waits until the feed is live (ready), so it is asked after the replay is in.
+// and puts its rows above, oldest first, leaving out any row the list holds. A new query starts again, and asks its first page at once when it filters, after a short wait as a text is typed.
+// A first page with no live row to start before waits while the feed connects (wait), so it is asked after the replay is in; asked again, or the feed closed, it is asked at once, newest first.
 // Its rows are numbered below zero, so their keys never meet the live rows'. A 404 means the server has no history: missing, and the tab works as it did.
-function useHistory(fetchPage, url, row, query, live, closed, keys, ready) {
-  const empty = { rows: [], started: false, asked: false, end: false, kept: "", status: "idle", detail: "" };
+// rows are read back and kept above the live rows; past holdMost the farthest from the view (Feed sets view: true when it is near the top) are let go. The oldest let go are read again by load, before the new oldest;
+// the newest let go leave a gap (gap, its next cursor once read into), whose rows below holds as they are read again (loadGap), newest first before the live rows, until it meets the rows above.
+function useHistory(fetchPage, url, row, query, live, closed, byText, wait) {
+  const empty = { rows: [], below: [], gap: null, started: false, asked: false, end: false, kept: "", status: "idle", detail: "" };
   const [h, setH] = useState(empty);
   const [missing, setMissing] = useState(false);
+  const missingRef = useRef(false);
+  missingRef.current = missing;
+  const hRef = useRef(h);
+  hRef.current = h;
   const fetchRef = useRef(fetchPage);
   fetchRef.current = fetchPage;
   const liveRef = useRef(live);
   liveRef.current = live;
-  const readyRef = useRef(ready);
-  readyRef.current = ready;
+  const waitRef = useRef(wait);
+  waitRef.current = wait;
+  const view = useRef(false);
   const seq = useRef(0);
   // run counts the queries: an answer to an earlier one is not heard. page is where the reading stands, set as an answer comes, so a load before the next render reads it;
-  // busy is set as a page is asked, so a second scroll before React draws asks no page twice; waiting is the run whose first page waits for the feed; ctrl and timer stop what is in flight.
+  // busy is set as a page is asked, so a second scroll before React draws asks no page twice; flight is which edge it reads; waiting is the run whose first page waits for the feed; ctrl and timer stop what is in flight.
   const run = useRef(0);
   const page = useRef({ started: false, next: "", end: false });
   const busy = useRef(false);
+  const flight = useRef(null);
+  // lastGap is whether the last read was of the gap, so Retry reads the same edge again.
+  const lastGap = useRef(false);
+  // grew is the edge a page was just read in at: the rows let go are then those at the other edge, as the reader reads there.
+  const grew = useRef(null);
   const waiting = useRef(-1);
   const ctrl = useRef(null);
   const timer = useRef(null);
-  const stop = () => {
+  const halt = () => {
     run.current++;
     if (ctrl.current) ctrl.current.abort();
     ctrl.current = null;
     clearTimeout(timer.current);
-    page.current = { started: false, next: "", end: false };
     busy.current = false;
+    flight.current = null;
     waiting.current = -1;
   };
+  const stop = () => { halt(); page.current = { started: false, next: "", end: false }; };
   const key = new URLSearchParams(Object.entries(query).filter(([, v]) => v)).toString();
-  const load = (again = false) => {
-    const at = page.current;
-    if (!url || closed || missing || at.end || (busy.current && !again)) return;
-    busy.current = true;
+  const load = (again = false, gapRead = false) => {
+    const at = page.current, cut = hRef.current.gap;
+    if (!url || closed || missingRef.current || (busy.current && !again) || (gapRead ? !cut : at.end)) return;
     const mine = run.current;
+    // The first page is before the oldest live row that has an id; then each page is before the last one's next. A gap is read before the oldest row held below it.
+    const anchor = gapRead ? cut.next || cursorOf([...hRef.current.below, ...liveRef.current].find(cursorOf) || {})
+      : at.started ? at.next : (liveRef.current.find((r) => r.id) || {}).id;
+    if (!gapRead && !anchor && !at.started && waitRef.current && waiting.current !== mine) {
+      waiting.current = mine;
+      setH((was) => ({ ...was, status: "waiting", asked: true, detail: "" }));
+      return;
+    }
+    waiting.current = -1;
+    busy.current = true;
+    lastGap.current = gapRead;
+    flight.current = gapRead ? "gap" : "older";
     // From the request on, live rows let go past keep are kept (fold), as the page asked is before them.
     setH((was) => ({ ...was, status: "loading", asked: true, detail: "" }));
-    // The first page is before the oldest live row that has an id; then each page is before the last one's next.
-    const anchor = at.started ? at.next : (liveRef.current.find((r) => r.id) || {}).id;
-    if (!anchor && !at.started && !readyRef.current) { waiting.current = mine; return; }
-    const [path, qs = ""] = url.split("?");
+    const loose = !anchor;
+    const [path, qs = ""] = url.split("#")[0].split("?");
     const q = new URLSearchParams(qs);
     for (const [k, v] of Object.entries(query)) if (v) q.set(k, v);
     if (anchor) q.set("before", anchor);
     const ask = path + (q.toString() ? "?" + q : "");
-    const settle = (change) => { if (run.current === mine) { busy.current = false; setH((was) => ({ ...was, ...change })); } };
+    const settle = (change) => { if (run.current === mine) { busy.current = false; flight.current = null; setH((was) => ({ ...was, ...change })); } };
     const tryOnce = async (left) => {
       const ac = typeof AbortController === "function" ? new AbortController() : null;
       ctrl.current = ac;
@@ -224,7 +258,7 @@ function useHistory(fetchPage, url, row, query, live, closed, keys, ready) {
       }
       if (run.current !== mine) return;
       ctrl.current = null;
-      if (res.status === 404) { setMissing(true); return settle({ status: "idle" }); }
+      if (res.status === 404) { missingRef.current = true; setMissing(true); return settle({ status: "idle" }); }
       if (res.status === 503 && reasonOf(body) === "too_many_pages") {
         if (left) { await new Promise((r) => { timer.current = setTimeout(r, retryAfter); }); return run.current === mine ? tryOnce(left - 1) : undefined; }
         return settle({ status: "busy" });
@@ -235,18 +269,46 @@ function useHistory(fetchPage, url, row, query, live, closed, keys, ready) {
       for (const item of body.items) {
         try {
           const r = row(item);
-          parsed.push({ ...r, id: r.id || "", seq: --seq.current });
+          parsed.push({ ...r, id: r.id || "", seq: --seq.current, ...(loose && !r.id ? { loose: true } : {}) });
         } catch {
           // An item the row cannot read is left out, as a message that is no JSON is.
         }
       }
-      page.current = { started: true, next: body.next || "", end: !body.next };
+      const next = body.next || "";
       busy.current = false;
+      flight.current = null;
+      if (gapRead) {
+        setH((was) => {
+          if (run.current !== mine || !was.gap) return was;
+          // Newest first, the page's rows go into the gap until one the rows above hold: by id, else, with no id, by a time before the newest above, or its time and message.
+          const above = was.rows, edge = above[above.length - 1];
+          const aboveIds = new Set(above.map((r) => r.id).filter(Boolean));
+          const held = new Set([...was.below, ...liveRef.current].map((r) => r.id).filter(Boolean));
+          const tail = edge ? counts(above.filter((r) => r.time === edge.time)) : new Map();
+          const fresh = [];
+          let met = false;
+          for (const r of parsed) {
+            if (r.id ? aboveIds.has(r.id) : edge && (Date.parse(r.time) < Date.parse(edge.time) || (r.time === edge.time && take(tail, textOf(r))))) { met = true; break; }
+            if (!r.id || !held.has(r.id)) fresh.push(r);
+          }
+          fresh.reverse();
+          if (fresh.length && next && !met) fresh[0] = { ...fresh[0], olderAt: next };
+          grew.current = "gap";
+          const change = met || !next ? { rows: [...above, ...fresh, ...was.below], below: [], gap: null } : { below: [...fresh, ...was.below], gap: { next } };
+          return { ...was, ...change, status: "idle", detail: "" };
+        });
+        return;
+      }
+      page.current = { started: true, next, end: !next };
       setH((was) => {
         if (run.current !== mine) return was;
-        const held = new Set([...was.rows, ...liveRef.current].flatMap(keys));
-        const older = parsed.filter((r) => !keys(r).some((k) => held.has(k))).reverse();
-        return { ...was, rows: [...older, ...was.rows], started: true, end: !body.next, kept: body.oldestKeptAt || was.kept, status: "idle", detail: "" };
+        // A row held by id is left out; a loose record is left out once for each row let go with its time and message (the live rows are matched as they are drawn).
+        const ids = new Set([...was.rows, ...was.below, ...liveRef.current].map((r) => r.id).filter(Boolean));
+        const folded = loose && byText ? counts(was.rows.filter((r) => r.folded)) : null;
+        const older = parsed.filter((r) => !(r.id ? ids.has(r.id) : folded && take(folded, textOf(r)))).reverse();
+        if (older.length && next) older[0] = { ...older[0], olderAt: next };
+        grew.current = "older";
+        return { ...was, rows: [...older, ...was.rows], started: true, end: !next, kept: body.oldestKeptAt || was.kept, status: "idle", detail: "" };
       });
     };
     tryOnce(1);
@@ -262,27 +324,89 @@ function useHistory(fetchPage, url, row, query, live, closed, keys, ready) {
     const t = setTimeout(() => loadRef.current(), 300);
     return () => { clearTimeout(t); stop(); };
   }, [key, url, closed]);
-  // The feed live, a first page that waited for it is asked.
+  // The feed live or closed, a first page that waited for it is asked.
   useEffect(() => {
-    if (ready && waiting.current >= 0 && waiting.current === run.current) { waiting.current = -1; loadRef.current(true); }
-  }, [ready]);
-  // fold keeps the live rows let go past keep once history is asked, so nothing is missing between the history and the live rows.
-  // Each row is folded once, though React calls an updater twice in its strict mode, and not at all when the history holds it.
+    if (!wait && waiting.current >= 0 && waiting.current === run.current) loadRef.current();
+  }, [wait]);
+  // index is what the rows held are known by, kept from one fold to the next while the rows are the same arrays, so a fold looks each row up rather than building a set of them all.
+  const index = useRef(null);
+  const indexOf = (was) => {
+    const ix = index.current;
+    if (ix && ix.rows === was.rows && ix.below === was.below) return ix;
+    const seqs = new Set(), ids = new Set(), loose = new Map();
+    [...was.rows, ...was.below].forEach((r, i) => {
+      seqs.add(r.seq);
+      if (r.id) ids.add(r.id);
+      else if (r.loose && i < was.rows.length) loose.set(textOf(r), [...(loose.get(textOf(r)) || []), i]);
+    });
+    return { rows: was.rows, below: was.below, seqs, ids, loose };
+  };
+  // fold keeps the live rows let go past keep once history is asked, so nothing is missing between the history and the live rows; into the gap's rows below, when the newest read back were let go.
+  // A row is folded once, though React calls an updater twice in its strict mode, and not at all when the history holds it: by id, or a loose record with its time and message, which takes its id.
+  // Stalled, it keeps none: before the first page the rows folded are let go too, as that page is asked before the live rows; after, a gap is left, to be read again before them.
   const fold = (gone) => setH((was) => {
-    if (!was.asked) return was;
-    const have = new Set(was.rows.flatMap((r) => [r.seq, ...keys(r)]));
-    return { ...was, rows: [...was.rows, ...gone.filter((r) => !have.has(r.seq) && !keys(r).some((k) => have.has(k))).map((r) => ({ ...r, folded: true }))] };
+    if (!was.asked || missingRef.current) return was;
+    if (stalled(was.status)) {
+      if (!was.started) return was.rows.length ? { ...was, rows: [] } : was;
+      return !was.rows.length || (was.gap && !was.gap.next && !was.below.length) ? was : { ...was, gap: { next: "" }, below: [] };
+    }
+    const ix = indexOf(was);
+    let rows = was.rows;
+    const add = [];
+    for (const g of gone) {
+      if (ix.seqs.has(g.seq) || (g.id && ix.ids.has(g.id))) continue;
+      const alike = byText && g.id && ix.loose.get(textOf(g));
+      if (alike && alike.length) {
+        const i = alike.shift();
+        if (rows === was.rows) rows = [...rows];
+        rows[i] = { ...rows[i], id: g.id, loose: false };
+        ix.ids.add(g.id);
+        continue;
+      }
+      ix.seqs.add(g.seq);
+      if (g.id) ix.ids.add(g.id);
+      add.push({ ...g, folded: true });
+    }
+    if (!add.length && rows === was.rows) return was;
+    const next = was.gap ? { ...was, rows, below: [...was.below, ...add] } : { ...was, rows: [...rows, ...add] };
+    index.current = { ...ix, rows: next.rows, below: next.below };
+    return next;
   });
+  // Past holdMost the rows farthest from the view, or from the page just read, are let go: near the bottom the oldest, down to a row a read can start before, which load reads before again;
+  // near the top the newest read back, so a gap is left, read again before the live rows (loadGap). What is in flight at that edge is stopped.
+  useEffect(() => {
+    const fromTop = grew.current ? grew.current === "older" : view.current;
+    grew.current = null;
+    const most = Math.max(holdMost - live.length, holdLeast);
+    let { rows, below, gap } = h;
+    let over = rows.length + below.length - most;
+    if (over <= 0) return;
+    let change;
+    if (fromTop) {
+      if (flight.current === "gap") halt();
+      change = { rows: rows.slice(0, rows.length - Math.max(0, over - below.length)), below: [], gap: { next: "" } };
+    } else {
+      if (flight.current === "older") halt();
+      if (gap && over >= rows.length) { over -= rows.length; rows = below; below = []; gap = null; }
+      let k = Math.max(0, over);
+      while (k < rows.length && !cursorOf(rows[k])) k++;
+      rows = rows.slice(k);
+      page.current = rows.length ? { started: true, next: cursorOf(rows[0]), end: false } : { started: false, next: "", end: false };
+      change = { rows, below, gap, started: rows.length > 0, end: false };
+    }
+    setH((was) => (was.rows !== h.rows || was.below !== h.below ? was : { ...was, ...change, status: busy.current || was.status !== "loading" ? was.status : "idle" }));
+  }, [h.rows, h.below, live]);
   const clear = () => { stop(); setH(empty); };
-  return { ...h, missing: missing || !url, load, retry: () => load(true), fold, clear, keys };
+  return { ...h, missing: missing || !url, load, retry: () => load(true, lastGap.current), loadGap: () => load(false, true), fold, clear, byText, view };
 }
 
 const stateWords = { connecting: "Connecting…", live: "Live", closed: "The stream ended; reload the page to open it again." };
 
-// useEvery is value as it was at most every ms, and at once when now is true, so a live region changes calmly.
+// useEvery is value as it was at most every ms, and at once when now is true, so a live region changes calmly. The first value is shown as it mounts, so the next waits ms from then.
 function useEvery(value, ms, now) {
   const [shown, setShown] = useState(value);
-  const last = useRef(0);
+  const last = useRef(null);
+  if (last.current === null) last.current = Date.now();
   useEffect(() => {
     const wait = now ? 0 : Math.max(0, last.current + ms - Date.now());
     const t = setTimeout(() => { last.current = Date.now(); setShown(value); }, wait);
@@ -293,18 +417,18 @@ function useEvery(value, ms, now) {
 
 // Row is one row; its whole event or record is written out only while it is open. Its open state is the Feed's, so a row windowed out and back keeps it;
 // size is told the row's height as it mounts and as it opens or closes; an opened row, or the one with the divider, is watched too, so a resize or a rewrap is told; a row closed reads no layout as other rows arrive.
-// divider, on the last row read back from disk, draws "Older, from disk" below it, over the rows that follow.
+// divider, on the last row read back from disk, draws "Older, from disk" below it, over the rows that follow; gap, on the last row before rows let go, says so below it.
 // Its own button opens it, so a control in a cell, such as the subject's, is never inside another (no button in a summary); a click elsewhere on the line opens it too, for a mouse.
 // The list is one Tab stop: only the active row's toggle takes Tab, the rest are reached by the arrow keys (Feed's listKeys).
-function Row({ row, cells, about, active, open, setOpen, size, divider }) {
+function Row({ row, cells, about, active, open, setOpen, size, divider, gap }) {
   const raw = useId();
   const el = useRef(null);
   const toggle = () => setOpen(!open);
-  const tall = open || divider;
+  const tall = open || divider || !!gap;
   useLayoutEffect(() => { if (el.current) size(row.seq, el.current.offsetHeight, tall); }, [tall]);
   useEffect(() => {
     if (!tall || !el.current || typeof ResizeObserver === "undefined") return undefined;
-    const watch = new ResizeObserver(() => { if (el.current) size(row.seq, el.current.offsetHeight, true); });
+    const watch = new ResizeObserver(() => { if (el.current) size(row.seq, el.current.offsetHeight, true, true); });
     watch.observe(el.current);
     return () => watch.disconnect();
   }, [tall]);
@@ -313,7 +437,8 @@ function Row({ row, cells, about, active, open, setOpen, size, divider }) {
       h("button", { type: "button", className: "ui-console-toggle", tabIndex: active ? 0 : -1, "aria-expanded": String(open), "aria-controls": raw, "aria-label": (open ? "Hide " : "Show ") + about, onClick: toggle }, open ? "▾" : "▸"),
       cells(row)),
     open ? h("pre", { className: "ui-console-raw", id: raw }, JSON.stringify(row.raw, null, 2)) : null,
-    divider ? h("div", { className: "ui-console-divider" }, "Older, from disk") : null);
+    divider ? h("div", { className: "ui-console-divider" }, "Older, from disk") : null,
+    gap ? h("div", { className: "ui-console-divider", "data-gap": "" }, gap) : null);
 }
 
 // time is a row's time cell: the clock, the date too when not today, and the millisecond in its tooltip.
@@ -350,18 +475,32 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
   const headRef = useRef(null);
   const drag = useRef(null);
   const atBottom = useRef(true);
-  // A history row is left out when the live list holds it (history.keys), as when a page was read before the stream replayed it.
-  const liveKeys = history && history.rows.length ? new Set(live.flatMap(history.keys)) : null;
-  const older = liveKeys ? history.rows.filter((r) => (!r.folded || match(r)) && !history.keys(r).some((k) => liveKeys.has(k))) : [];
+  // A history row is left out when the list drawn below it holds it (side: the paused rows while paused), as when a page was read before the stream replayed it, or a row let go is still held by the pause:
+  // by its number or id, or, a loose record, by its time and message, each row of side once. A row let go after the pause (numbered past paused.seq) is one of the new ones the pause holds back.
+  const side = paused ? paused.rows : live;
+  const after = paused ? paused.seq : Infinity;
+  const parts = useMemo(() => {
+    if (!history || !(history.rows.length || history.below.length)) return { above: [], below: [] };
+    const seqs = new Set(), ids = new Set();
+    for (const r of side) { seqs.add(r.seq); if (r.id) ids.add(r.id); }
+    const heldIds = new Set([...history.rows, ...history.below].map((r) => r.id).filter(Boolean));
+    const texts = history.byText ? counts(side.filter((r) => !(r.id && heldIds.has(r.id)))) : null;
+    const keep = (r) => (!r.folded || (match(r) && r.seq <= after)) && !seqs.has(r.seq) && !(r.id && ids.has(r.id)) && !(r.loose && !r.id && texts && take(texts, textOf(r)));
+    return { above: history.rows.filter(keep), below: history.below.filter(keep) };
+  }, [history && history.rows, history && history.below, side, after, match]);
+  const older = parts.below.length ? [...parts.above, ...parts.below] : parts.above;
   const rows = older.length ? [...older, ...live] : live;
-  const shown = older.length ? [...older, ...(paused ? paused.rows : live).filter(match)] : (paused ? paused.rows : live).filter(match);
+  const shown = older.length ? [...older, ...side.filter(match)] : side.filter(match);
   // The row whose toggle takes Tab, by its sequence number, so a row arriving or one let go past keep never moves it; a row no longer shown gives it to the first one drawn (below, with the window).
   const [active, setActive] = useState(null);
   // Focus inside the list holds the follow, as a pause does, and a focused row let go hands focus to the row now holding the Tab stop rather than to the page, as the list changes, before the blur's check.
+  // Only a row gone from the page hands focus on (focused, the element that last took focus in the list): focus the reader moved to the page stays there.
   const focusIn = useRef(false);
+  const focused = useRef(null);
   useLayoutEffect(() => {
     const el = listRef.current;
     if (!el || !focusIn.current || el.contains(document.activeElement)) return;
+    if (focused.current && focused.current.isConnected) { focusIn.current = false; return; }
     const to = el.querySelector('.ui-console-toggle[tabindex="0"]') || el;
     to.focus();
   });
@@ -380,22 +519,26 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
   const rowPx = useRef(0);
   const heights = useRef(new Map());
   const [opened, setOpened] = useState(() => new Set());
-  const size = (seq, px, tall) => {
+  // A height a resize observer tells (watched) draws the list again, so the spacers follow it.
+  const [, redraw] = useState(0);
+  const size = (seq, px, tall, watched) => {
     if (!px) return;
-    if (tall) heights.current.set(seq, px);
+    if (tall) { if (watched && heights.current.get(seq) !== px) redraw((n) => n + 1); heights.current.set(seq, px); }
     else { heights.current.delete(seq); if (!rowPx.current) rowPx.current = px; }
   };
   // The opened rows and the heights are only of rows the tab still holds: history, live and paused.
   const held = history ? history.rows : null;
+  const heldBelow = history ? history.below : null;
   useEffect(() => {
-    const have = new Set([...(held || []), ...live, ...(paused ? paused.rows : [])].map((r) => r.seq));
+    const have = new Set([...(held || []), ...(heldBelow || []), ...live, ...(paused ? paused.rows : [])].map((r) => r.seq));
     for (const seq of heights.current.keys()) if (!have.has(seq)) heights.current.delete(seq);
     setOpened((was) => { const next = new Set([...was].filter((seq) => have.has(seq))); return next.size === was.size ? was : next; });
-  }, [held, live, paused]);
+  }, [held, heldBelow, live, paused]);
   // The divider goes below the last row read back from disk, when rows follow it.
   let lastDisk = -1;
   for (let i = older.length - 1; i >= 0; i--) if (!older[i].folded) { lastDisk = i; break; }
   const dividerSeq = lastDisk >= 0 && lastDisk < shown.length - 1 ? shown[lastDisk].seq : null;
+  const gapSeq = history && history.gap && parts.above.length ? parts.above[parts.above.length - 1].seq : null;
   const one = rowPx.current || 28;
   const tall = view.height || 640;
   // tops[i] is where row i starts, tops[shown.length] the list's height.
@@ -410,6 +553,8 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
   }
   tops[shown.length] = y;
   if (start < 0) start = shown.length;
+  // The history lets go of the rows farthest from the view: it is told whether the view is nearer the top.
+  if (history) history.view.current = view.top + tall / 2 < y / 2;
   const current = shown.some((r) => r.seq === active) ? active : (shown[start] || shown[0])?.seq;
   // The rows drawn: the window, and the row holding the Tab stop wherever it is, so the list always has its one Tab stop and a focused row scrolled away keeps focus.
   const drawn = [];
@@ -525,17 +670,21 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
         setWidths(sizeTo(at, i, at.px[i] + by * at.ch));
       } });
   };
-  // The history line: how far back the server keeps, the end of it when reached, a refusal in plain words, and Load older while there is more to read.
+  // The history line: how far back the server keeps, the end of it when reached, a refusal in plain words, and Load older while there is more to read;
+  // a first page waiting for the stream says so, Load older asking it at once; rows let go to save memory are read again by Read them again.
   const canLoad = !!history && !history.missing && !history.end && history.status !== "loading" && history.status !== "bad";
   const lower = name.toLowerCase();
   const historyWords = !history || history.missing ? "" : history.status === "loading" ? `Reading older ${lower}…`
     : history.status === "busy" ? "The server is busy reading other pages."
     : history.status === "failed" ? `Older ${lower} could not be read.`
     : history.status === "bad" ? `The server cannot search with these filters${history.detail ? ": " + history.detail : "."}`
+    : history.status === "waiting" ? `Older ${lower} are read once the stream is live; Load older reads them now.`
     : history.end ? `This is the start of the history: no older ${lower} are kept.` : "";
   const historyLine = !history || history.missing ? null : h("div", { className: "ui-console-history", "aria-live": "polite" },
     history.kept ? h("span", { className: "ui-console-kept" }, "History kept since " + keptDay(history.kept)) : null,
     historyWords ? h("span", { className: "ui-console-history-note", "data-status": history.status }, historyWords) : null,
+    history.gap ? h("span", { className: "ui-console-history-note", "data-status": "gap" }, `Newer ${lower} were let go to save memory.`) : null,
+    history.gap ? h(Button, { size: "sm", variant: "quiet", label: "Read them again", disabled: history.status === "loading", onClick: () => history.loadGap() }) : null,
     history.status === "busy" || history.status === "failed" ? h(Button, { size: "sm", variant: "quiet", label: "Retry", onClick: () => history.retry() }) : null,
     !history.end && history.status !== "bad" ? h(Button, { size: "sm", label: "Load older", disabled: history.status === "loading", onClick: () => history.load() }) : null);
   // drawnRows is the rows drawn, in order, with a spacer for each run of rows not drawn: above the first, between a Tab stop drawn apart and the window, and below the last.
@@ -546,7 +695,7 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
     drawn.forEach((i, k) => {
       if (tops[i] > at) out.push(pad(k ? "between" : "above", tops[i] - at));
       const r = shown[i];
-      out.push(h(Row, { key: r.seq, row: r, cells, about: about(r), active: r.seq === current, size, divider: r.seq === dividerSeq,
+      out.push(h(Row, { key: r.seq, row: r, cells, about: about(r), active: r.seq === current, size, divider: r.seq === dividerSeq, gap: r.seq === gapSeq ? `Newer ${lower} were let go here to save memory.` : null,
         open: opened.has(r.seq), setOpen: (o) => setOpened((was) => { const next = new Set(was); if (o) next.add(r.seq); else next.delete(r.seq); return next; }) }));
       at = tops[i + 1];
     });
@@ -564,7 +713,7 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
   return h("div", { ...panel, style: { "--ui-console-cols": template, "--ui-console-time": timeCh + "ch" } },
     h("div", { className: "ui-toolbar ui-console-tools", role: "search", "aria-label": "Filter " + name.toLowerCase() },
       filters,
-      h(Button, { size: "sm", "aria-pressed": String(!!paused), onClick: () => setPaused(paused ? null : { rows: live, total }),
+      h(Button, { size: "sm", "aria-pressed": String(!!paused), onClick: () => setPaused(paused ? null : { rows: live, total, seq: live.length ? live[live.length - 1].seq : 0 }),
         label: paused ? (arrived ? `Continue (${arrived} new)` : "Continue") : "Pause" }),
       h(Button, { size: "sm", variant: "quiet", label: "Clear", onClick: () => { setPaused(null); clear(); if (history) history.clear(); } }),
       h("span", { className: "ui-grow" }),
@@ -579,7 +728,7 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
     // An empty list is the one Tab stop itself, and says why it is empty.
     h("ol", { className: "ui-console-list", role: "log", "aria-live": "off", "aria-label": shown.length ? name : `${name}: ${none}`, ref: listRef, tabIndex: shown.length ? undefined : 0,
       onKeyDown: (e) => listKeys(e, shown.map((r) => r.seq), go),
-      onFocus: (e) => { focusIn.current = true; const at = e.target.closest("[data-row]"); if (at) setActive(Number(at.dataset.row)); },
+      onFocus: (e) => { focusIn.current = true; focused.current = e.target; const at = e.target.closest("[data-row]"); if (at) setActive(Number(at.dataset.row)); },
       // Focus leaving for good lets the follow go on; a focused row let go, which a browser may blur as it goes, keeps it, so the row now holding the Tab stop takes focus.
       onBlur: (e) => {
         const list = e.currentTarget;
@@ -656,8 +805,8 @@ export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = 
   const [logText, setLogText] = useState("");
   const least = (levels.find(([l]) => l === level) || [, 0])[1];
   // The filters the server runs on a history page: so a search covers the whole kept history, not only the rows held.
-  const eventsHistory = useHistory(fetchPage, eventsHistoryUrl, eventRow, { actor, type, text: eventText }, events, !!(locked.events || off.events), eventKeys, true);
-  const logsHistory = useHistory(fetchPage, logsHistoryUrl, logRow, { level, text: logText }, logs, !!(locked.logs || off.logs), logKeys, logsState === "live");
+  const eventsHistory = useHistory(fetchPage, eventsHistoryUrl, eventRow, { actor, type, text: eventText }, events, !!(locked.events || off.events), false, false);
+  const logsHistory = useHistory(fetchPage, logsHistoryUrl, logRow, { level, text: logText }, logs, !!(locked.logs || off.logs), true, logsState === "connecting");
   foldEvents.current = eventsHistory.fold;
   foldLogs.current = logsHistory.fold;
   // A filter's choices are the values the rows hold, the chosen one too, so a choice the history answers without stays.

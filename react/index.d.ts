@@ -259,7 +259,7 @@ export interface EventsConsoleProps {
   off?: { events?: boolean | string; logs?: boolean | string };
   /** A tab the console's own license keeps closed (the console is Pro) opens no stream and says so: true for the kit's words ("Your license doesn't include this."), or the app's own, such as the tier that opens it. */
   locked?: { events?: boolean | string; logs?: boolean | string };
-  /** The most rows each tab keeps; default 1000. */
+  /** The most live rows each tab keeps; default 1000. With history read back, a tab holds at most 5000 rows in all (at least 1000 read back), letting go of those farthest from the view, to be read again. */
   keep?: number;
   /** How often, in ms, what a screen reader hears of the count (a hidden live region) may change while the list follows; the count shown is always the list's. Default 3000. */
   countEvery?: number;
