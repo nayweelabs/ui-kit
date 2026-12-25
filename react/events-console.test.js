@@ -1312,3 +1312,77 @@ test("after a failure rows let go are not kept: they leave a gap, read again bef
   assert.equal(button(m.box, "Read them again"), undefined);
   m.done();
 });
+
+test("on Logs, paused past keep, Load older and a filter change read before the oldest row the pause holds, and no row shows twice", async (t) => {
+  const tick = fake(t);
+  const s = streams();
+  const p = later();
+  const m = await mount({ open: s.open, fetchPage: p.fetchPage, tab: "logs", keep: 2 });
+  const messages = () => rows(m.box).map((r) => /Message (.*)$/.exec(r)[1]);
+  await act(async () => s.opened[L].onopen());
+  await s.send(L, record(1, "INFO", 9, "planted"), "0:100");
+  await s.send(L, record(2, "WARN", 13, "watered"), "0:200");
+  await click(button(m.box, "Pause"));
+  for (const [n, word] of [[3, "picked"], [4, "sold"], [5, "closed"], [6, "swept"]]) await s.send(L, record(n, "WARN", 13, word), `0:${n}00`);
+  await click(button(m.box, "Load older"));
+  assert.deepEqual(p.query(0), { before: "0:100" });
+  await p.answer(0, { items: [record(0, "WARN", 13, "dug")] });
+  assert.deepEqual(messages(), ["dug", "planted", "watered"]);
+  // A filter change reads its first page before the same row.
+  await choose(m.box.querySelector("select"), "warn");
+  await tick(350);
+  assert.deepEqual(p.query(1), { level: "warn", before: "0:100" });
+  await p.answer(1, { items: [record(0, "WARN", 13, "dug")] });
+  assert.deepEqual(messages(), ["dug", "watered"]);
+  // Continued, the rows the pause held stay once; those let go after it are a gap, read again before the live rows.
+  await click(button(m.box, "Continue"));
+  assert.deepEqual(messages(), ["dug", "watered", "closed", "swept"]);
+  await click(button(m.box, "Read them again"));
+  assert.deepEqual(p.query(2), { level: "warn", before: "0:500" });
+  await p.answer(2, { items: [record(4, "WARN", 13, "sold"), record(3, "WARN", 13, "picked"), record(2, "WARN", 13, "watered"), record(0, "WARN", 13, "dug")] });
+  assert.deepEqual(messages(), ["dug", "watered", "picked", "sold", "closed", "swept"]);
+  assert.equal(new Set(keysOf(m.box)).size, keysOf(m.box).length);
+  m.done();
+});
+
+test("a gap meets the rows above as a multiset: a record let go alike the newest above is read again", async () => {
+  const s = streams();
+  const p = later();
+  const m = await mount({ open: s.open, fetchPage: p.fetchPage, tab: "logs", keep: 2 });
+  const messages = () => rows(m.box).map((r) => /Message (.*)$/.exec(r)[1]);
+  await act(async () => s.opened[L].onopen());
+  await s.send(L, record(1, "INFO", 9, "watered"), "0:100");
+  await click(button(m.box, "Pause"));
+  // A second record alike the first, at its own place, is let go after the pause: a gap.
+  await s.send(L, record(1, "INFO", 9, "watered"), "0:200");
+  await s.send(L, record(3, "INFO", 9, "picked"), "0:300");
+  await s.send(L, record(4, "INFO", 9, "sold"), "0:400");
+  await click(button(m.box, "Load older"));
+  assert.deepEqual(p.query(0), { before: "0:100" });
+  await p.answer(0, { items: [] });
+  await click(button(m.box, "Continue"));
+  assert.deepEqual(messages(), ["watered", "picked", "sold"]);
+  await click(button(m.box, "Read them again"));
+  assert.deepEqual(p.query(1), { before: "0:300" });
+  await p.answer(1, { items: [record(1, "INFO", 9, "watered"), record(1, "INFO", 9, "watered")], next: "0:050" });
+  assert.deepEqual(messages(), ["watered", "watered", "picked", "sold"]);
+  assert.equal(button(m.box, "Read them again"), undefined);
+  m.done();
+});
+
+test("a search the server cannot run offers no Read them again for rows let go: the line says why", async () => {
+  const s = streams();
+  const p = pages({ body: { items: [fern(1)], next: "run-1" } }, { status: 400, body: { reason: "bad_history_query", detail: "text is too long" } });
+  const m = await mount({ open: s.open, fetchPage: p.fetchPage, keep: 2 });
+  for (const n of [2, 3]) await s.send(E, fern(n));
+  await click(button(m.box, "Load older"));
+  await settle();
+  await click(button(m.box, "Load older"));
+  await settle();
+  for (const n of [4, 5]) await s.send(E, fern(n));
+  const line = m.box.querySelector(".ui-console-history").textContent;
+  assert.match(line, /The server cannot search with these filters: text is too long/);
+  assert.match(line, /Newer events were let go to save memory/);
+  assert.equal(button(m.box, "Read them again"), undefined);
+  m.done();
+});
