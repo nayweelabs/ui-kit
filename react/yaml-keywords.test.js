@@ -342,3 +342,40 @@ test("a word or sign is coloured only where a path part starts, never inside ano
     "key(status) punct(:) text(ready) keyword(->) keyword(!) text(done)",
   ]);
 });
+
+test("several kinds in given: a list, a one-line list, both, a Thing.kind list, and a map with a key per kind", () => {
+  const got = shown([
+    "given:",
+    "  - Card",
+    "  - Question",
+    "  - Thing.status: open",
+    "given: [Card, Question]",
+    "given: [Card, Question, Thing.status: open]",
+    "given:",
+    "  - Card",
+    "  - Thing.kind: [Card, Question]",
+    "given:",
+    "  Card:",
+    "    status: ready",
+    "  Question:",
+    "    status: open",
+    "given: Card, Question",
+  ].join("\n"));
+  assert.deepEqual(got, [
+    "keyword(given) punct(:)",
+    "punct(-) kind(Card)",
+    "punct(-) kind(Question)",
+    "punct(-) keyword(Thing) key(.status) punct(:) text(open)",
+    "keyword(given) punct(:) punct([) kind(Card) punct(,) kind(Question) punct(])",
+    "keyword(given) punct(:) punct([) kind(Card) punct(,) kind(Question) punct(,) keyword(Thing) key(.status) punct(:) text(open) punct(])",
+    "keyword(given) punct(:)",
+    "punct(-) kind(Card)",
+    "punct(-) keyword(Thing) key(.kind) punct(:) punct([) kind(Card) punct(,) kind(Question) punct(])",
+    "keyword(given) punct(:)",
+    "kind(Card) punct(:)",
+    "key(status) punct(:) text(ready)",
+    "kind(Question) punct(:)",
+    "key(status) punct(:) text(open)",
+    "keyword(given) punct(:) text(Card, Question)",
+  ]);
+});
