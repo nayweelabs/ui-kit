@@ -44,13 +44,20 @@ const exact = (at) => {
   return isNaN(d) ? undefined : d.toLocaleString([], { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3, hour12: false });
 };
 
+// keptDay is the day history is kept since, as the history line says it: "30 Nov", with the year when not this one.
+const keptDay = (at) => {
+  const d = new Date(at);
+  if (isNaN(d)) return String(at);
+  return d.toLocaleDateString([], { day: "numeric", month: "short", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+};
+
 // eventRow is a CloudEvent as a row: who, from where, what, on what, and how it went (its data's result, else missed for a gap, else done).
 export function eventRow(e) {
   const data = e.data && typeof e.data === "object" ? e.data : {};
   const gap = /\.stream\.gapped$/.test(text(e.type));
   const result = typeof data.result === "string" ? data.result : gap ? "missed" : "done";
   return { id: e.id, time: e.time, actor: text(e.actor), source: text(e.actorsource), type: text(e.type), subject: text(e.subject), result,
-    tone: gap || result === "error" ? "bad" : result === "refused" ? "warn" : "good", raw: e };
+    tone: gap || result === "error" ? "bad" : result === "refused" ? "warn" : "good", gap, raw: e };
 }
 
 // logRow is a log record as a row: its level, who ran the process, and what it says; its id is the stream's, the record's place in the log.
@@ -81,13 +88,16 @@ const streamSource = (open, url, names) => (on) => {
 // useFeed keeps the newest `keep` rows of its source, parsed by row, while it is shown and not locked; it says how the source stands and how many rows came in all, so a pause counts what arrived though old rows were let go.
 // Each row gets a sequence number for its key. A row whose id the feed already holds is dropped, so a stream opened again, which replays, adds nothing twice.
 // The source is the app's when it gives one (`sources`; a new one is subscribed to in place of the old, so an app keeps it the same between draws), else a stream of the console's own at url, any message, named or not: names lists the `event:` names besides the unnamed ones (mankit's streams name none).
-function useFeed(open, url, row, keep, locked, names, shown, given) {
+// dropped, when given, is told the rows let go past keep, oldest first, so a history read further back keeps them (useHistory's fold).
+function useFeed(open, url, row, keep, locked, names, shown, given, dropped) {
   const [feed, setFeed] = useState({ rows: [], total: 0 });
   const [state, setState] = useState("connecting");
   const openRef = useRef(open);
   openRef.current = open;
   const seen = useRef(new Set());
   const seq = useRef(0);
+  const droppedRef = useRef(dropped);
+  droppedRef.current = dropped;
   const nameList = (names || []).join(" ");
   useEffect(() => {
     if (locked || !shown || (!url && !given)) return undefined;
@@ -110,7 +120,9 @@ function useFeed(open, url, row, keep, locked, names, shown, given) {
       setFeed((now) => {
         const rows = [...now.rows, parsed];
         // Ids of rows let go are let go too, so the set stays the size of the list.
-        for (const gone of rows.splice(0, Math.max(0, rows.length - keep))) if (gone.id) seen.current.delete(gone.id);
+        const gone = rows.splice(0, Math.max(0, rows.length - keep));
+        for (const g of gone) if (g.id) seen.current.delete(g.id);
+        if (gone.length && droppedRef.current) droppedRef.current(gone);
         return { rows, total: now.total + 1 };
       });
     };
@@ -124,6 +136,101 @@ function useFeed(open, url, row, keep, locked, names, shown, given) {
     setFeed((now) => ({ rows: [], total: now.total }));
   };
   return [feed.rows, state, feed.total, clear];
+}
+
+// fetchJSON is the default `fetchPage`: a GET signed in by the page's cookie, as openStream's stream is.
+export const fetchJSON = (url) => fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
+
+// historyUrl is a stream's history page by default: its path without the query, and /history (GET /api/events/history, GET /api/logs/history).
+const historyUrl = (url) => (url ? url.split(/[?#]/)[0].replace(/\/$/, "") + "/history" : "");
+
+// retryAfter is how long, in ms, a page refused as too_many_pages waits before it is asked once more.
+const retryAfter = 800;
+
+// reasonOf is the reason of a refusal, from a problem (contracts problem/v2) or the envelope's first error, as mankit sends one.
+const reasonOf = (body) => (body && (body.reason || (Array.isArray(body.errors) && body.errors[0] && body.errors[0].reason))) || "";
+
+// useHistory reads a tab's history a page at a time (contracts mankit/v5 event-history, log-history): load asks the page before the oldest row shown, with the filters the server runs (query),
+// and puts its rows above, oldest first, leaving out any id the list holds. A new query starts again, and asks its first page at once when it filters, after a short wait as a text is typed.
+// Its rows are numbered below zero, so their keys never meet the live rows'. A 404 means the server has no history: missing, and the tab works as it did.
+function useHistory(fetchPage, url, row, query, live, closed) {
+  const empty = { rows: [], next: "", started: false, end: false, kept: "", status: "idle", detail: "" };
+  const [h, setH] = useState(empty);
+  const [missing, setMissing] = useState(false);
+  const fetchRef = useRef(fetchPage);
+  fetchRef.current = fetchPage;
+  const now = useRef(h);
+  now.current = h;
+  const liveRef = useRef(live);
+  liveRef.current = live;
+  const seq = useRef(0);
+  // run counts the queries: an answer to an earlier one is not heard.
+  const run = useRef(0);
+  const key = new URLSearchParams(Object.entries(query).filter(([, v]) => v)).toString();
+  const load = (again = false) => {
+    const at = now.current;
+    if (!url || closed || missing || at.end || (at.status === "loading" && !again)) return;
+    const mine = run.current;
+    // The first page is before the oldest live row that has an id; then each page is before the last one's next.
+    const anchor = at.started ? at.next : (liveRef.current.find((r) => r.id) || {}).id;
+    const q = new URLSearchParams(key);
+    if (anchor) q.set("before", anchor);
+    const ask = url + (q.toString() ? "?" + q : "");
+    setH((was) => ({ ...was, status: "loading", detail: "" }));
+    const settle = (change) => { if (run.current === mine) setH((was) => ({ ...was, ...change })); };
+    const tryOnce = async (left) => {
+      let res, body;
+      try {
+        res = await fetchRef.current(ask);
+        body = await res.json().catch(() => null);
+      } catch {
+        return settle({ status: "failed" });
+      }
+      if (run.current !== mine) return;
+      if (res.status === 404) { setMissing(true); return settle({ status: "idle" }); }
+      if (res.status === 503 && reasonOf(body) === "too_many_pages") {
+        if (left) { await new Promise((r) => setTimeout(r, retryAfter)); return run.current === mine ? tryOnce(left - 1) : undefined; }
+        return settle({ status: "busy" });
+      }
+      if (res.status === 400 && reasonOf(body) === "bad_history_query") return settle({ status: "bad", detail: (body.detail || (body.errors && body.errors[0] && body.errors[0].detail) || "") });
+      if (!res.ok || !body || !Array.isArray(body.items)) return settle({ status: "failed" });
+      const parsed = [];
+      for (const item of body.items) {
+        try {
+          const r = row(item);
+          parsed.push({ ...r, id: r.id || "", seq: --seq.current });
+        } catch {
+          // An item the row cannot read is left out, as a message that is no JSON is.
+        }
+      }
+      setH((was) => {
+        if (run.current !== mine) return was;
+        const held = new Set([...was.rows, ...liveRef.current].map((r) => r.id).filter(Boolean));
+        const older = parsed.filter((r) => !r.id || !held.has(r.id)).reverse();
+        return { ...was, rows: [...older, ...was.rows], next: body.next || "", started: true, end: !body.next, kept: body.oldestKeptAt || was.kept, status: "idle", detail: "" };
+      });
+    };
+    tryOnce(1);
+  };
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  // A new query starts the history again; one that filters asks its first page itself.
+  useEffect(() => {
+    run.current++;
+    setH(empty);
+    if (!key || closed) return undefined;
+    const t = setTimeout(() => loadRef.current(), 300);
+    return () => clearTimeout(t);
+  }, [key, url, closed]);
+  // fold keeps the live rows let go past keep once history is read, so nothing is missing between the history and the live rows.
+  // Each row is folded once, though React calls an updater twice in its strict mode, and not at all when the history holds its id.
+  const fold = (gone) => setH((was) => {
+    if (!was.started) return was;
+    const have = new Set(was.rows.flatMap((r) => (r.id ? [r.seq, r.id] : [r.seq])));
+    return { ...was, rows: [...was.rows, ...gone.filter((r) => !have.has(r.seq) && !(r.id && have.has(r.id))).map((r) => ({ ...r, folded: true }))] };
+  });
+  const clear = () => { run.current++; setH(empty); };
+  return { ...h, missing: missing || !url, load, retry: () => load(true), fold, clear };
 }
 
 const stateWords = { connecting: "Connecting…", live: "Live", closed: "The stream ended; reload the page to open it again." };
@@ -140,14 +247,16 @@ function useEvery(value, ms, now) {
   return shown;
 }
 
-// Row is one row; its whole event or record is written out only while it is open.
+// Row is one row; its whole event or record is written out only while it is open. Its open state is the Feed's, so a row windowed out and back keeps it;
+// size is told the row's height as it mounts and as it opens or closes, a layout read only then, never as other rows arrive.
 // Its own button opens it, so a control in a cell, such as the subject's, is never inside another (no button in a summary); a click elsewhere on the line opens it too, for a mouse.
 // The list is one Tab stop: only the active row's toggle takes Tab, the rest are reached by the arrow keys (Feed's listKeys).
-function Row({ row, cells, about, active }) {
-  const [open, setOpen] = useState(false);
+function Row({ row, cells, about, active, open, setOpen, size }) {
   const raw = useId();
+  const el = useRef(null);
   const toggle = () => setOpen(!open);
-  return h("li", { className: "ui-console-row", "data-tone": row.tone || undefined, "data-row": row.seq },
+  useLayoutEffect(() => { if (el.current) size(row.seq, el.current.offsetHeight, open); }, [open]);
+  return h("li", { className: "ui-console-row", ref: el, "data-tone": row.tone || undefined, "data-row": row.seq, "data-gap": row.gap ? "" : undefined },
     h("div", { className: "ui-console-line", onClick: (e) => { if (!e.target.closest("button")) toggle(); } },
       h("button", { type: "button", className: "ui-console-toggle", tabIndex: active ? 0 : -1, "aria-expanded": String(open), "aria-controls": raw, "aria-label": (open ? "Hide " : "Show ") + about, onClick: toggle }, open ? "▾" : "▸"),
       cells(row)),
@@ -188,12 +297,18 @@ function listKeys(e, setActive) {
 
 // Feed is one tab's panel: its filters, Pause and Continue, Clear, the count and the list. The pause is the console's, kept per tab across tab switches.
 // columns are [name, least, most]: a column runs from least ch to most until its edge moves, and is never dragged below least; Time gives none, its least being its longest time. Once an edge has moved, the flexible column, the last whose most is in fr, takes the slack until its own edge moves; then it is fixed and the grid's end takes it. widths are the columns' widths once an edge has moved, { ch, px, fixed } with every column's but the last in px (the flexible column's its floor until fixed), which the console keeps per tab while it is mounted.
-function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, filters, match, columns, cells, about, locked, off, countEvery, widths, setWidths }) {
+// history is the tab's useHistory: its rows go above the live ones (those folded from the live list filtered as they are), and its line says how far back the server keeps, with Load older.
+// The list is windowed: only the rows near the view are in the DOM, between two spacers, each row as high as the first one measured, an opened row as high as it measured.
+function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clear, filters, match, columns, cells, about, locked, off, countEvery, widths, setWidths, history }) {
   const listRef = useRef(null);
   const headRef = useRef(null);
   const drag = useRef(null);
   const atBottom = useRef(true);
-  const shown = (paused ? paused.rows : rows).filter(match);
+  // A history row is left out when the live list holds its id, as when a page was read before the stream replayed it.
+  const liveIds = history && history.rows.length ? new Set(live.map((r) => r.id).filter(Boolean)) : null;
+  const older = liveIds ? history.rows.filter((r) => (!r.folded || match(r)) && !(r.id && liveIds.has(r.id))) : [];
+  const rows = older.length ? [...older, ...live] : live;
+  const shown = older.length ? [...older, ...(paused ? paused.rows : live).filter(match)] : (paused ? paused.rows : live).filter(match);
   // The row whose toggle takes Tab, by its sequence number, so a row arriving or one let go past keep never moves it; a row no longer shown gives it to the first one shown.
   const [active, setActive] = useState(null);
   const current = shown.some((r) => r.seq === active) ? active : shown[0]?.seq;
@@ -206,15 +321,50 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
     to.focus();
   });
   const arrived = paused ? total - paused.total : 0;
-  const none = rows.length ? "Nothing matches the filters." : state === "live" ? `No ${name.toLowerCase()} yet: each new one shows here as it happens.` : stateWords[state];
-  const all = shown.length === rows.length || paused ? `${shown.length} ${name.toLowerCase()}` : `${shown.length} of ${rows.length} ${name.toLowerCase()}`;
+  const none = rows.length || history?.started ? "Nothing matches the filters." : state === "live" ? `No ${name.toLowerCase()} yet: each new one shows here as it happens.` : stateWords[state];
+  const all = shown.length === rows.length || paused || older.length ? `${shown.length} ${name.toLowerCase()}` : `${shown.length} of ${rows.length} ${name.toLowerCase()}`;
   const counted = all + (paused ? ` · paused, ${arrived} new` : "");
   const count = useEvery(counted, countEvery, !!paused || state !== "live");
   // It follows the newest row only while the reader is at the bottom, so scrolling up to read holds still.
   useEffect(() => {
     const el = listRef.current;
     if (el && !paused && !focusIn.current && atBottom.current) el.scrollTop = el.scrollHeight;
-  }, [rows, paused]);
+  }, [live, paused]);
+  // The window: the view's top and height as last scrolled or resized (a height not laid out yet reads as 640px), and the rows from a view above it to a view below it.
+  const [view, setView] = useState({ top: 0, height: 0 });
+  const rowPx = useRef(0);
+  const heights = useRef(new Map());
+  const [opened, setOpened] = useState(() => new Set());
+  const size = (seq, px, open) => {
+    if (!px) return;
+    if (open) heights.current.set(seq, px);
+    else { heights.current.delete(seq); if (!rowPx.current) rowPx.current = px; }
+  };
+  const one = rowPx.current || 28;
+  const tall = view.height || 640;
+  let y = 0, start = -1, end = shown.length, padTop = 0;
+  for (let i = 0; i < shown.length; i++) {
+    const px = heights.current.get(shown[i].seq) || one;
+    if (start < 0 && y + px > view.top - tall) { start = i; padTop = y; }
+    if (end === shown.length && y >= view.top + 2 * tall) end = i;
+    y += px;
+  }
+  if (start < 0) start = shown.length;
+  const windowed = shown.slice(start, end);
+  let padBottom = y - padTop;
+  for (const r of windowed) padBottom -= heights.current.get(r.seq) || one;
+  // Rows put above the first one shown keep the view where it was, so a page read further back does not move what is read.
+  const firstSeq = useRef(null);
+  useLayoutEffect(() => {
+    const el = listRef.current, was = firstSeq.current;
+    firstSeq.current = shown[0]?.seq ?? null;
+    if (!el || was == null || shown[0]?.seq === was) return;
+    const k = shown.findIndex((r) => r.seq === was);
+    if (k <= 0) return;
+    let px = 0;
+    for (let i = 0; i < k; i++) px += heights.current.get(shown[i].seq) || one;
+    el.scrollTop += px;
+  });
   // The Time column is as wide as the longest time shown, as a time not from today shows its date; that is also the least it is dragged to.
   const day = new Date().toDateString();
   const timeCh = shown.reduce((most, r) => Math.max(most, clockLength(r, day)), 9);
@@ -283,6 +433,19 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
         setWidths(sizeTo(at, i, at.px[i] + by * at.ch));
       } });
   };
+  // The history line: how far back the server keeps, the end of it when reached, a refusal in plain words, and Load older while there is more to read.
+  const canLoad = !!history && !history.missing && !history.end && history.status !== "loading" && history.status !== "bad";
+  const lower = name.toLowerCase();
+  const historyWords = !history || history.missing ? "" : history.status === "loading" ? `Reading older ${lower}…`
+    : history.status === "busy" ? "The server is busy reading other pages."
+    : history.status === "failed" ? `Older ${lower} could not be read.`
+    : history.status === "bad" ? `The server cannot search with these filters${history.detail ? ": " + history.detail : "."}`
+    : history.end ? `This is the start of the history: no older ${lower} are kept.` : "";
+  const historyLine = !history || history.missing ? null : h("div", { className: "ui-console-history", "aria-live": "polite" },
+    history.kept ? h("span", { className: "ui-console-kept" }, "History kept since " + keptDay(history.kept)) : null,
+    historyWords ? h("span", { className: "ui-console-history-note", "data-status": history.status }, historyWords) : null,
+    history.status === "busy" || history.status === "failed" ? h(Button, { size: "sm", variant: "quiet", label: "Retry", onClick: () => history.retry() }) : null,
+    !history.end && history.status !== "bad" ? h(Button, { size: "sm", label: "Load older", disabled: history.status === "loading", onClick: () => history.load() }) : null);
   const panel = { className: "ui-console-panel", id, "data-tab": tab, role: "tabpanel", "aria-labelledby": id + "-tab" };
   if (locked) {
     return h("div", panel, h("div", { className: "ui-box ui-console-locked", "data-tone": "info" }, h("b", null, name + " are locked. "), locked === true ? lockedWords : locked));
@@ -296,12 +459,13 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
       filters,
       h(Button, { size: "sm", "aria-pressed": String(!!paused), onClick: () => setPaused(paused ? null : { rows, total }),
         label: paused ? (arrived ? `Continue (${arrived} new)` : "Continue") : "Pause" }),
-      h(Button, { size: "sm", variant: "quiet", label: "Clear", onClick: () => { setPaused(null); clear(); } }),
+      h(Button, { size: "sm", variant: "quiet", label: "Clear", onClick: () => { setPaused(null); clear(); if (history) history.clear(); } }),
       h("span", { className: "ui-grow" }),
       h("span", { className: "ui-console-state", "data-state": state }, stateWords[state]),
       // The count the eye reads is the list's as it is; a screen reader hears it at most every countEvery, so a busy stream is told calmly.
       h("span", { className: "ui-toolbar-count", "aria-hidden": "true" }, counted),
       h("span", { className: "ui-sr", role: "status", "aria-live": "polite" }, count)),
+    historyLine,
     // The head's names are for the eye, as each cell says its column's name to a screen reader; its edges are for everyone.
     h("div", { className: "ui-console-head", ref: headRef }, h("span", { "aria-hidden": "true" }),
       columns.map(([c], i) => h("span", { key: c, className: "ui-console-col" }, h("span", { className: "ui-console-col-name", "aria-hidden": "true" }, c), i < columns.length - 1 ? grip(c, i) : null))),
@@ -317,9 +481,19 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
         setTimeout(() => { if (left.isConnected && !list.contains(document.activeElement)) focusIn.current = false; }, 0);
       },
       // The head scrolls sideways with the list, so each name stays over its column.
-      onScroll: (e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; if (headRef.current) headRef.current.scrollLeft = el.scrollLeft; } },
+      // Scrolled to the top, it reads further back, as Load older does.
+      onScroll: (e) => {
+        const el = e.currentTarget;
+        atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        if (headRef.current) headRef.current.scrollLeft = el.scrollLeft;
+        setView((v) => (v.top === el.scrollTop && v.height === el.clientHeight ? v : { top: el.scrollTop, height: el.clientHeight }));
+        if (el.scrollTop < one && canLoad) history.load();
+      } },
       shown.length
-        ? shown.map((r) => h(Row, { key: r.seq, row: r, cells, about: about(r), active: r.seq === current }))
+        ? [padTop ? h("li", { key: "above", className: "ui-console-pad", "aria-hidden": "true", style: { height: padTop + "px" } }) : null,
+          ...windowed.map((r) => h(Row, { key: r.seq, row: r, cells, about: about(r), active: r.seq === current, size,
+            open: opened.has(r.seq), setOpen: (o) => setOpened((was) => { const next = new Set(was); if (o) next.add(r.seq); else next.delete(r.seq); return next; }) })),
+          padBottom > 0 ? h("li", { key: "below", className: "ui-console-pad", "aria-hidden": "true", style: { height: padBottom + "px" } }) : null]
         : h("li", { className: "ui-console-none" }, none)));
 }
 
@@ -345,22 +519,28 @@ const subjectCell = (r, subjectAction) => {
   const label = o.label || "Open " + text;
   return h("span", { className: "ui-console-subject" }, sr("Subject"), h("button", { type: "button", className: "ui-console-subject-link", tabIndex: -1, "aria-label": label, title: o.title || label, onClick: () => run() }, text));
 };
-const eventCells = (subjectAction) => (r) => h(Fragment, null, time(r.time),
+// A gapped event is no event: its row says events were missed here, across the actor, type and subject columns, with its type and the missed pill.
+const eventCells = (subjectAction) => (r) => r.gap ? h(Fragment, null, time(r.time),
+  h("span", { className: "ui-console-gap" }, h("b", null, "Events missed here"), " ", h("code", { title: r.type }, sr("Type"), r.type)),
+  h("span", { className: "ui-pill", "data-tone": r.tone }, sr("Result"), r.result)) : h(Fragment, null, time(r.time),
   h("span", { className: "ui-console-actor" }, sr("Actor"), r.actor || "–", r.source ? h("span", { className: "ui-console-source" }, " · " + r.source) : null),
   h("code", { title: r.type }, sr("Type"), r.type), subjectCell(r, subjectAction), h("span", { className: "ui-pill", "data-tone": r.tone }, sr("Result"), r.result));
 const logCells = (r) => h(Fragment, null, time(r.time),
   h("span", { className: "ui-console-level", "data-level": levelOf(r.level) }, sr("Level"), r.level),
   h("span", { className: "ui-console-actor" }, sr("Actor"), r.actor || "–"), h("span", { className: "ui-console-message" }, sr("Message"), r.message));
 // The words a row's toggle says: the event's time and subject, the record's time and level.
-const eventAbout = (r) => `the ${clock(r.time)} event${r.subject ? " for " + r.subject : ""}`;
+const eventAbout = (r) => (r.gap ? `the ${clock(r.time)} note of events missed` : `the ${clock(r.time)} event${r.subject ? " for " + r.subject : ""}`);
 const logAbout = (r) => `the ${clock(r.time)} ${r.level || "log"} record`;
 
-export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = "/api/logs", open = openStream, names = [], tab: first = "events", locked = {}, off = {}, keep = 1000, countEvery = 3000, label = "Console", subjectAction, sources = {} }) {
+// eventsHistoryUrl and logsHistoryUrl are the history pages, by default each stream's path and /history; "" reads no history. fetchPage(url) asks one, by default fetchJSON with the page's cookie, as the stream is signed in.
+export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = "/api/logs", eventsHistoryUrl = historyUrl(eventsUrl), logsHistoryUrl = historyUrl(logsUrl), fetchPage = fetchJSON, open = openStream, names = [], tab: first = "events", locked = {}, off = {}, keep = 1000, countEvery = 3000, label = "Console", subjectAction, sources = {} }) {
   const id = useId().replace(/:/g, "");
   const [tab, setTab] = useState(first);
+  const foldEvents = useRef(null);
+  const foldLogs = useRef(null);
   // A tab's stream is open only while the tab is shown, so a page holds no stream it does not draw; a source the app gives may be shared with its own reader.
-  const [events, eventsState, eventsTotal, clearEvents] = useFeed(open, eventsUrl, eventRow, keep, locked.events || off.events, names, tab === "events", sources.events);
-  const [logs, logsState, logsTotal, clearLogs] = useFeed(open, logsUrl, logRow, keep, locked.logs || off.logs, names, tab === "logs", sources.logs);
+  const [events, eventsState, eventsTotal, clearEvents] = useFeed(open, eventsUrl, eventRow, keep, locked.events || off.events, names, tab === "events", sources.events, (gone) => foldEvents.current(gone));
+  const [logs, logsState, logsTotal, clearLogs] = useFeed(open, logsUrl, logRow, keep, locked.logs || off.logs, names, tab === "logs", sources.logs, (gone) => foldLogs.current(gone));
   const [eventsPaused, setEventsPaused] = useState(null);
   const [logsPaused, setLogsPaused] = useState(null);
   // The columns' widths per tab, once an edge has moved; kept while the console is mounted.
@@ -372,6 +552,13 @@ export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = 
   const [level, setLevel] = useState("");
   const [logText, setLogText] = useState("");
   const least = (levels.find(([l]) => l === level) || [, 0])[1];
+  // The filters the server runs on a history page: so a search covers the whole kept history, not only the rows held.
+  const eventsHistory = useHistory(fetchPage, eventsHistoryUrl, eventRow, { actor, type, text: eventText }, events, !!(locked.events || off.events));
+  const logsHistory = useHistory(fetchPage, logsHistoryUrl, logRow, { level, text: logText }, logs, !!(locked.logs || off.logs));
+  foldEvents.current = eventsHistory.fold;
+  foldLogs.current = logsHistory.fold;
+  // A filter's choices are the values the rows hold, the chosen one too, so a choice the history answers without stays.
+  const choices = (key, chosen) => { const all = seenValues([...eventsHistory.rows, ...events], key); return chosen && !all.includes(chosen) ? [...all, chosen].sort() : all; };
   const tabs = [["events", "Events"], ["logs", "Logs"]];
   // The tabs move with the arrow keys, Home and End, as a tablist does.
   const onKey = (e) => {
@@ -386,11 +573,11 @@ export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = 
   };
   const eventsPanel = useMemo(() => ({
     filters: h(Fragment, null,
-      select(id + "-actor", "Actor", actor, setActor, [["", "Every actor"], ...seenValues(events, "actor").map((a) => [a, a])]),
-      select(id + "-type", "Type", type, setType, [["", "Every type"], ...seenValues(events, "type").map((t) => [t, t])]),
+      select(id + "-actor", "Actor", actor, setActor, [["", "Every actor"], ...choices("actor", actor).map((a) => [a, a])]),
+      select(id + "-type", "Type", type, setType, [["", "Every type"], ...choices("type", type).map((t) => [t, t])]),
       search(id + "-event-text", "Text", eventText, setEventText)),
     match: (r) => (!actor || r.actor === actor) && (!type || r.type === type) && has([r.actor, r.type, r.subject, r.result].join(" "), eventText),
-  }), [id, events, actor, type, eventText]);
+  }), [id, events, eventsHistory.rows, actor, type, eventText]);
   const logsPanel = useMemo(() => ({
     filters: h(Fragment, null,
       select(id + "-level", "Level", level, setLevel, [["", "Every level"], ...levels.map(([l]) => [l, l[0].toUpperCase() + l.slice(1) + (l === "error" ? "" : " and above")])]),
@@ -403,7 +590,7 @@ export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = 
     tab === "events"
       // Result is 9ch, the widest result, refused, in its pill's padding.
       ? h(Feed, { key: "events", id: `${id}-events`, tab: "events", name: "Events", rows: events, state: eventsState, total: eventsTotal, paused: eventsPaused, setPaused: setEventsPaused, clear: clearEvents,
-        locked: locked.events, off: off.events, countEvery, ...eventsPanel, columns: [["Time"], ["Actor", 14, "20ch"], ["Type", 22, "1.4fr"], ["Subject", 10, "1fr"], ["Result", 9, "9ch"]], cells: eventCells(subjectAction), about: eventAbout, ...widthsOf("events") })
+        locked: locked.events, off: off.events, countEvery, ...eventsPanel, history: eventsHistory, columns: [["Time"], ["Actor", 14, "20ch"], ["Type", 22, "1.4fr"], ["Subject", 10, "1fr"], ["Result", 9, "9ch"]], cells: eventCells(subjectAction), about: eventAbout, ...widthsOf("events") })
       : h(Feed, { key: "logs", id: `${id}-logs`, tab: "logs", name: "Logs", rows: logs, state: logsState, total: logsTotal, paused: logsPaused, setPaused: setLogsPaused, clear: clearLogs,
-        locked: locked.logs, off: off.logs, countEvery, ...logsPanel, columns: [["Time"], ["Level", 6, "6ch"], ["Actor", 12, "16ch"], ["Message", 20, "1fr"]], cells: logCells, about: logAbout, ...widthsOf("logs") }));
+        locked: locked.logs, off: off.logs, countEvery, ...logsPanel, history: logsHistory, columns: [["Time"], ["Level", 6, "6ch"], ["Actor", 12, "16ch"], ["Message", 20, "1fr"]], cells: logCells, about: logAbout, ...widthsOf("logs") }));
 }

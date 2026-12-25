@@ -28,6 +28,7 @@ export const page = (
     <EventsConsole subjectAction={(row) => (row.subject === "garden" ? () => void row.raw : undefined)} />
     <EventsConsole subjectAction={(row) => ({ run: () => void row.raw, label: `Select ${row.subject} on the board` })} />
     <EventsConsole subjectAction={() => ({ run: () => {}, label: "Select Payments on the board", text: "Payments", title: "garden" })} sources={{ events: (on) => { on.open(); return () => {}; } }} />
+    <EventsConsole eventsHistoryUrl="/api/events/history" logsHistoryUrl="" fetchPage={(url) => fetch(url)} />
     <EventsConsole eventsUrl="/api/events?replay=50" logsUrl="/api/logs?level=info" tab="logs" locked={{ events: true, logs: "Logs in the page come with Pro and Enterprise." }} keep={200} countEvery={1000} names={["log"]} open={(url) => new EventSource(url)} />
     <LicenseFeatures switches />
     <LicenseFeatures switches={{ onSwitched: () => {} }} />
