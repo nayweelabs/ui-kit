@@ -181,7 +181,8 @@ const stalled = (status) => status === "failed" || status === "busy" || status =
 // Its rows are numbered below zero, so their keys never meet the live rows'. A 404 means the server has no history: missing, and the tab works as it did.
 // rows are read back and kept above the live rows; past holdMost the farthest from the view (Feed sets view: true when it is near the top) are let go. The oldest let go are read again by load, before the new oldest;
 // the newest let go leave a gap (gap, its next cursor once read into), whose rows below holds as they are read again (loadGap), newest first before the live rows, until it meets the rows above.
-function useHistory(fetchPage, url, row, query, live, closed, byText, wait) {
+// paused is the tab's pause: on Logs a first page is read before the oldest row it holds, as its records come back with no place to match them by.
+function useHistory(fetchPage, url, row, query, live, closed, byText, wait, paused) {
   const empty = { rows: [], below: [], gap: null, started: false, asked: false, end: false, kept: "", status: "idle", detail: "" };
   const [h, setH] = useState(empty);
   const [missing, setMissing] = useState(false);
@@ -195,6 +196,8 @@ function useHistory(fetchPage, url, row, query, live, closed, byText, wait) {
   liveRef.current = live;
   const waitRef = useRef(wait);
   waitRef.current = wait;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   const view = useRef(false);
   const seq = useRef(0);
   // run counts the queries: an answer to an earlier one is not heard. page is where the reading stands, set as an answer comes, so a load before the next render reads it;
@@ -225,9 +228,13 @@ function useHistory(fetchPage, url, row, query, live, closed, byText, wait) {
     const at = page.current, cut = hRef.current.gap;
     if (!url || closed || missingRef.current || (busy.current && !again) || (gapRead ? !cut : at.end)) return;
     const mine = run.current;
-    // The first page is before the oldest live row that has an id; then each page is before the last one's next. A gap is read before the oldest row held below it.
-    const anchor = gapRead ? cut.next || cursorOf([...hRef.current.below, ...liveRef.current].find(cursorOf) || {})
-      : at.started ? at.next : (liveRef.current.find((r) => r.id) || {}).id;
+    // On Logs, paused, lost is the rows the pause holds that the live list let go: the first page is read before them, and they are kept as folded rows, so none shows twice.
+    // Rows that arrived after the pause and were let go too leave a gap between them and the live rows, read again before the live rows.
+    const lane = liveRef.current, hold = pausedRef.current;
+    const lost = !gapRead && !at.started && byText && hold && lane.length ? hold.rows.filter((r) => r.seq < lane[0].seq) : [];
+    // The first page is before the oldest row, paused or live, that has an id; then each page is before the last one's next. A gap is read before the oldest row held below it.
+    const anchor = gapRead ? cut.next || cursorOf([...hRef.current.below, ...lane].find(cursorOf) || {})
+      : at.started ? at.next : ([...lost, ...lane].find((r) => r.id) || {}).id;
     if (!gapRead && !anchor && !at.started && waitRef.current && waiting.current !== mine) {
       waiting.current = mine;
       setH((was) => ({ ...was, status: "waiting", asked: true, detail: "" }));
@@ -238,7 +245,14 @@ function useHistory(fetchPage, url, row, query, live, closed, byText, wait) {
     lastGap.current = gapRead;
     flight.current = gapRead ? "gap" : "older";
     // From the request on, live rows let go past keep are kept (fold), as the page asked is before them.
-    setH((was) => ({ ...was, status: "loading", asked: true, detail: "" }));
+    setH((was) => {
+      const go = { ...was, status: "loading", asked: true, detail: "" };
+      const have = new Set([...was.rows, ...was.below].map((r) => r.seq));
+      const add = lost.filter((r) => !have.has(r.seq)).map((r) => ({ ...r, folded: true }));
+      if (!add.length) return go;
+      const after = was.rows.length ? was.rows[0].seq : lane[0].seq;
+      return add[add.length - 1].seq + 1 < after && !was.gap ? { ...go, rows: add, below: [...was.rows, ...was.below], gap: { next: "" } } : { ...go, rows: [...add, ...was.rows] };
+    });
     const loose = !anchor;
     const [path, qs = ""] = url.split("#")[0].split("?");
     const q = new URLSearchParams(qs);
@@ -281,19 +295,28 @@ function useHistory(fetchPage, url, row, query, live, closed, byText, wait) {
         setH((was) => {
           if (run.current !== mine || !was.gap) return was;
           // Newest first, the page's rows go into the gap until one the rows above hold: by id, else, with no id, by a time before the newest above, or its time and message.
+          // At the newest time above the meeting is a multiset: of the page's records alike there, the oldest as many as above holds are above's, the newer ones were let go and are read.
           const above = was.rows, edge = above[above.length - 1];
           const aboveIds = new Set(above.map((r) => r.id).filter(Boolean));
           const held = new Set([...was.below, ...liveRef.current].map((r) => r.id).filter(Boolean));
           const tail = edge ? counts(above.filter((r) => r.time === edge.time)) : new Map();
+          const onPage = edge ? counts(parsed.filter((r) => !r.id && r.time === edge.time)) : new Map();
+          const seen = new Map();
+          const atEdge = (r) => {
+            const k = textOf(r), n = (seen.get(k) || 0) + 1;
+            seen.set(k, n);
+            return (tail.get(k) || 0) > 0 && n > (onPage.get(k) || 0) - tail.get(k);
+          };
           const fresh = [];
           let met = false;
           for (const r of parsed) {
-            if (r.id ? aboveIds.has(r.id) : edge && (Date.parse(r.time) < Date.parse(edge.time) || (r.time === edge.time && take(tail, textOf(r))))) { met = true; break; }
+            if (r.id ? aboveIds.has(r.id) : edge && (Date.parse(r.time) < Date.parse(edge.time) || (r.time === edge.time && atEdge(r)))) { met = true; break; }
             if (!r.id || !held.has(r.id)) fresh.push(r);
           }
           fresh.reverse();
           if (fresh.length && next && !met) fresh[0] = { ...fresh[0], olderAt: next };
           grew.current = "gap";
+          // A gap closed grows the rows held by those read into it, so past holdMost the oldest are let go next (the trim reads grew): when the view is at the top, it can move there.
           const change = met || !next ? { rows: [...above, ...fresh, ...was.below], below: [], gap: null } : { below: [...fresh, ...was.below], gap: { next } };
           return { ...was, ...change, status: "idle", detail: "" };
         });
@@ -374,6 +397,7 @@ function useHistory(fetchPage, url, row, query, live, closed, byText, wait) {
   });
   // Past holdMost the rows farthest from the view, or from the page just read, are let go: near the bottom the oldest, down to a row a read can start before, which load reads before again;
   // near the top the newest read back, so a gap is left, read again before the live rows (loadGap). What is in flight at that edge is stopped.
+  // A gap closed, grew is "gap", so the oldest rows are let go, even those the reader views at the top: the view can jump there. This is by design, as memory stays flat.
   useEffect(() => {
     const fromTop = grew.current ? grew.current === "older" : view.current;
     grew.current = null;
@@ -383,18 +407,21 @@ function useHistory(fetchPage, url, row, query, live, closed, byText, wait) {
     if (over <= 0) return;
     let change;
     if (fromTop) {
-      if (flight.current === "gap") halt();
       change = { rows: rows.slice(0, rows.length - Math.max(0, over - below.length)), below: [], gap: { next: "" } };
     } else {
-      if (flight.current === "older") halt();
       if (gap && over >= rows.length) { over -= rows.length; rows = below; below = []; gap = null; }
       let k = Math.max(0, over);
       while (k < rows.length && !cursorOf(rows[k])) k++;
       rows = rows.slice(k);
-      page.current = rows.length ? { started: true, next: cursorOf(rows[0]), end: false } : { started: false, next: "", end: false };
       change = { rows, below, gap, started: rows.length > 0, end: false };
     }
-    setH((was) => (was.rows !== h.rows || was.below !== h.below ? was : { ...was, ...change, status: busy.current || was.status !== "loading" ? was.status : "idle" }));
+    // Only once the update is taken (the rows are still those trimmed, not a new query's) is what is in flight at that edge stopped and, at the bottom, the reading moved.
+    setH((was) => {
+      if (was.rows !== h.rows || was.below !== h.below) return was;
+      if (flight.current === (fromTop ? "gap" : "older")) halt();
+      if (!fromTop) page.current = rows.length ? { started: true, next: cursorOf(rows[0]), end: false } : { started: false, next: "", end: false };
+      return { ...was, ...change, status: busy.current || was.status !== "loading" ? was.status : "idle" };
+    });
   }, [h.rows, h.below, live]);
   const clear = () => { stop(); setH(empty); };
   return { ...h, missing: missing || !url, load, retry: () => load(true, lastGap.current), loadGap: () => load(false, true), fold, clear, byText, view };
@@ -484,7 +511,8 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
     const seqs = new Set(), ids = new Set();
     for (const r of side) { seqs.add(r.seq); if (r.id) ids.add(r.id); }
     const heldIds = new Set([...history.rows, ...history.below].map((r) => r.id).filter(Boolean));
-    const texts = history.byText ? counts(side.filter((r) => !(r.id && heldIds.has(r.id)))) : null;
+    const heldSeqs = new Set([...history.rows, ...history.below].map((r) => r.seq));
+    const texts = history.byText ? counts(side.filter((r) => !(r.id && heldIds.has(r.id)) && !heldSeqs.has(r.seq))) : null;
     const keep = (r) => (!r.folded || (match(r) && r.seq <= after)) && !seqs.has(r.seq) && !(r.id && ids.has(r.id)) && !(r.loose && !r.id && texts && take(texts, textOf(r)));
     return { above: history.rows.filter(keep), below: history.below.filter(keep) };
   }, [history && history.rows, history && history.below, side, after, match]);
@@ -684,7 +712,8 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
     history.kept ? h("span", { className: "ui-console-kept" }, "History kept since " + keptDay(history.kept)) : null,
     historyWords ? h("span", { className: "ui-console-history-note", "data-status": history.status }, historyWords) : null,
     history.gap ? h("span", { className: "ui-console-history-note", "data-status": "gap" }, `Newer ${lower} were let go to save memory.`) : null,
-    history.gap ? h(Button, { size: "sm", variant: "quiet", label: "Read them again", disabled: history.status === "loading", onClick: () => history.loadGap() }) : null,
+    // A search the server cannot run offers no Read them again, which would ask the same search: the line says why instead.
+    history.gap && history.status !== "bad" ? h(Button, { size: "sm", variant: "quiet", label: "Read them again", disabled: history.status === "loading", onClick: () => history.loadGap() }) : null,
     history.status === "busy" || history.status === "failed" ? h(Button, { size: "sm", variant: "quiet", label: "Retry", onClick: () => history.retry() }) : null,
     !history.end && history.status !== "bad" ? h(Button, { size: "sm", label: "Load older", disabled: history.status === "loading", onClick: () => history.load() }) : null);
   // drawnRows is the rows drawn, in order, with a spacer for each run of rows not drawn: above the first, between a Tab stop drawn apart and the window, and below the last.
@@ -806,7 +835,7 @@ export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = 
   const least = (levels.find(([l]) => l === level) || [, 0])[1];
   // The filters the server runs on a history page: so a search covers the whole kept history, not only the rows held.
   const eventsHistory = useHistory(fetchPage, eventsHistoryUrl, eventRow, { actor, type, text: eventText }, events, !!(locked.events || off.events), false, false);
-  const logsHistory = useHistory(fetchPage, logsHistoryUrl, logRow, { level, text: logText }, logs, !!(locked.logs || off.logs), true, logsState === "connecting");
+  const logsHistory = useHistory(fetchPage, logsHistoryUrl, logRow, { level, text: logText }, logs, !!(locked.logs || off.logs), true, logsState === "connecting", logsPaused);
   foldEvents.current = eventsHistory.fold;
   foldLogs.current = logsHistory.fold;
   // A filter's choices are the values the rows hold, the chosen one too, so a choice the history answers without stays.
