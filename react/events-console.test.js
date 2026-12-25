@@ -1,4 +1,4 @@
-// Tests EventsConsole in a browser-like DOM (jsdom), fed by invented streams: what each tab shows, its filters, Pause and Continue, a stream opened again, a locked tab, the Time column's width and the columns' edges; and the layout rules of kit.css only a browser lays out.
+// Tests EventsConsole in a browser-like DOM (jsdom), fed by invented streams: what each tab shows, its filters and the trace filter both tabs share, Pause and Continue, a stream opened again, a locked tab, the Time column's width and the columns' edges; and the layout rules of kit.css only a browser lays out.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
@@ -232,6 +232,42 @@ test("a message that is no JSON is left out, and a stream that gives up says so"
 test("a row reads the event's result when its data gives one, and a record's actor from its attributes", () => {
   assert.equal(eventRow({ type: "shop.bed.planted", data: { result: "refused" } }).tone, "warn");
   assert.equal(logRow({ timestamp: "t", severityText: "INFO", severityNumber: 9, body: "b", attributes: { actor: "ada" } }).actor, "ada");
+});
+
+// Two invented chains: each event and record carries its traceparent as mankit gives it, each step with its own parent id.
+const tp = (traceId, parent) => `00-${traceId}-${parent}-01`;
+const A = "4bf92f3577b34da6a3ce929d0e0e4736", B = "0af7651916cd43dd8448eb211c80319c";
+test("a trace id keeps only its chain, on Events and on Logs, as one filter for both tabs", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open });
+  await s.send(E, { ...event(1, "builder-ada", "shop.card.moved", "fern-1"), traceparent: tp(A, "00f067aa0ba902b7") });
+  await s.send(E, { ...event(2, "builder-bo", "shop.card.moved", "moss-2"), traceparent: tp(B, "b7ad6b7169203331") });
+  await s.send(E, { ...event(3, "rule-blocked", "shop.notice.shown", "fern-1"), traceparent: tp(A, "53995c3f42cd8ad8") });
+  const trace = () => m.box.querySelector("input[placeholder='Trace id']");
+  // A whole traceparent, as copied from a row, keeps its chain whatever its parent id.
+  await typeIn(trace(), tp(A, "1111111111111111").toUpperCase());
+  assert.deepEqual(rows(m.box).map((r) => /(fern|moss)-\d/.exec(r)[0]), ["fern-1", "fern-1"]);
+  assert.match(await status(m.box), /^2 of 3 events/);
+  await click(m.box.querySelectorAll("[role=tab]")[1]);
+  assert.equal(trace().value, tp(A, "1111111111111111").toUpperCase());
+  await s.send(L, { ...record(1, "INFO", 9, "card moved"), attributes: { actor: "builder-ada", traceparent: tp(A, "00f067aa0ba902b7") } });
+  await s.send(L, { ...record(2, "INFO", 9, "other request"), attributes: { actor: "builder-bo", traceparent: tp(B, "b7ad6b7169203331") } });
+  await s.send(L, record(3, "INFO", 9, "no trace"));
+  await s.send(L, { ...record(4, "WARN", 13, "notice shown"), attributes: { actor: "builder-ada", traceparent: tp(A, "53995c3f42cd8ad8") } });
+  assert.deepEqual(rows(m.box).map((r) => /card moved|notice shown|other request|no trace/.exec(r)[0]), ["card moved", "notice shown"]);
+  // A trace id's start is enough, and a line written without a trace is in no chain.
+  await typeIn(trace(), B.slice(0, 8));
+  assert.deepEqual(rows(m.box).map((r) => /other request|no trace/.exec(r)?.[0]), ["other request"]);
+  await typeIn(trace(), "");
+  assert.equal(rows(m.box).length, 4);
+  m.done();
+});
+
+test("a row's trace is its traceparent's trace id, and none for a missing or broken one", () => {
+  assert.equal(eventRow({ traceparent: tp(A, "00f067aa0ba902b7") }).trace, A);
+  assert.equal(eventRow({ traceparent: "00-junk-01" }).trace, "");
+  assert.equal(logRow({ attributes: { traceparent: tp(B, "b7ad6b7169203331") } }).trace, B);
+  assert.equal(logRow({ attributes: {} }).trace, "");
 });
 
 test("an event's subject is a button when the app gives an action for it, and the click opens no row", async () => {

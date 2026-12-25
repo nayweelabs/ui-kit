@@ -44,20 +44,23 @@ const exact = (at) => {
   return isNaN(d) ? undefined : d.toLocaleString([], { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3, hour12: false });
 };
 
+// traceOf is a W3C traceparent's trace id (version-traceid-parentid-flags), the part every step of one chain shares; "" for anything else, so none is made up.
+const traceOf = (tp) => /^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$/.exec(text(tp).trim().toLowerCase())?.[1] ?? "";
+
 // eventRow is a CloudEvent as a row: who, from where, what, on what, and how it went (its data's result, else missed for a gap, else done).
 export function eventRow(e) {
   const data = e.data && typeof e.data === "object" ? e.data : {};
   const gap = /\.stream\.gapped$/.test(text(e.type));
   const result = typeof data.result === "string" ? data.result : gap ? "missed" : "done";
-  return { id: e.id, time: e.time, actor: text(e.actor), source: text(e.actorsource), type: text(e.type), subject: text(e.subject), result,
+  return { id: e.id, time: e.time, actor: text(e.actor), source: text(e.actorsource), type: text(e.type), subject: text(e.subject), result, trace: traceOf(e.traceparent),
     tone: gap || result === "error" ? "bad" : result === "refused" ? "warn" : "good", raw: e };
 }
 
-// logRow is a log record as a row: its level, who ran the process, and what it says; its id is the stream's, the record's place in the log.
+// logRow is a log record as a row: its level, who ran the process, what it says, and the trace it was written under (mankit logs' traceparent attribute); its id is the stream's, the record's place in the log.
 export function logRow(r) {
   const attrs = r.attributes && typeof r.attributes === "object" ? r.attributes : {};
   const level = text(r.severityText);
-  return { id: "", time: r.timestamp, level, tone: levelTone[levelOf(level)], number: typeof r.severityNumber === "number" ? r.severityNumber : 0, actor: typeof attrs.actor === "string" ? attrs.actor : "", message: text(r.body), raw: r };
+  return { id: "", time: r.timestamp, level, tone: levelTone[levelOf(level)], number: typeof r.severityNumber === "number" ? r.severityNumber : 0, actor: typeof attrs.actor === "string" ? attrs.actor : "", message: text(r.body), trace: traceOf(attrs.traceparent), raw: r };
 }
 
 // streamSource is a feed's source from a stream the console opens itself: open(url), its unnamed messages and those of each of names.
@@ -131,7 +134,8 @@ const stateWords = { connecting: "Connecting…", live: "Live", closed: "The str
 // useEvery is value as it was at most every ms, and at once when now is true, so a live region changes calmly.
 function useEvery(value, ms, now) {
   const [shown, setShown] = useState(value);
-  const last = useRef(0);
+  // The last time it was told counts from mount, so the first change also waits; a timer cleared by a quick re-render never lets one through early.
+  const last = useRef(Date.now());
   useEffect(() => {
     const wait = now ? 0 : Math.max(0, last.current + ms - Date.now());
     const t = setTimeout(() => { last.current = Date.now(); setShown(value); }, wait);
@@ -327,11 +331,13 @@ function Feed({ id, tab, name, rows, state, total, paused, setPaused, clear, fil
 const select = (id, label, value, onChange, options) => h("label", { className: "ui-console-filter", htmlFor: id }, h("span", { className: "ui-console-filter-label" }, label),
   h("select", { id, className: "ui-select", value, "data-active": value ? "" : undefined, onChange: (e) => onChange(e.target.value) }, options.map(([v, l]) => h("option", { key: v, value: v }, l))));
 
-// search is the text filter; Escape clears it.
-const search = (id, label, value, onChange) => h("label", { className: "ui-search", htmlFor: id }, h("span", { className: "ui-console-filter-label" }, label),
-  h("input", { id, type: "search", value, placeholder: "Filter", onChange: (e) => onChange(e.target.value), onKeyDown: (e) => { if (e.key === "Escape") onChange(""); } }));
+// search is a text filter; Escape clears it.
+const search = (id, label, value, onChange, placeholder = "Filter") => h("label", { className: "ui-search", htmlFor: id }, h("span", { className: "ui-console-filter-label" }, label),
+  h("input", { id, type: "search", value, placeholder, onChange: (e) => onChange(e.target.value), onKeyDown: (e) => { if (e.key === "Escape") onChange(""); } }));
 
 const has = (text, words) => !words || text.toLowerCase().includes(words.toLowerCase());
+// inTrace keeps a row of the chain asked for: a trace id, its start, or a whole traceparent; "" is every row.
+const inTrace = (r, asked) => { const want = traceOf(asked) || asked.trim().toLowerCase(); return !want || r.trace.startsWith(want); };
 const seenValues = (rows, key) => [...new Set(rows.map((r) => r[key]).filter(Boolean))].sort();
 
 // subjectCell is an event's subject: a button when the app gives an action for it, such as selecting the thing on its board, else its text. The action is a function, or { run, label, text, title }:
@@ -371,6 +377,8 @@ export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = 
   const [eventText, setEventText] = useState("");
   const [level, setLevel] = useState("");
   const [logText, setLogText] = useState("");
+  // The trace filter is one for both tabs, so a trace id shows its whole chain, its events and its log lines.
+  const [trace, setTrace] = useState("");
   const least = (levels.find(([l]) => l === level) || [, 0])[1];
   const tabs = [["events", "Events"], ["logs", "Logs"]];
   // The tabs move with the arrow keys, Home and End, as a tablist does.
@@ -388,15 +396,17 @@ export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = 
     filters: h(Fragment, null,
       select(id + "-actor", "Actor", actor, setActor, [["", "Every actor"], ...seenValues(events, "actor").map((a) => [a, a])]),
       select(id + "-type", "Type", type, setType, [["", "Every type"], ...seenValues(events, "type").map((t) => [t, t])]),
-      search(id + "-event-text", "Text", eventText, setEventText)),
-    match: (r) => (!actor || r.actor === actor) && (!type || r.type === type) && has([r.actor, r.type, r.subject, r.result].join(" "), eventText),
-  }), [id, events, actor, type, eventText]);
+      search(id + "-event-text", "Text", eventText, setEventText),
+      search(id + "-event-trace", "Trace", trace, setTrace, "Trace id")),
+    match: (r) => (!actor || r.actor === actor) && (!type || r.type === type) && has([r.actor, r.type, r.subject, r.result].join(" "), eventText) && inTrace(r, trace),
+  }), [id, events, actor, type, eventText, trace]);
   const logsPanel = useMemo(() => ({
     filters: h(Fragment, null,
       select(id + "-level", "Level", level, setLevel, [["", "Every level"], ...levels.map(([l]) => [l, l[0].toUpperCase() + l.slice(1) + (l === "error" ? "" : " and above")])]),
-      search(id + "-log-text", "Text", logText, setLogText)),
-    match: (r) => r.number >= least && has([r.actor, r.message].join(" "), logText),
-  }), [id, level, least, logText]);
+      search(id + "-log-text", "Text", logText, setLogText),
+      search(id + "-log-trace", "Trace", trace, setTrace, "Trace id")),
+    match: (r) => r.number >= least && has([r.actor, r.message].join(" "), logText) && inTrace(r, trace),
+  }), [id, level, least, logText, trace]);
   return h("section", { className: "ui-console", "aria-label": label },
     h("div", { className: "ui-tabs", role: "tablist", "aria-label": label, onKeyDown: onKey },
       tabs.map(([t, name]) => h("button", { key: t, id: `${id}-${t}-tab`, className: "ui-tab", role: "tab", type: "button", "aria-controls": `${id}-${t}`, "aria-selected": String(tab === t), tabIndex: tab === t ? undefined : -1, onClick: () => setTab(t) }, name))),
