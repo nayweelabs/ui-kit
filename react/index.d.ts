@@ -280,9 +280,10 @@ export interface EventsConsoleProps {
   /** A source for a tab in place of a stream of the console's own, such as one the app already reads; a tab's source runs only while the tab is shown. Keep each source the same between renders (define it outside the component or memoize it): a new function each render reconnects each time. A changed source keeps the rows already shown; Clear empties them. */
   sources?: { events?: ConsoleSource; logs?: ConsoleSource };
 }
-export interface ConsoleEventRow { id: string; time: string; actor: string; source: string; type: string; subject: string; result: string; tone: Tone; raw: unknown }
-export interface ConsoleLogRow { id: string; time: string; level: string; tone?: Tone; number: number; actor: string; message: string; raw: unknown }
-/** The console like a browser's devtools: Events and Logs, each live with filters, Pause and Continue. */
+/** `trace` is the trace id of the event's W3C traceparent, the record's `traceparent` attribute for a log row; empty when it has none. */
+export interface ConsoleEventRow { id: string; time: string; actor: string; source: string; type: string; subject: string; result: string; trace: string; tone: Tone; raw: unknown }
+export interface ConsoleLogRow { id: string; time: string; level: string; tone?: Tone; number: number; actor: string; message: string; trace: string; raw: unknown }
+/** The console like a browser's devtools: Events and Logs, each live with filters, Pause and Continue; one Trace filter for both shows a trace's chain. */
 export function EventsConsole(props: EventsConsoleProps): ReactElement;
 export function openStream(url: string): ConsoleStream;
 export function eventRow(e: Record<string, unknown>): ConsoleEventRow;
