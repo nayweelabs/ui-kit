@@ -3,11 +3,11 @@
 import { Component, createElement as h, Fragment, useEffect, useId, useRef, useState } from "react";
 import { Button, Dialog, editorHead, problemOf, said, useModal } from "./parts.js";
 import { fetchCheck, fetchSchema, YamlEditor } from "./yaml-editor.js";
-import { EventsConsole, eventRow, logRow, openStream } from "./events-console.js";
+import { EventsConsole, eventRow, fetchJSON, logRow, openStream } from "./events-console.js";
 
 export { Button, Dialog };
 export { fetchCheck, fetchSchema, YamlEditor };
-export { EventsConsole, eventRow, logRow, openStream };
+export { EventsConsole, eventRow, fetchJSON, logRow, openStream };
 
 const cx = (...names) => names.filter(Boolean).join(" ");
 const tone = (t) => (t ? t : undefined);
