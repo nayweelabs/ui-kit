@@ -15,8 +15,9 @@ const { NotificationCenter, useNotices } = await import("./index.js");
 // Each entry of lost is a promise the next request waits on before it is lost on the network (fetch throws, no answer): a request that never got through is not kept.
 // Each entry of slow is a promise the next request, kept as it comes, waits on before it is answered.
 function server() {
-  const s = { sent: [], refuse: false, lost: [], slow: [] };
+  const s = { sent: [], refuse: false, lost: [], slow: [], calls: 0 };
   globalThis.fetch = async (url, init) => {
+    s.calls++;
     if (s.lost.length) { await s.lost.shift(); throw new TypeError("Failed to fetch"); }
     s.sent.push({ url, method: init.method, traceparent: init.headers.traceparent, body: JSON.parse(init.body) });
     if (s.slow.length) await s.slow.shift();
@@ -175,6 +176,66 @@ test("only the kit's own outage error has no Close: a page's event saying close 
   const m = await mount({ answers: true, events: [e] });
   assert.notEqual(toasts(m.box).querySelector(".ui-notice-close"), null);
   m.done();
+});
+
+test("a message lost while the server answers is tried again on a timer, 2 s then 4 s, and sent on its own trace", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const s = server();
+  s.lost.push(Promise.resolve(), Promise.resolve());
+  const m = await mount({ answers: true, events: [] });
+  let sent;
+  await act(async () => { m.page.api.notify({ text: "Saved the board", meaning: "success" }).then(() => (sent = "sent")); });
+  const trace = m.page.api.waiting[0].traceparent;
+  await act(async () => c.mock.timers.tick(1999));
+  assert.equal(s.calls, 1, "no retry before 2 s");
+  await act(async () => c.mock.timers.tick(1));
+  assert.equal(s.calls, 2, "the first retry at 2 s, lost again");
+  await act(async () => c.mock.timers.tick(3999));
+  assert.equal(s.calls, 2, "the next wait is 4 s");
+  await act(async () => c.mock.timers.tick(1));
+  assert.equal(s.calls, 3);
+  assert.deepEqual(s.sent.map((r) => r.traceparent), [trace], "sent once, on the trace it got when notify() was called");
+  assert.equal(sent, "sent");
+  assert.equal(bell(m.box).querySelector(".ui-notify-list"), null);
+  m.done();
+});
+
+test("the retry waits 2, 4, 8 and 16 s, then stays at 30 s", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const s = server();
+  for (let i = 0; i < 7; i++) s.lost.push(Promise.resolve());
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.notify({ text: "Saved the board", meaning: "success" }); });
+  const calls = [];
+  for (const wait of [2000, 4000, 8000, 16000, 30000, 30000]) {
+    const start = s.calls;
+    await act(async () => c.mock.timers.tick(wait - 1));
+    const early = s.calls - start;
+    await act(async () => c.mock.timers.tick(1));
+    calls.push([early, s.calls - start]);
+  }
+  assert.deepEqual(calls, [[0, 1], [0, 1], [0, 1], [0, 1], [0, 1], [0, 1]], "one try at the end of each wait, none before");
+  m.done();
+});
+
+test("no retry while the server does not answer, and none after the page goes away", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const s = server();
+  s.lost.push(Promise.resolve());
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.notify({ text: "Saved the board", meaning: "success" }); });
+  await m.draw({ answers: false, events: [] });
+  await act(async () => c.mock.timers.tick(120000));
+  assert.equal(s.calls, 1, "the outage path takes over");
+  m.done();
+
+  const t = server();
+  t.lost.push(Promise.resolve());
+  const n = await mount({ answers: true, events: [] });
+  await act(async () => { n.page.api.notify({ text: "Saved the board", meaning: "success" }); });
+  n.done();
+  await act(async () => c.mock.timers.tick(120000));
+  assert.equal(t.calls, 1, "nothing is tried after unmount");
 });
 
 test("a page that goes away settles the question it waits on as not asked", async () => {
