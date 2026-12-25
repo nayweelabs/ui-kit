@@ -172,7 +172,142 @@ function quoteEnd(s, i) {
 
 const push = (out, kind, text) => { if (text) out.push({ kind, text }); };
 
-function value(out, rest) {
+// wordsOf is the app's word list as the colouring reads it, or undefined when the app gave none, so the colours then stay as they were.
+// words are keywords (given, when, then, the reserved words, the on... events, Thing, and the signs "->" and "!"); kinds are the Kind roots.
+// ui-kit holds no word of its own: whatever the app lists is coloured, and nothing else is.
+function wordsOf(keywords) {
+  const words = new Set((keywords && keywords.words) || []);
+  const kinds = new Set((keywords && keywords.kinds) || []);
+  if (!words.size && !kinds.size) return undefined;
+  // A sign has no letters ("->", "!"); the longest is tried first.
+  const signs = [...words].filter((w) => !/^[A-Za-z0-9_]/.test(w)).sort((a, b) => b.length - a.length);
+  return { words, kinds, signs, arrow: words.has("->") };
+}
+
+const WORD = /[A-Za-z0-9_]+(?:-(?!>)[A-Za-z0-9_]+)*/y;
+
+// hasSpace says whether a scalar holds whitespace outside its quotes and its [filter].
+function hasSpace(s) {
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === "\"" || c === "'") {
+      const end = quoteEnd(s, i);
+      if (end < 0) return false;
+      i = end;
+    } else if (c === "[") depth++;
+    else if (c === "]") depth = Math.max(0, depth - 1);
+    else if (depth === 0 && (c === " " || c === "\t")) return true;
+  }
+  return false;
+}
+
+// scan is a key, a path or a scalar as tokens of its own kind, with the app's words in their colours;
+// a word is coloured only in a path ("Card.status", "links.about.Blocker") or in the first word of an arrow ("status ready -> done"),
+// never inside a [filter] or a quote, and prose with spaces and no arrow is left as it is.
+// signFits says whether a sign may be coloured where it stands: "->" only between spaces, any other sign
+// (such as "!") only where a path part starts, at the start or after a "." or a space, never inside a word.
+function signFits(s, i, g) {
+  const before = i === 0 ? "" : s[i - 1];
+  const after = s[i + g.length] || "";
+  if (g === "->") return (before === "" || /\s/.test(before)) && (after === "" || /\s/.test(after));
+  return before === "" || before === "." || /\s/.test(before);
+}
+
+function scan(out, s, base, w) {
+  const at = out.length;
+  const put = (kind, text) => {
+    if (!text) return;
+    const last = out.length > at ? out[out.length - 1] : undefined;
+    if (last && last.kind === kind) last.text += text;
+    else out.push({ kind, text });
+  };
+  const spaced = hasSpace(s);
+  const arrow = spaced && w.arrow && /(^|\s)->(\s|$)/.test(s);
+  if (spaced && !arrow) return put(base, s);
+  let depth = 0;
+  let past = false;
+  let bang = -1;
+  for (let i = 0; i < s.length; ) {
+    const c = s[i];
+    if (c === "\"" || c === "'") {
+      const end = quoteEnd(s, i);
+      const to = end < 0 ? s.length : end + 1;
+      put(depth ? base : "string", s.slice(i, to));
+      i = to;
+      continue;
+    }
+    if (c === " " || c === "\t") {
+      const gap = /^[ \t]+/.exec(s.slice(i))[0];
+      if (depth === 0) past = true;
+      put("plain", gap);
+      i += gap.length;
+      continue;
+    }
+    if (c === "[") depth++;
+    else if (c === "]") depth = Math.max(0, depth - 1);
+    const prev = i > 0 ? s[i - 1] : "";
+    const sign = depth === 0 ? w.signs.find((g) => s.startsWith(g, i) && signFits(s, i, g)) : undefined;
+    if (sign) {
+      put("keyword", sign);
+      i += sign.length;
+      if (sign !== "->") bang = i;
+      continue;
+    }
+    WORD.lastIndex = i;
+    const m = WORD.exec(s);
+    if (!m) {
+      put(base, c);
+      i++;
+      continue;
+    }
+    const open = depth === 0 && !past && (i === 0 || prev === "." || bang === i);
+    put(open && w.kinds.has(m[0]) ? "kind" : open && w.words.has(m[0]) ? "keyword" : base, m[0]);
+    i += m[0].length;
+  }
+}
+
+// flow colours a one-line {…} or […] collection: its keys as keys, its values as values, its quotes as strings.
+function flow(out, s, w) {
+  const stop = (j) => ",{}[]".includes(s[j]) || (s[j] === "#" && /[ \t]/.test(s[j - 1] || " "));
+  for (let i = 0; i < s.length; ) {
+    const c = s[i];
+    if (c === " " || c === "\t") {
+      const gap = /^[ \t]+/.exec(s.slice(i))[0];
+      push(out, "plain", gap);
+      i += gap.length;
+    } else if (c === "#") {
+      return push(out, "comment", s.slice(i));
+    } else if (",{}[]".includes(c)) {
+      push(out, "punct", c);
+      i++;
+    } else if (c === "\"" || c === "'") {
+      const end = quoteEnd(s, i);
+      const to = end < 0 ? s.length : end + 1;
+      const key = /^[ \t]*:/.test(s.slice(to));
+      push(out, key ? "key" : "string", s.slice(i, to));
+      i = to;
+    } else {
+      let j = i;
+      while (j < s.length && !stop(j) && !(s[j] === ":" && (s[j + 1] === undefined || /[ \t,{}\[\]]/.test(s[j + 1])))) j++;
+      if (j === i) {
+        push(out, "punct", c);
+        i++;
+        continue;
+      }
+      const run = s.slice(i, j);
+      const word = run.trimEnd();
+      if (s[j] === ":") scan(out, word, "key", w);
+      else if (isNumber(word)) push(out, "number", word);
+      else if (isLiteral(word)) push(out, "literal", word);
+      else scan(out, word, "text", w);
+      push(out, "plain", run.slice(word.length));
+      i = j;
+    }
+  }
+}
+
+function value(out, rest, w) {
   const lead = /^[ \t]*/.exec(rest)[0];
   push(out, "plain", lead);
   const body = rest.slice(lead.length);
@@ -183,12 +318,14 @@ function value(out, rest) {
     // A half-typed quote is coloured as far as it goes, as it is on almost every line mid-keystroke.
     if (end < 0) return push(out, "string", body);
     push(out, "string", body.slice(0, end + 1));
-    return value(out, body.slice(end + 1));
+    return value(out, body.slice(end + 1), w);
   }
+  if (w && (body[0] === "{" || body[0] === "[")) return flow(out, body, w);
   const cut = commentAt(body);
   const scalar = cut < 0 ? body : body.slice(0, cut);
   const word = scalar.trimEnd();
-  push(out, opensBlock(word) ? "punct" : isNumber(word) ? "number" : isLiteral(word) ? "literal" : "text", word);
+  if (w && !opensBlock(word) && !isNumber(word) && !isLiteral(word)) scan(out, word, "text", w);
+  else push(out, opensBlock(word) ? "punct" : isNumber(word) ? "number" : isLiteral(word) ? "literal" : "text", word);
   push(out, "plain", scalar.slice(word.length));
   if (cut >= 0) push(out, "comment", body.slice(cut));
 }
@@ -211,7 +348,7 @@ function keyAt(s) {
 }
 
 // line colours one line and says whether a block scalar goes on after it; a block scalar's body is prose, not structure.
-function line(text, block) {
+function line(text, block, w) {
   const out = [];
   const indent = indentOf(text);
   const blank = !text.trim();
@@ -221,7 +358,7 @@ function line(text, block) {
   let rest = text.slice(indent);
   if (/^(---|\.\.\.)( |$)/.test(rest)) {
     push(out, "punct", rest.slice(0, 3));
-    value(out, rest.slice(3));
+    value(out, rest.slice(3), w);
     return { tokens: out, block: undefined };
   }
   if (rest[0] === "#") return { tokens: [...out, { kind: "comment", text: rest }], block: undefined };
@@ -237,19 +374,22 @@ function line(text, block) {
   const k = keyAt(rest);
   const after = k ? rest.slice(k.colon + 1) : rest;
   if (k) {
-    push(out, "key", k.key);
+    if (w && k.key[0] !== "\"" && k.key[0] !== "'") scan(out, k.key, "key", w);
+    else push(out, "key", k.key);
     push(out, "plain", rest.slice(k.key.length, k.colon));
     push(out, "punct", ":");
   }
-  value(out, after);
+  value(out, after, w);
   return { tokens: out, block: opensBlock(after.trim()) ? at : undefined };
 }
 
 // highlightYaml is each line's tokens ({ kind, text }); a line's tokens joined are that line.
-export function highlightYaml(text) {
+// keywords ({ words, kinds }, optional) is the app's word list: its words are coloured "keyword" and its kinds "kind", at keys and at value spots only.
+export function highlightYaml(text, keywords) {
+  const w = wordsOf(keywords);
   let block;
   return text.split("\n").map((l) => {
-    const r = line(l, block);
+    const r = line(l, block, w);
     block = r.block;
     return r.tokens;
   });
