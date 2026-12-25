@@ -246,12 +246,12 @@ export interface EventsConsoleProps {
   logsUrl?: string;
   /** Opens a stream; default openStream, the browser's EventSource with the page's cookie. */
   open?: (url: string) => ConsoleStream;
-  /** GET /api/events/history, a page of kept events (contracts mankit/v5 event-history) read by Load older and by the filters; default eventsUrl's path and /history. "" reads no history. */
+  /** GET /api/events/history, a page of kept events (contracts mankit/v5 event-history) read by Load older and by the filters; default eventsUrl's path and /history, with those of its filters the page takes too (type, subject, actor, source, text, since, until). "" reads no history. */
   eventsHistoryUrl?: string;
-  /** GET /api/logs/history, a page of the kept log (contracts mankit/v5 log-history); default logsUrl's path and /history. "" reads no history. */
+  /** GET /api/logs/history, a page of the kept log (contracts mankit/v5 log-history); default logsUrl's path and /history, with those of its filters the page takes too (level, text, since, until). "" reads no history. */
   logsHistoryUrl?: string;
-  /** Asks a history page; default fetchJSON, a GET with the page's cookie. A 404 hides Load older, and the tab works on its live rows alone. */
-  fetchPage?: (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<any> }>;
+  /** Asks a history page; default fetchJSON, a GET with the page's cookie. init.signal aborts a page no longer wanted (a filter changed, the console unmounted); a fetchPage that takes only the url works too. A 404 hides Load older, and the tab works on its live rows alone. */
+  fetchPage?: (url: string, init?: { signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<any> }>;
   tab?: "events" | "logs";
   /** `event:` names to read besides unnamed messages; mankit's streams name none. */
   names?: string[];
@@ -274,6 +274,6 @@ export interface ConsoleLogRow { id: string; time: string; level: string; tone?:
 /** The console like a browser's devtools: Events and Logs, each live with filters, Pause and Continue. */
 export function EventsConsole(props: EventsConsoleProps): ReactElement;
 export function openStream(url: string): ConsoleStream;
-export function fetchJSON(url: string): Promise<Response>;
+export function fetchJSON(url: string, init?: { signal?: AbortSignal }): Promise<Response>;
 export function eventRow(e: Record<string, unknown>): ConsoleEventRow;
 export function logRow(r: Record<string, unknown>): ConsoleLogRow;

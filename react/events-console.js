@@ -138,11 +138,20 @@ function useFeed(open, url, row, keep, locked, names, shown, given, dropped) {
   return [feed.rows, state, feed.total, clear];
 }
 
-// fetchJSON is the default `fetchPage`: a GET signed in by the page's cookie, as openStream's stream is.
-export const fetchJSON = (url) => fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
+// fetchJSON is the default `fetchPage`: a GET signed in by the page's cookie, as openStream's stream is; init.signal, when given, stops it.
+export const fetchJSON = (url, init) => fetch(url, { credentials: "include", headers: { Accept: "application/json" }, signal: init && init.signal });
 
-// historyUrl is a stream's history page by default: its path without the query, and /history (GET /api/events/history, GET /api/logs/history).
-const historyUrl = (url) => (url ? url.split(/[?#]/)[0].replace(/\/$/, "") + "/history" : "");
+// eventsTakes and logsTakes are the filters each history page takes, as the stream does (GET /api/events/history, GET /api/logs/history).
+const eventsTakes = ["type", "subject", "actor", "source", "text", "since", "until"];
+const logsTakes = ["level", "text", "since", "until"];
+
+// historyUrl is a stream's history page by default: its path and /history, with those of the stream's filters the page takes too (takes), so a stream given ?level=info reads its history so filtered.
+const historyUrl = (url, takes) => {
+  if (!url) return "";
+  const [path, qs = ""] = url.split("#")[0].split("?");
+  const kept = new URLSearchParams([...new URLSearchParams(qs)].filter(([k]) => takes.includes(k)));
+  return path.replace(/\/$/, "") + "/history" + (kept.toString() ? "?" + kept : "");
+};
 
 // retryAfter is how long, in ms, a page refused as too_many_pages waits before it is asked once more.
 const retryAfter = 800;
@@ -150,46 +159,74 @@ const retryAfter = 800;
 // reasonOf is the reason of a refusal, from a problem (contracts problem/v2) or the envelope's first error, as mankit sends one.
 const reasonOf = (body) => (body && (body.reason || (Array.isArray(body.errors) && body.errors[0] && body.errors[0].reason))) || "";
 
-// useHistory reads a tab's history a page at a time (contracts mankit/v5 event-history, log-history): load asks the page before the oldest row shown, with the filters the server runs (query),
-// and puts its rows above, oldest first, leaving out any id the list holds. A new query starts again, and asks its first page at once when it filters, after a short wait as a text is typed.
+// eventKeys and logKeys are what makes two rows the same: an event's id; a record's place when known, and its time and message, as a history record carries no place.
+const eventKeys = (r) => (r.id ? [r.id] : []);
+const logKeys = (r) => (r.id ? [r.id, "@" + r.time + "\n" + r.message] : ["@" + r.time + "\n" + r.message]);
+
+// useHistory reads a tab's history a page at a time (contracts mankit/v5 event-history, log-history): load asks the page before the oldest row shown, with the filters the server runs (query, over those url holds),
+// and puts its rows above, oldest first, leaving out any row the list holds (keys). A new query starts again, and asks its first page at once when it filters, after a short wait as a text is typed.
+// A first page with no live row to start before waits until the feed is live (ready), so it is asked after the replay is in.
 // Its rows are numbered below zero, so their keys never meet the live rows'. A 404 means the server has no history: missing, and the tab works as it did.
-function useHistory(fetchPage, url, row, query, live, closed) {
-  const empty = { rows: [], next: "", started: false, end: false, kept: "", status: "idle", detail: "" };
+function useHistory(fetchPage, url, row, query, live, closed, keys, ready) {
+  const empty = { rows: [], started: false, asked: false, end: false, kept: "", status: "idle", detail: "" };
   const [h, setH] = useState(empty);
   const [missing, setMissing] = useState(false);
   const fetchRef = useRef(fetchPage);
   fetchRef.current = fetchPage;
-  const now = useRef(h);
-  now.current = h;
   const liveRef = useRef(live);
   liveRef.current = live;
+  const readyRef = useRef(ready);
+  readyRef.current = ready;
   const seq = useRef(0);
-  // run counts the queries: an answer to an earlier one is not heard.
+  // run counts the queries: an answer to an earlier one is not heard. page is where the reading stands, set as an answer comes, so a load before the next render reads it;
+  // busy is set as a page is asked, so a second scroll before React draws asks no page twice; waiting is the run whose first page waits for the feed; ctrl and timer stop what is in flight.
   const run = useRef(0);
+  const page = useRef({ started: false, next: "", end: false });
+  const busy = useRef(false);
+  const waiting = useRef(-1);
+  const ctrl = useRef(null);
+  const timer = useRef(null);
+  const stop = () => {
+    run.current++;
+    if (ctrl.current) ctrl.current.abort();
+    ctrl.current = null;
+    clearTimeout(timer.current);
+    page.current = { started: false, next: "", end: false };
+    busy.current = false;
+    waiting.current = -1;
+  };
   const key = new URLSearchParams(Object.entries(query).filter(([, v]) => v)).toString();
   const load = (again = false) => {
-    const at = now.current;
-    if (!url || closed || missing || at.end || (at.status === "loading" && !again)) return;
+    const at = page.current;
+    if (!url || closed || missing || at.end || (busy.current && !again)) return;
+    busy.current = true;
     const mine = run.current;
+    // From the request on, live rows let go past keep are kept (fold), as the page asked is before them.
+    setH((was) => ({ ...was, status: "loading", asked: true, detail: "" }));
     // The first page is before the oldest live row that has an id; then each page is before the last one's next.
     const anchor = at.started ? at.next : (liveRef.current.find((r) => r.id) || {}).id;
-    const q = new URLSearchParams(key);
+    if (!anchor && !at.started && !readyRef.current) { waiting.current = mine; return; }
+    const [path, qs = ""] = url.split("?");
+    const q = new URLSearchParams(qs);
+    for (const [k, v] of Object.entries(query)) if (v) q.set(k, v);
     if (anchor) q.set("before", anchor);
-    const ask = url + (q.toString() ? "?" + q : "");
-    setH((was) => ({ ...was, status: "loading", detail: "" }));
-    const settle = (change) => { if (run.current === mine) setH((was) => ({ ...was, ...change })); };
+    const ask = path + (q.toString() ? "?" + q : "");
+    const settle = (change) => { if (run.current === mine) { busy.current = false; setH((was) => ({ ...was, ...change })); } };
     const tryOnce = async (left) => {
+      const ac = typeof AbortController === "function" ? new AbortController() : null;
+      ctrl.current = ac;
       let res, body;
       try {
-        res = await fetchRef.current(ask);
+        res = await fetchRef.current(ask, ac ? { signal: ac.signal } : undefined);
         body = await res.json().catch(() => null);
       } catch {
         return settle({ status: "failed" });
       }
       if (run.current !== mine) return;
+      ctrl.current = null;
       if (res.status === 404) { setMissing(true); return settle({ status: "idle" }); }
       if (res.status === 503 && reasonOf(body) === "too_many_pages") {
-        if (left) { await new Promise((r) => setTimeout(r, retryAfter)); return run.current === mine ? tryOnce(left - 1) : undefined; }
+        if (left) { await new Promise((r) => { timer.current = setTimeout(r, retryAfter); }); return run.current === mine ? tryOnce(left - 1) : undefined; }
         return settle({ status: "busy" });
       }
       if (res.status === 400 && reasonOf(body) === "bad_history_query") return settle({ status: "bad", detail: (body.detail || (body.errors && body.errors[0] && body.errors[0].detail) || "") });
@@ -203,34 +240,41 @@ function useHistory(fetchPage, url, row, query, live, closed) {
           // An item the row cannot read is left out, as a message that is no JSON is.
         }
       }
+      page.current = { started: true, next: body.next || "", end: !body.next };
+      busy.current = false;
       setH((was) => {
         if (run.current !== mine) return was;
-        const held = new Set([...was.rows, ...liveRef.current].map((r) => r.id).filter(Boolean));
-        const older = parsed.filter((r) => !r.id || !held.has(r.id)).reverse();
-        return { ...was, rows: [...older, ...was.rows], next: body.next || "", started: true, end: !body.next, kept: body.oldestKeptAt || was.kept, status: "idle", detail: "" };
+        const held = new Set([...was.rows, ...liveRef.current].flatMap(keys));
+        const older = parsed.filter((r) => !keys(r).some((k) => held.has(k))).reverse();
+        return { ...was, rows: [...older, ...was.rows], started: true, end: !body.next, kept: body.oldestKeptAt || was.kept, status: "idle", detail: "" };
       });
     };
     tryOnce(1);
   };
   const loadRef = useRef(load);
   loadRef.current = load;
-  // A new query starts the history again; one that filters asks its first page itself.
+  // A new history page knows nothing of the last one's 404.
+  useEffect(() => setMissing(false), [url]);
+  // A new query starts the history again; one that filters asks its first page itself. Unmounted, or a new query, stops what is in flight.
   useEffect(() => {
-    run.current++;
     setH(empty);
-    if (!key || closed) return undefined;
+    if (!key || closed) return stop;
     const t = setTimeout(() => loadRef.current(), 300);
-    return () => clearTimeout(t);
+    return () => { clearTimeout(t); stop(); };
   }, [key, url, closed]);
-  // fold keeps the live rows let go past keep once history is read, so nothing is missing between the history and the live rows.
-  // Each row is folded once, though React calls an updater twice in its strict mode, and not at all when the history holds its id.
+  // The feed live, a first page that waited for it is asked.
+  useEffect(() => {
+    if (ready && waiting.current >= 0 && waiting.current === run.current) { waiting.current = -1; loadRef.current(true); }
+  }, [ready]);
+  // fold keeps the live rows let go past keep once history is asked, so nothing is missing between the history and the live rows.
+  // Each row is folded once, though React calls an updater twice in its strict mode, and not at all when the history holds it.
   const fold = (gone) => setH((was) => {
-    if (!was.started) return was;
-    const have = new Set(was.rows.flatMap((r) => (r.id ? [r.seq, r.id] : [r.seq])));
-    return { ...was, rows: [...was.rows, ...gone.filter((r) => !have.has(r.seq) && !(r.id && have.has(r.id))).map((r) => ({ ...r, folded: true }))] };
+    if (!was.asked) return was;
+    const have = new Set(was.rows.flatMap((r) => [r.seq, ...keys(r)]));
+    return { ...was, rows: [...was.rows, ...gone.filter((r) => !have.has(r.seq) && !keys(r).some((k) => have.has(k))).map((r) => ({ ...r, folded: true }))] };
   });
-  const clear = () => { run.current++; setH(empty); };
-  return { ...h, missing: missing || !url, load, retry: () => load(true), fold, clear };
+  const clear = () => { stop(); setH(empty); };
+  return { ...h, missing: missing || !url, load, retry: () => load(true), fold, clear, keys };
 }
 
 const stateWords = { connecting: "Connecting…", live: "Live", closed: "The stream ended; reload the page to open it again." };
@@ -297,9 +341,9 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
   const headRef = useRef(null);
   const drag = useRef(null);
   const atBottom = useRef(true);
-  // A history row is left out when the live list holds its id, as when a page was read before the stream replayed it.
-  const liveIds = history && history.rows.length ? new Set(live.map((r) => r.id).filter(Boolean)) : null;
-  const older = liveIds ? history.rows.filter((r) => (!r.folded || match(r)) && !(r.id && liveIds.has(r.id))) : [];
+  // A history row is left out when the live list holds it (history.keys), as when a page was read before the stream replayed it.
+  const liveKeys = history && history.rows.length ? new Set(live.flatMap(history.keys)) : null;
+  const older = liveKeys ? history.rows.filter((r) => (!r.folded || match(r)) && !history.keys(r).some((k) => liveKeys.has(k))) : [];
   const rows = older.length ? [...older, ...live] : live;
   const shown = older.length ? [...older, ...(paused ? paused.rows : live).filter(match)] : (paused ? paused.rows : live).filter(match);
   // The row whose toggle takes Tab, by its sequence number, so a row arriving or one let go past keep never moves it; a row no longer shown gives it to the first one drawn (below, with the window).
@@ -571,8 +615,8 @@ const logCells = (r) => h(Fragment, null, time(r.time),
 const eventAbout = (r) => (r.gap ? `the ${clock(r.time)} note of events missed` : `the ${clock(r.time)} event${r.subject ? " for " + r.subject : ""}`);
 const logAbout = (r) => `the ${clock(r.time)} ${r.level || "log"} record`;
 
-// eventsHistoryUrl and logsHistoryUrl are the history pages, by default each stream's path and /history; "" reads no history. fetchPage(url) asks one, by default fetchJSON with the page's cookie, as the stream is signed in.
-export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = "/api/logs", eventsHistoryUrl = historyUrl(eventsUrl), logsHistoryUrl = historyUrl(logsUrl), fetchPage = fetchJSON, open = openStream, names = [], tab: first = "events", locked = {}, off = {}, keep = 1000, countEvery = 3000, label = "Console", subjectAction, sources = {} }) {
+// eventsHistoryUrl and logsHistoryUrl are the history pages, by default each stream's path and /history with the stream's filters the page takes; "" reads no history. fetchPage(url, { signal }) asks one, by default fetchJSON with the page's cookie, as the stream is signed in; the signal stops a page no longer wanted.
+export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = "/api/logs", eventsHistoryUrl = historyUrl(eventsUrl, eventsTakes), logsHistoryUrl = historyUrl(logsUrl, logsTakes), fetchPage = fetchJSON, open = openStream, names = [], tab: first = "events", locked = {}, off = {}, keep = 1000, countEvery = 3000, label = "Console", subjectAction, sources = {} }) {
   const id = useId().replace(/:/g, "");
   const [tab, setTab] = useState(first);
   const foldEvents = useRef(null);
@@ -592,8 +636,8 @@ export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = 
   const [logText, setLogText] = useState("");
   const least = (levels.find(([l]) => l === level) || [, 0])[1];
   // The filters the server runs on a history page: so a search covers the whole kept history, not only the rows held.
-  const eventsHistory = useHistory(fetchPage, eventsHistoryUrl, eventRow, { actor, type, text: eventText }, events, !!(locked.events || off.events));
-  const logsHistory = useHistory(fetchPage, logsHistoryUrl, logRow, { level, text: logText }, logs, !!(locked.logs || off.logs));
+  const eventsHistory = useHistory(fetchPage, eventsHistoryUrl, eventRow, { actor, type, text: eventText }, events, !!(locked.events || off.events), eventKeys, true);
+  const logsHistory = useHistory(fetchPage, logsHistoryUrl, logRow, { level, text: logText }, logs, !!(locked.logs || off.logs), logKeys, logsState === "live");
   foldEvents.current = eventsHistory.fold;
   foldLogs.current = logsHistory.fold;
   // A filter's choices are the values the rows hold, the chosen one too, so a choice the history answers without stays.
