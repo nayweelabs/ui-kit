@@ -246,6 +246,12 @@ export interface EventsConsoleProps {
   logsUrl?: string;
   /** Opens a stream; default openStream, the browser's EventSource with the page's cookie. */
   open?: (url: string) => ConsoleStream;
+  /** GET /api/events/history, a page of kept events (contracts mankit/v5 event-history) read by Load older and by the filters; default eventsUrl's path and /history, with those of its filters the page takes too (type, subject, actor, source, text, since, until). "" reads no history. */
+  eventsHistoryUrl?: string;
+  /** GET /api/logs/history, a page of the kept log (contracts mankit/v5 log-history); default logsUrl's path and /history, with those of its filters the page takes too (level, text, since, until). "" reads no history. */
+  logsHistoryUrl?: string;
+  /** Asks a history page; default fetchJSON, a GET with the page's cookie. init.signal aborts a page no longer wanted (a filter changed, the console unmounted); a fetchPage that takes only the url works too. A 404 hides Load older, and the tab works on its live rows alone. */
+  fetchPage?: (url: string, init?: { signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<any> }>;
   tab?: "events" | "logs";
   /** `event:` names to read besides unnamed messages; mankit's streams name none. */
   names?: string[];
@@ -253,7 +259,7 @@ export interface EventsConsoleProps {
   off?: { events?: boolean | string; logs?: boolean | string };
   /** A tab the console's own license keeps closed (the console is Pro) opens no stream and says so: true for the kit's words ("Your license doesn't include this."), or the app's own, such as the tier that opens it. */
   locked?: { events?: boolean | string; logs?: boolean | string };
-  /** The most rows each tab keeps; default 1000. */
+  /** The most live rows each tab keeps; default 1000. With history read back, a tab holds at most 5000 rows in all (at least 1000 read back), letting go of those farthest from the view, to be read again. */
   keep?: number;
   /** How often, in ms, what a screen reader hears of the count (a hidden live region) may change while the list follows; the count shown is always the list's. Default 3000. */
   countEvery?: number;
@@ -263,10 +269,11 @@ export interface EventsConsoleProps {
   /** A source for a tab in place of a stream of the console's own, such as one the app already reads; a tab's source runs only while the tab is shown. Keep each source the same between renders (define it outside the component or memoize it): a new function each render reconnects each time. A changed source keeps the rows already shown; Clear empties them. */
   sources?: { events?: ConsoleSource; logs?: ConsoleSource };
 }
-export interface ConsoleEventRow { id: string; time: string; actor: string; source: string; type: string; subject: string; result: string; tone: Tone; raw: unknown }
+export interface ConsoleEventRow { id: string; time: string; actor: string; source: string; type: string; subject: string; result: string; tone: Tone; /** A <product>.stream.gapped event: events were missed here. */ gap: boolean; raw: unknown }
 export interface ConsoleLogRow { id: string; time: string; level: string; tone?: Tone; number: number; actor: string; message: string; raw: unknown }
 /** The console like a browser's devtools: Events and Logs, each live with filters, Pause and Continue. */
 export function EventsConsole(props: EventsConsoleProps): ReactElement;
 export function openStream(url: string): ConsoleStream;
+export function fetchJSON(url: string, init?: { signal?: AbortSignal }): Promise<Response>;
 export function eventRow(e: Record<string, unknown>): ConsoleEventRow;
 export function logRow(r: Record<string, unknown>): ConsoleLogRow;
