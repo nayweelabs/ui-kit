@@ -3,7 +3,7 @@
 import { Component, createElement as h, Fragment, useEffect, useId, useRef, useState } from "react";
 import { Button, Dialog, editorHead, problemOf, said, useModal } from "./parts.js";
 import { fetchCheck, fetchSchema, YamlEditor } from "./yaml-editor.js";
-import { EventsConsole, eventRow, logRow, openStream } from "./events-console.js";
+import { clock, EventsConsole, eventRow, logRow, openStream } from "./events-console.js";
 
 export { Button, Dialog };
 export { fetchCheck, fetchSchema, YamlEditor };
@@ -20,6 +20,8 @@ const paths = {
   search: [["circle", { cx: 7, cy: 7, r: 4.5, strokeWidth: 1.5 }], ["path", { d: "M10.5 10.5L14 14", strokeWidth: 1.5 }]],
   cards: [["rect", { x: 1.5, y: 1.5, width: 5.5, height: 5.5, rx: 1 }], ["rect", { x: 9, y: 1.5, width: 5.5, height: 5.5, rx: 1 }], ["rect", { x: 1.5, y: 9, width: 5.5, height: 5.5, rx: 1 }], ["rect", { x: 9, y: 9, width: 5.5, height: 5.5, rx: 1 }]],
   list: [["path", { d: "M2 3.5h12M2 8h12M2 12.5h12", strokeWidth: 1.5 }]],
+  question: [["circle", { cx: 8, cy: 8, r: 6.3, strokeWidth: 1.4 }], ["path", { d: "M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.3M8 11.4v.2", strokeWidth: 1.5 }]],
+  error: [["circle", { cx: 8, cy: 8, r: 6.3, strokeWidth: 1.4 }], ["path", { d: "M8 4.6v4M8 11.2v.2", strokeWidth: 1.6 }]],
   theme: [["circle", { cx: 8, cy: 8, r: 5.6, strokeWidth: 1.4 }], ["path", { d: "M8 2.4a5.6 5.6 0 0 1 0 11.2z", fill: "currentColor", stroke: "none" }]],
   close: [["path", { d: "M4 4l8 8M12 4l-8 8", strokeWidth: 1.6 }]],
   lock: [["rect", { x: 3.5, y: 7, width: 9, height: 7, rx: 1.5 }], ["path", { d: "M5.5 7V5a2.5 2.5 0 0 1 5 0v2" }]],
@@ -68,11 +70,104 @@ export function ErrorBox({ title, cause, command }) {
     cause ? h("p", null, cause) : null, command ? h("code", { className: "ui-cmd" }, command) : null);
 }
 
-export function Notice({ tone: t = "info", title, text, link }) {
-  const icon = t === "good" ? "check" : t === "warn" ? "alert" : "info";
-  return h("div", { className: "ui-box", "data-tone": t, role: "status" },
-    h(Icon, { name: icon }), h("b", { className: "ui-box-title" }, title),
-    text || link ? h("p", null, text, link ? h(Fragment, null, " ", h("a", { href: link.href }, link.label)) : null) : null);
+const noticeWords = { question: "Question", success: "Success", info: "Info", warning: "Warning", error: "Error" };
+const noticeIcons = { question: "question", success: "check", info: "info", warning: "alert", error: "error" };
+// noticeLook is the meaning a notice is drawn as: its own when the kit has a look for it, else warning.
+const noticeLook = (meaning) => (noticeWords[meaning] ? meaning : "warning");
+const placeText = (p) => [p.file, p.document ? "document " + p.document : "", p.line ? "line " + p.line : "", p.path].filter(Boolean).join(" · ");
+
+// noticeFacts is the lines of a notice's Technical details, as notice.go's Facts gives them.
+function noticeFacts({ meaning, details, traceparent }) {
+  const f = [];
+  const add = (label, value) => { if (value) f.push({ label, value }); };
+  if (meaning && noticeLook(meaning) !== meaning) add("Meaning", meaning);
+  if (details) {
+    add("Type", details.type);
+    add("Reason", details.reason);
+    add("Detail", details.detail);
+    for (const p of details.at || []) add("Where", placeText(p));
+  }
+  add("Trace id", traceparent);
+  return f;
+}
+
+// live false draws a notice with no live role, for a message already told, such as one in the notification center.
+export function Notice({ tone: t = "info", meaning, title, text, link, details, traceparent, actions = [], onClose, live = true }) {
+  const look = meaning ? noticeLook(meaning) : undefined;
+  const facts = noticeFacts({ meaning, details, traceparent });
+  const copy = facts.map((f) => f.label + ": " + f.value).join("\n");
+  const head = look
+    ? [h(Icon, { key: "i", name: noticeIcons[look] }), h("b", { key: "t", className: "ui-box-title" }, h("span", { className: "ui-notice-word" }, noticeWords[look]), " ", title)]
+    : [h(Icon, { key: "i", name: t === "good" ? "check" : t === "warn" ? "alert" : "info" }), h("b", { key: "t", className: "ui-box-title" }, title)];
+  const role = !live ? undefined : look === "error" ? "alert" : "status";
+  return h("div", look ? { className: "ui-box ui-notice", "data-meaning": look, role } : { className: "ui-box", "data-tone": t, role },
+    ...head,
+    text || link ? h("p", null, text, link ? h(Fragment, null, " ", h("a", { href: link.href }, link.label)) : null) : null,
+    actions.length ? h("div", { className: "ui-notice-acts" }, actions.map((a, i) => h(Button, { key: i, ...a }))) : null,
+    facts.length ? h("details", { className: "ui-notice-details" }, h("summary", null, "Technical details"),
+      h("dl", { className: "ui-notice-facts" }, facts.map((f, i) => h("div", { key: i }, h("dt", null, f.label), h("dd", null, f.value)))),
+      h("button", { className: "ui-btn", type: "button", "data-size": "sm", "data-ui-copy": copy, onClick: () => navigator.clipboard && navigator.clipboard.writeText(copy) }, "Copy")) : null,
+    onClose ? h("button", { className: "ui-notice-close", type: "button", "aria-label": "Close", onClick: onClose }, h(Icon, { name: "close" })) : null);
+}
+
+// seconds is a Go duration of hours, minutes and seconds, such as 10s or 1m30s, in seconds; 0 when it is none (the contract has no unit below a second, so ms is not read as minutes).
+const seconds = (d) => {
+  const parts = [...String(d || "").matchAll(/(\d+(?:\.\d+)?)(h|m(?!s)|s)/g)];
+  return parts.reduce((n, [, v, u]) => n + Number(v) * (u === "h" ? 3600 : u === "m" ? 60 : 1), 0);
+};
+
+// shownNotice is a notice.shown event as a Notice's props: the contract's text is the notice's title.
+const shownNotice = (e, more) => ({ meaning: e.data.meaning, title: e.data.text, details: e.data.details, traceparent: e.traceparent, ...more });
+
+// toastPlaces are mankit/v5 app-config's place words; a word the kit does not know is drawn at bottom-right, the default place.
+const toastPlaces = ["center", "top-center", "top-right", "bottom-right", "bottom-left"];
+const placeNames = { center: "center", "top-center": "top center", "top-right": "top right", "bottom-right": "bottom right", "bottom-left": "bottom left" };
+
+function Toast({ event, onLeave }) {
+  // The timer calls the onLeave of the latest render, so an app's onLeave over its own state sees the state as it is now.
+  const onLeaveNow = useRef(onLeave);
+  onLeaveNow.current = onLeave;
+  const leave = () => onLeaveNow.current && onLeaveNow.current(event);
+  const [hover, setHover] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const s = event.data.kind === "toast" ? seconds(event.data.time) : 0;
+  // The time holds while the pointer is on the toast or focus is in it, and starts again when both leave (WCAG 2.2.1).
+  const held = hover || focus;
+  useEffect(() => {
+    if (!s || held) return undefined;
+    const timer = setTimeout(leave, s * 1000);
+    return () => clearTimeout(timer);
+  }, [event.id, s, held]);
+  return h("div", { className: "ui-toast", onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false),
+    onFocus: () => setFocus(true), onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocus(false); } },
+  h(Notice, shownNotice(event, { onClose: leave, live: noticeLook(event.data.meaning) === "error" })));
+}
+
+// Toasts draws the messages the server showed, as mankit/v5 notice.shown events, one stack per place word, in the order given.
+// Every place's stack is in the page from the start, empty, so a screen reader hears a toast as it arrives (polite; an error is an alert).
+// A toast leaves after its time; a standard stays until closed. Kind question is the Confirm dialog's and is not drawn here,
+// whatever its meaning: settings that give a question's kind to a message without a question payload lose it (mankit refuses such settings).
+export function Toasts({ events = [], onLeave, label = "Messages" }) {
+  const places = new Map(toastPlaces.map((p) => [p, []]));
+  for (const e of events) {
+    if (e.data.kind === "question") continue;
+    places.get(places.has(e.data.place) ? e.data.place : "bottom-right").push(e);
+  }
+  return h(Fragment, null, [...places].map(([place, list]) =>
+    h("div", { key: place, className: "ui-toasts", "data-place": place, role: "region", "aria-live": "polite", "aria-label": label + ", " + placeNames[place] },
+      list.map((e) => h(Toast, { key: e.id, event: e, onLeave })))));
+}
+
+// NotificationCenter is the bell's one list of the messages the server showed (mankit/v5 notice-list's data), in the order given, which the contract makes newest first; no tabs.
+// Its messages were told already, so none of them is a live region.
+export function NotificationCenter({ events = [], title = "Notifications", empty = { title: "No messages yet.", text: "Messages the board shows you are listed here." } }) {
+  const bad = events.some((e) => noticeLook(e.data.meaning) === "error");
+  return h("section", { className: "ui-notify-center", "aria-label": title },
+    h("div", { className: "ui-notify-head" }, h("h2", null, title), h(Count, { n: events.length, tone: bad ? "bad" : undefined })),
+    events.length
+      ? h("ol", { className: "ui-notify-list" }, events.map((e) => h("li", { key: e.id },
+        h(Notice, shownNotice(e, { live: false })), e.time ? h("time", { className: "ui-notify-time", dateTime: e.time }, clock(e.time)) : null)))
+      : h(Empty, { ...empty, small: false }));
 }
 
 export function Empty({ title, text, command, action, small }) {

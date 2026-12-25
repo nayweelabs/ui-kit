@@ -23,7 +23,7 @@ const lockedWords = "Your license doesn't include this.";
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
 // clock is a time as the list shows it: the local hour, minute and second, with the date when it is not today; the text as given when it is no time.
-const clock = (at, now = new Date()) => {
+export const clock = (at, now = new Date()) => {
   const d = new Date(at);
   if (isNaN(d)) return String(at || "");
   const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
