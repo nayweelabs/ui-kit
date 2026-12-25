@@ -710,3 +710,182 @@ test("an opened row's text wraps at the list's visible width and stays at its le
   assert.match(rule(".ui-console-raw"), /white-space:pre-wrap/);
   assert.match(rule(".ui-console-raw"), /overflow-wrap:anywhere/);
 });
+
+// pages stands in for the history endpoints: fetchPage(url) answers the next of answers, { status, body }, and keeps each url asked; query is an asked url's query.
+function pages(...answers) {
+  const asked = [];
+  return {
+    asked,
+    query: (i) => Object.fromEntries(new URL(asked[i], "http://localhost").searchParams),
+    fetchPage: async (url) => {
+      asked.push(url);
+      const a = answers.shift() || { body: { items: [] } };
+      const status = a.status || 200;
+      return { ok: status < 300, status, json: async () => a.body };
+    },
+  };
+}
+const wait = (ms) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+const subjects = (box) => rows(box).map((r) => /(fern-\d+)/.exec(r)?.[1]);
+
+test("Load older reads the page before the oldest row shown and puts it above, merged by id, then says the history kept and its end", async () => {
+  const s = streams();
+  const p = pages(
+    { body: { items: [event(3, "builder-ada", "shop.bed.planted", "fern-3"), event(2, "builder-ada", "shop.bed.planted", "fern-2")], next: "run-2", oldestKeptAt: "2026-11-30T08:00:00Z" } },
+    { body: { items: [event(1, "builder-ada", "shop.bed.planted", "fern-1")], oldestKeptAt: "2026-11-30T08:00:00Z" } });
+  const m = await mount({ open: s.open, fetchPage: p.fetchPage });
+  await s.send(E, event(3, "builder-ada", "shop.bed.planted", "fern-3"));
+  await s.send(E, event(4, "builder-ada", "shop.bed.planted", "fern-4"));
+  await click(button(m.box, "Load older"));
+  await settle();
+  // The history path is the stream's with /history, before the oldest live id; run-3, held already, is not added twice.
+  assert.equal(p.asked[0], "/api/events/history?before=run-3");
+  assert.deepEqual(subjects(m.box), ["fern-2", "fern-3", "fern-4"]);
+  assert.match(m.box.querySelector(".ui-console-kept").textContent, /^History kept since 30\.? Nov/);
+  // A live event still goes on at the end, the newest.
+  await s.send(E, event(5, "builder-ada", "shop.bed.planted", "fern-5"));
+  assert.deepEqual(subjects(m.box), ["fern-2", "fern-3", "fern-4", "fern-5"]);
+  await click(button(m.box, "Load older"));
+  await settle();
+  assert.deepEqual(p.query(1), { before: "run-2" });
+  assert.deepEqual(subjects(m.box), ["fern-1", "fern-2", "fern-3", "fern-4", "fern-5"]);
+  // No next: the end of the history, said plainly, and nothing more to load.
+  assert.match(m.box.querySelector(".ui-console-history").textContent, /start of the history: no older events are kept/);
+  assert.equal(button(m.box, "Load older"), undefined);
+  // Clear empties the history too.
+  await click(button(m.box, "Clear"));
+  assert.deepEqual(rows(m.box), []);
+  assert.ok(button(m.box, "Load older"));
+  m.done();
+});
+
+test("scrolled to the top, the list reads further back as Load older does", async () => {
+  const s = streams();
+  const p = pages({ body: { items: [event(1, "builder-ada", "shop.bed.planted", "fern-1")], next: "run-1" } });
+  const m = await mount({ open: s.open, fetchPage: p.fetchPage });
+  await s.send(E, event(2, "builder-ada", "shop.bed.planted", "fern-2"));
+  const list = m.box.querySelector("[role=log]");
+  await act(async () => list.dispatchEvent(new window.Event("scroll")));
+  await settle();
+  assert.deepEqual(p.query(0), { before: "run-2" });
+  assert.deepEqual(subjects(m.box), ["fern-1", "fern-2"]);
+  m.done();
+});
+
+test("filters are sent to the history page, so a search covers the whole kept history; on Logs the level and text", async () => {
+  const s = streams();
+  const p = pages(
+    { body: { items: [event(1, "builder-bo", "shop.bed.planted", "fern-1")], next: "run-1" } },
+    { body: { items: [] } },
+    { body: { items: [record(1, "WARN", 13, "soil is dry")] } });
+  const m = await mount({ open: s.open, fetchPage: p.fetchPage });
+  await s.send(E, event(7, "builder-ada", "shop.bed.planted", "fern-7"));
+  await s.send(E, event(8, "builder-bo", "shop.bed.planted", "fern-8"));
+  await choose(m.box.querySelectorAll("select")[0], "builder-bo");
+  // The page is asked by itself, a moment after the filter changes.
+  await wait(350);
+  assert.deepEqual(p.query(0), { actor: "builder-bo", before: "run-7" });
+  // The history's matches go above the live rows the filter keeps.
+  assert.deepEqual(subjects(m.box), ["fern-1", "fern-8"]);
+  await typeIn(m.box.querySelector("input[type=search]"), "fern");
+  await wait(350);
+  assert.deepEqual(p.query(1), { actor: "builder-bo", text: "fern", before: "run-7" });
+  assert.deepEqual(subjects(m.box), ["fern-8"]);
+  await click(m.box.querySelectorAll("[role=tab]")[1]);
+  await s.send(L, record(9, "INFO", 9, "watered"), "0:900");
+  await choose(m.box.querySelector("select"), "warn");
+  await wait(350);
+  assert.deepEqual(p.query(2), { level: "warn", before: "0:900" });
+  assert.deepEqual(rows(m.box).map((r) => /Message (.*)$/.exec(r)[1]), ["soil is dry"]);
+  m.done();
+});
+
+test("a gapped event shows as an events missed here row, not as an event", async () => {
+  const s = streams();
+  const m = await mount({ open: s.open, fetchPage: pages().fetchPage });
+  await s.send(E, { ...event(1, "builder-ada", "shop.stream.gapped", "stream"), data: { lastKnown: "run-0", oldestKept: "run-1" } });
+  const row = m.box.querySelector(".ui-console-row");
+  assert.equal(row.dataset.gap, "");
+  assert.match(row.querySelector(".ui-console-gap").textContent, /^Events missed here/);
+  assert.equal(row.querySelector(".ui-console-subject"), null);
+  assert.match(row.querySelector(".ui-console-toggle").getAttribute("aria-label"), /note of events missed/);
+  m.done();
+});
+
+test("a server with no history (404) hides Load older, and the filters work on the rows held, as before", async () => {
+  const s = streams();
+  const p = pages({ status: 404, body: { errors: [{ reason: "" }] } });
+  const m = await mount({ open: s.open, fetchPage: p.fetchPage });
+  await s.send(E, event(1, "builder-ada", "shop.bed.planted", "fern-1"));
+  await click(button(m.box, "Load older"));
+  await settle();
+  assert.equal(button(m.box, "Load older"), undefined);
+  assert.equal(m.box.querySelector(".ui-console-history"), null);
+  await choose(m.box.querySelectorAll("select")[0], "builder-ada");
+  await wait(350);
+  assert.equal(p.asked.length, 1);
+  assert.deepEqual(subjects(m.box), ["fern-1"]);
+  m.done();
+});
+
+test("too_many_pages is asked once more after a short wait, then says the server is busy with a Retry; bad_history_query says so plainly", async () => {
+  const busy = { status: 503, body: { errors: [{ reason: "too_many_pages", detail: "4 pages of the events are being read" }] } };
+  const s = streams();
+  const p = pages(busy, { body: { items: [event(1, "builder-ada", "shop.bed.planted", "fern-1")], next: "run-1" } },
+    busy, busy, { body: { items: [event(0, "builder-ada", "shop.bed.planted", "fern-0")], next: "run-0" } },
+    { status: 400, body: { errors: [{ reason: "bad_history_query", detail: "?before=\"x\" is not an event id of this server" }] } });
+  const m = await mount({ open: s.open, fetchPage: p.fetchPage });
+  await s.send(E, event(2, "builder-ada", "shop.bed.planted", "fern-2"));
+  await click(button(m.box, "Load older"));
+  await wait(900);
+  assert.equal(p.asked.length, 2);
+  assert.deepEqual(subjects(m.box), ["fern-1", "fern-2"]);
+  await click(button(m.box, "Load older"));
+  await wait(900);
+  assert.equal(p.asked.length, 4);
+  assert.match(m.box.querySelector(".ui-console-history").textContent, /The server is busy/);
+  await click(button(m.box, "Retry"));
+  await settle();
+  assert.deepEqual(p.query(4), { before: "run-1" });
+  assert.deepEqual(subjects(m.box), ["fern-0", "fern-1", "fern-2"]);
+  await click(button(m.box, "Load older"));
+  await settle();
+  assert.match(m.box.querySelector(".ui-console-history").textContent, /cannot search with these filters: \?before="x" is not an event id/);
+  assert.equal(button(m.box, "Load older"), undefined);
+  m.done();
+});
+
+test("the list is windowed: of thousands of rows only those near the view are in the DOM, and scrolling moves the window", async () => {
+  let feed;
+  const source = (on) => { feed = on; return () => {}; };
+  const m = await mount({ sources: { events: source }, keep: 5000, fetchPage: pages().fetchPage });
+  await act(async () => { for (let i = 0; i < 3000; i++) feed.message({ data: JSON.stringify(event(i, "builder-ada", "shop.bed.planted", "fern-" + i)) }); });
+  const list = m.box.querySelector("[role=log]");
+  const drawn = () => m.box.querySelectorAll(".ui-console-row").length;
+  assert.ok(drawn() > 0 && drawn() < 200, String(drawn()));
+  assert.equal(subjects(m.box)[0], "fern-0");
+  // A spacer below holds the rows not drawn, so the list scrolls the whole height.
+  assert.ok(parseInt(m.box.querySelector(".ui-console-pad").style.height) > 2000 * 28);
+  assert.match(await status(m.box), /^3000 events/);
+  Object.defineProperty(list, "scrollTop", { configurable: true, value: 28 * 2000 });
+  Object.defineProperty(list, "clientHeight", { configurable: true, value: 560 });
+  await act(async () => list.dispatchEvent(new window.Event("scroll")));
+  assert.ok(drawn() < 200, String(drawn()));
+  assert.ok(subjects(m.box).includes("fern-2000"));
+  assert.ok(!subjects(m.box).includes("fern-0"));
+  m.done();
+});
+
+test("once history is read, live rows let go past keep stay between the history and the live rows, and a page read before the stream replays adds no row twice", async () => {
+  const s = streams();
+  const p = pages({ body: { items: [event(2, "builder-ada", "shop.bed.planted", "fern-2"), event(1, "builder-ada", "shop.bed.planted", "fern-1")], next: "run-1" } });
+  const m = await mount({ open: s.open, fetchPage: p.fetchPage, keep: 2 });
+  await click(button(m.box, "Load older"));
+  await settle();
+  // Read with no live row, the newest page; the stream then replays fern-2, which shows once.
+  assert.deepEqual(p.query(0), {});
+  await s.send(E, event(2, "builder-ada", "shop.bed.planted", "fern-2"));
+  for (const n of [3, 4, 5]) await s.send(E, event(n, "builder-ada", "shop.bed.planted", "fern-" + n));
+  assert.deepEqual(subjects(m.box), ["fern-1", "fern-2", "fern-3", "fern-4", "fern-5"]);
+  m.done();
+});
