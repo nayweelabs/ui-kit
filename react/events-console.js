@@ -134,7 +134,8 @@ const stateWords = { connecting: "Connecting…", live: "Live", closed: "The str
 // useEvery is value as it was at most every ms, and at once when now is true, so a live region changes calmly.
 function useEvery(value, ms, now) {
   const [shown, setShown] = useState(value);
-  const last = useRef(0);
+  // The last time it was told counts from mount, so the first change also waits; a timer cleared by a quick re-render never lets one through early.
+  const last = useRef(Date.now());
   useEffect(() => {
     const wait = now ? 0 : Math.max(0, last.current + ms - Date.now());
     const t = setTimeout(() => { last.current = Date.now(); setShown(value); }, wait);
