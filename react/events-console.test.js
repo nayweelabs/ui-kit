@@ -725,7 +725,12 @@ function pages(...answers) {
     },
   };
 }
-const wait = (ms) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+// fake gives a test fake timers: tick(ms) lets ms go by at once, the promises in flight settled before and after. settle and status wait on a real timer, so a test with fake timers uses tick(0) instead.
+const flush = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
+const fake = (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  return (ms) => act(async () => { await flush(); t.mock.timers.tick(ms); await flush(); });
+};
 const subjects = (box) => rows(box).map((r) => /(fern-\d+)/.exec(r)?.[1]);
 
 test("Load older reads the page before the oldest row shown and puts it above, merged by id, then says the history kept and its end", async () => {
@@ -772,7 +777,8 @@ test("scrolled to the top, the list reads further back as Load older does", asyn
   m.done();
 });
 
-test("filters are sent to the history page, so a search covers the whole kept history; on Logs the level and text", async () => {
+test("filters are sent to the history page, so a search covers the whole kept history; on Logs the level and text", async (t) => {
+  const tick = fake(t);
   const s = streams();
   const p = pages(
     { body: { items: [event(1, "builder-bo", "shop.bed.planted", "fern-1")], next: "run-1" } },
@@ -783,18 +789,18 @@ test("filters are sent to the history page, so a search covers the whole kept hi
   await s.send(E, event(8, "builder-bo", "shop.bed.planted", "fern-8"));
   await choose(m.box.querySelectorAll("select")[0], "builder-bo");
   // The page is asked by itself, a moment after the filter changes.
-  await wait(350);
+  await tick(350);
   assert.deepEqual(p.query(0), { actor: "builder-bo", before: "run-7" });
   // The history's matches go above the live rows the filter keeps.
   assert.deepEqual(subjects(m.box), ["fern-1", "fern-8"]);
   await typeIn(m.box.querySelector("input[type=search]"), "fern");
-  await wait(350);
+  await tick(350);
   assert.deepEqual(p.query(1), { actor: "builder-bo", text: "fern", before: "run-7" });
   assert.deepEqual(subjects(m.box), ["fern-8"]);
   await click(m.box.querySelectorAll("[role=tab]")[1]);
   await s.send(L, record(9, "INFO", 9, "watered"), "0:900");
   await choose(m.box.querySelector("select"), "warn");
-  await wait(350);
+  await tick(350);
   assert.deepEqual(p.query(2), { level: "warn", before: "0:900" });
   assert.deepEqual(rows(m.box).map((r) => /Message (.*)$/.exec(r)[1]), ["soil is dry"]);
   m.done();
@@ -812,23 +818,25 @@ test("a gapped event shows as an events missed here row, not as an event", async
   m.done();
 });
 
-test("a server with no history (404) hides Load older, and the filters work on the rows held, as before", async () => {
+test("a server with no history (404) hides Load older, and the filters work on the rows held, as before", async (t) => {
+  const tick = fake(t);
   const s = streams();
   const p = pages({ status: 404, body: { errors: [{ reason: "" }] } });
   const m = await mount({ open: s.open, fetchPage: p.fetchPage });
   await s.send(E, event(1, "builder-ada", "shop.bed.planted", "fern-1"));
   await click(button(m.box, "Load older"));
-  await settle();
+  await tick(0);
   assert.equal(button(m.box, "Load older"), undefined);
   assert.equal(m.box.querySelector(".ui-console-history"), null);
   await choose(m.box.querySelectorAll("select")[0], "builder-ada");
-  await wait(350);
+  await tick(350);
   assert.equal(p.asked.length, 1);
   assert.deepEqual(subjects(m.box), ["fern-1"]);
   m.done();
 });
 
-test("too_many_pages is asked once more after a short wait, then says the server is busy with a Retry; bad_history_query says so plainly", async () => {
+test("too_many_pages is asked once more after a short wait, then says the server is busy with a Retry; bad_history_query says so plainly", async (t) => {
+  const tick = fake(t);
   const busy = { status: 503, body: { errors: [{ reason: "too_many_pages", detail: "4 pages of the events are being read" }] } };
   const s = streams();
   const p = pages(busy, { body: { items: [event(1, "builder-ada", "shop.bed.planted", "fern-1")], next: "run-1" } },
@@ -837,19 +845,19 @@ test("too_many_pages is asked once more after a short wait, then says the server
   const m = await mount({ open: s.open, fetchPage: p.fetchPage });
   await s.send(E, event(2, "builder-ada", "shop.bed.planted", "fern-2"));
   await click(button(m.box, "Load older"));
-  await wait(900);
+  await tick(900);
   assert.equal(p.asked.length, 2);
   assert.deepEqual(subjects(m.box), ["fern-1", "fern-2"]);
   await click(button(m.box, "Load older"));
-  await wait(900);
+  await tick(900);
   assert.equal(p.asked.length, 4);
   assert.match(m.box.querySelector(".ui-console-history").textContent, /The server is busy/);
   await click(button(m.box, "Retry"));
-  await settle();
+  await tick(0);
   assert.deepEqual(p.query(4), { before: "run-1" });
   assert.deepEqual(subjects(m.box), ["fern-0", "fern-1", "fern-2"]);
   await click(button(m.box, "Load older"));
-  await settle();
+  await tick(0);
   assert.match(m.box.querySelector(".ui-console-history").textContent, /cannot search with these filters: \?before="x" is not an event id/);
   assert.equal(button(m.box, "Load older"), undefined);
   m.done();
@@ -1036,7 +1044,8 @@ test("on Logs the first page is before the oldest live place", async () => {
   m.done();
 });
 
-test("the history page keeps the stream's filters it also takes, merged with the filters chosen", async () => {
+test("the history page keeps the stream's filters it also takes, merged with the filters chosen", async (t) => {
+  const tick = fake(t);
   const s = streams();
   const p = later();
   const m = await mount({ open: s.open, fetchPage: p.fetchPage, tab: "logs", logsUrl: "/api/logs?level=info&text=soil&replay=50", eventsUrl: "/api/events?replay=200&type=shop.bed.planted" });
@@ -1045,7 +1054,7 @@ test("the history page keeps the stream's filters it also takes, merged with the
   assert.equal(p.asked[0].url.split("?")[0], "/api/logs/history");
   assert.deepEqual(p.query(0), { level: "info", text: "soil", before: "0:500" });
   await choose(m.box.querySelector("select"), "warn");
-  await act(async () => { await new Promise((r) => setTimeout(r, 350)); });
+  await tick(350);
   assert.deepEqual(p.query(1), { level: "warn", text: "soil", before: "0:500" });
   await click(m.box.querySelectorAll("[role=tab]")[0]);
   await s.send("/api/events?replay=200&type=shop.bed.planted", event(2, "builder-ada", "shop.bed.planted", "fern-2"));
@@ -1054,7 +1063,8 @@ test("the history page keeps the stream's filters it also takes, merged with the
   m.done();
 });
 
-test("a page in flight is stopped on a filter change and on unmount, and its late answer adds nothing", async () => {
+test("a page in flight is stopped on a filter change and on unmount, and its late answer adds nothing", async (t) => {
+  const tick = fake(t);
   const s = streams();
   const p = later();
   const m = await mount({ open: s.open, fetchPage: p.fetchPage });
@@ -1065,7 +1075,7 @@ test("a page in flight is stopped on a filter change and on unmount, and its lat
   // The stale answer comes after all: none of its rows show.
   await p.answer(0, { items: [event(1, "builder-ada", "shop.bed.planted", "fern-1")], next: "run-1" });
   assert.deepEqual(subjects(m.box), ["fern-2"]);
-  await act(async () => { await new Promise((r) => setTimeout(r, 350)); });
+  await tick(350);
   assert.equal(p.asked.length, 2);
   assert.equal(p.asked[1].signal.aborted, false);
   m.done();
@@ -1100,5 +1110,20 @@ test("a divider, Older, from disk, sits between the rows read back and the live 
   assert.equal(dividers.length, 1);
   assert.equal(dividers[0].textContent, "Older, from disk");
   assert.match(dividers[0].closest(".ui-console-row").textContent, /fern-2/);
+  m.done();
+});
+
+test("rows put above keep the view where it was, by their height", async () => {
+  const s = streams();
+  const p = pages({ body: { items: [event(2, "builder-ada", "shop.bed.planted", "fern-2"), event(1, "builder-ada", "shop.bed.planted", "fern-1")], next: "run-1" } });
+  const m = await mount({ open: s.open, fetchPage: p.fetchPage });
+  await s.send(E, event(3, "builder-ada", "shop.bed.planted", "fern-3"));
+  const list = m.box.querySelector("[role=log]");
+  Object.defineProperty(list, "scrollTop", { configurable: true, writable: true, value: 10 });
+  await click(button(m.box, "Load older"));
+  await settle();
+  assert.deepEqual(subjects(m.box), ["fern-1", "fern-2", "fern-3"]);
+  // Two rows above, each 28px as jsdom measures none: fern-3 stays where it was in the view.
+  assert.equal(list.scrollTop, 10 + 2 * 28);
   m.done();
 });
