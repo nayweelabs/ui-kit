@@ -923,7 +923,8 @@ async function many(n, props = {}) {
   // jsdom scrolls nothing: scrollTop is a plain value here, set by the console or the test.
   Object.defineProperty(list, "scrollTop", { configurable: true, writable: true, value: 0 });
   const scrollTo = (top) => act(async () => { list.scrollTop = top; list.dispatchEvent(new window.Event("scroll")); });
-  return { ...m, list, scrollTo, send: (e) => act(async () => feed.message({ data: JSON.stringify(e) })) };
+  return { ...m, list, scrollTo, send: (e) => act(async () => feed.message({ data: JSON.stringify(e) })),
+    sendAll: (es) => act(async () => { for (const e of es) feed.message({ data: JSON.stringify(e) }); }) };
 }
 const toggleOf = (box, subject) => [...box.querySelectorAll(".ui-console-toggle")].find((b) => b.getAttribute("aria-label").endsWith(" for " + subject));
 
@@ -1025,11 +1026,11 @@ test("on Logs no page is asked before the feed is live, and a record both read b
   await s.send(L, record(2, "INFO", 9, "watered"), "0:200");
   await s.send(L, record(3, "INFO", 9, "picked"), "0:300");
   assert.deepEqual(messages(), ["planted", "watered", "picked"]);
-  // The next page is chained from the last one's place; a record it holds again is left out.
+  // The next page is chained from the last one's place, so all it holds is older: a record with the same time and message is another record, and shows too.
   await click(button(m.box, "Load older"));
   assert.deepEqual(p.query(1), { before: "0:100" });
   await p.answer(1, { items: [record(1, "INFO", 9, "planted"), record(0, "INFO", 9, "dug")] });
-  assert.deepEqual(messages(), ["dug", "planted", "watered", "picked"]);
+  assert.deepEqual(messages(), ["dug", "planted", "planted", "watered", "picked"]);
   m.done();
 });
 
@@ -1125,5 +1126,189 @@ test("rows put above keep the view where it was, by their height", async () => {
   assert.deepEqual(subjects(m.box), ["fern-1", "fern-2", "fern-3"]);
   // Two rows above, each 28px as jsdom measures none: fern-3 stays where it was in the view.
   assert.equal(list.scrollTop, 10 + 2 * 28);
+  m.done();
+});
+
+// fern is event n of the history tests; ferns(from, to) are those from n down to to, newest first, as a history page gives them.
+const fern = (n) => event(n, "builder-ada", "shop.bed.planted", "fern-" + n);
+const ferns = (from, to) => Array.from({ length: from - to + 1 }, (_, i) => fern(from - i));
+const keysOf = (box) => [...box.querySelectorAll(".ui-console-row")].map((r) => r.dataset.row);
+
+test("paused after Load older, rows let go past keep show once, each with its own key", async () => {
+  const s = streams();
+  const p = pages({ body: { items: [fern(1)], next: "run-1" } });
+  const m = await mount({ open: s.open, fetchPage: p.fetchPage, keep: 2 });
+  for (const n of [2, 3]) await s.send(E, fern(n));
+  await click(button(m.box, "Load older"));
+  await settle();
+  await click(button(m.box, "Pause"));
+  // Four more let fern-2 and fern-3 go while the pause still holds them: each shows once.
+  for (const n of [4, 5, 6, 7]) await s.send(E, fern(n));
+  assert.deepEqual(subjects(m.box), ["fern-1", "fern-2", "fern-3"]);
+  assert.equal(new Set(keysOf(m.box)).size, keysOf(m.box).length);
+  await click(button(m.box, "Continue"));
+  assert.deepEqual(subjects(m.box), ["fern-1", "fern-2", "fern-3", "fern-4", "fern-5", "fern-6", "fern-7"]);
+  assert.equal(new Set(keysOf(m.box)).size, keysOf(m.box).length);
+  m.done();
+});
+
+test("on Logs two records with the same time and message are both kept, read back before an anchor and let go past keep", async () => {
+  const s = streams();
+  const p = later();
+  const m = await mount({ open: s.open, fetchPage: p.fetchPage, tab: "logs", keep: 2 });
+  const messages = () => rows(m.box).map((r) => /Message (.*)$/.exec(r)[1]);
+  await act(async () => s.opened[L].onopen());
+  await s.send(L, record(5, "INFO", 9, "watered"), "0:500");
+  await click(button(m.box, "Load older"));
+  assert.deepEqual(p.query(0), { before: "0:500" });
+  // Read before 0:500, the page is all older: its record like the live one, and its two alike, are other records.
+  await p.answer(0, { items: [record(5, "INFO", 9, "watered"), record(4, "INFO", 9, "dug"), record(4, "INFO", 9, "dug")], next: "0:100" });
+  assert.deepEqual(messages(), ["dug", "dug", "watered", "watered"]);
+  // Two records alike, at their own places, both let go past keep, both stay.
+  await s.send(L, record(6, "INFO", 9, "picked"), "0:600");
+  await s.send(L, record(6, "INFO", 9, "picked"), "0:700");
+  await s.send(L, record(7, "INFO", 9, "sold"), "0:800");
+  await s.send(L, record(8, "INFO", 9, "closed"), "0:900");
+  assert.deepEqual(messages(), ["dug", "dug", "watered", "watered", "picked", "picked", "sold", "closed"]);
+  m.done();
+});
+
+test("on Logs a page read with no anchor leaves out one record for each alike the stream replays, also once it is let go", async () => {
+  const s = streams();
+  const p = later();
+  const m = await mount({ open: s.open, fetchPage: p.fetchPage, tab: "logs", keep: 2 });
+  const messages = () => rows(m.box).map((r) => /Message (.*)$/.exec(r)[1]);
+  await act(async () => s.opened[L].onopen());
+  await click(button(m.box, "Load older"));
+  assert.deepEqual(p.query(0), {});
+  await p.answer(0, { items: [record(2, "INFO", 9, "watered"), record(2, "INFO", 9, "watered"), record(1, "INFO", 9, "planted")], next: "0:100" });
+  // The replay sends one of the two: one copy is left out, not both.
+  await s.send(L, record(2, "INFO", 9, "watered"), "0:200");
+  assert.deepEqual(messages(), ["planted", "watered", "watered"]);
+  await s.send(L, record(3, "INFO", 9, "picked"), "0:300");
+  await s.send(L, record(4, "INFO", 9, "sold"), "0:400");
+  assert.deepEqual(messages(), ["planted", "watered", "watered", "picked", "sold"]);
+  m.done();
+});
+
+test("on Logs, Load older before the stream is live says it waits and, pressed again, reads the newest page; a closed stream reads it at once", async () => {
+  const s = streams();
+  const p = later();
+  const m = await mount({ open: s.open, fetchPage: p.fetchPage, tab: "logs" });
+  await click(button(m.box, "Load older"));
+  assert.equal(p.asked.length, 0);
+  assert.match(m.box.querySelector(".ui-console-history").textContent, /Older logs are read once the stream is live/);
+  assert.equal(button(m.box, "Load older").disabled, false);
+  await click(button(m.box, "Load older"));
+  assert.equal(p.asked.length, 1);
+  assert.deepEqual(p.query(0), {});
+  m.done();
+  const s2 = streams();
+  const p2 = later();
+  const m2 = await mount({ open: s2.open, fetchPage: p2.fetchPage, tab: "logs" });
+  await act(async () => { s2.opened[L].readyState = 2; s2.opened[L].onerror(); });
+  await click(button(m2.box, "Load older"));
+  assert.equal(p2.asked.length, 1);
+  assert.deepEqual(p2.query(0), {});
+  await p2.answer(0, { items: [record(1, "INFO", 9, "planted")] });
+  assert.equal(rows(m2.box).length, 1);
+  m2.done();
+});
+
+test("focus the reader moves to the page stays there as rows arrive", async (t) => {
+  const tick = fake(t);
+  const s = streams();
+  const m = await mount({ open: s.open });
+  for (const n of [1, 2]) await s.send(E, fern(n));
+  const toggle = m.box.querySelector(".ui-console-toggle");
+  await act(async () => toggle.focus());
+  // A row arrives in the same tick as focus leaves, before the blur's check runs.
+  await act(async () => { toggle.blur(); s.opened[E].onmessage({ data: JSON.stringify(fern(3)), lastEventId: "run-3" }); });
+  assert.equal(document.activeElement, document.body);
+  await tick(0);
+  m.done();
+});
+
+test("an app-given history url drops its # part too", async () => {
+  const s = streams();
+  const p = pages();
+  const m = await mount({ open: s.open, fetchPage: p.fetchPage, eventsHistoryUrl: "/api/v2/events/history?type=shop.bed.planted#top" });
+  await s.send(E, fern(2));
+  await click(button(m.box, "Load older"));
+  await settle();
+  assert.equal(p.asked[0], "/api/v2/events/history?type=shop.bed.planted&before=run-2");
+  m.done();
+});
+
+test("an opened row that a resize makes taller draws the window again at once", async () => {
+  const m = await many(100);
+  const drawn = () => m.box.querySelectorAll(".ui-console-row").length;
+  await click(toggleOf(m.box, "fern-0"));
+  assert.ok(drawn() > 10, String(drawn()));
+  // Its text rewraps 2000px tall: the rows below it are out of the window, so only it is drawn.
+  Object.defineProperty(toggleOf(m.box, "fern-0").closest(".ui-console-row"), "offsetHeight", { configurable: true, value: 2000 });
+  await act(async () => watched.forEach((cb) => cb([])));
+  assert.equal(drawn(), 1);
+  m.done();
+});
+
+test("a tab holds at most 5000 rows: near the bottom the oldest are let go, and Load older reads them again", async () => {
+  const p = pages({ body: { items: ferns(-1, -10), next: "run--10" } });
+  const m = await many(1000, { keep: 1000, fetchPage: p.fetchPage });
+  await click(button(m.box, "Load older"));
+  await settle();
+  assert.equal(p.asked[0], "/api/events/history?before=run-0");
+  Object.defineProperty(m.list, "clientHeight", { configurable: true, value: 560 });
+  await m.scrollTo(28 * 100000);
+  await m.sendAll(Array.from({ length: 5200 }, (_, i) => fern(1000 + i)));
+  // 1000 live and 4000 read back: the page and fern-0 to fern-1199 were let go.
+  assert.match(await status(m.box), /^5000 events/);
+  await click(button(m.box, "Load older"));
+  await settle();
+  assert.equal(p.asked[1], "/api/events/history?before=run-1200");
+  m.done();
+});
+
+test("near the top the newest rows read back are let go, leaving a gap that Read them again reads before the live rows until it meets the rows above", async () => {
+  const p = later();
+  const m = await many(1000, { keep: 1000, fetchPage: p.fetchPage });
+  await click(button(m.box, "Load older"));
+  await p.answer(0, { items: ferns(-1, -10), next: "run--10" });
+  await m.sendAll(Array.from({ length: 5200 }, (_, i) => fern(1000 + i)));
+  // The view at the top: fern-3990 to fern-5199 are let go.
+  assert.match(m.box.querySelector(".ui-console-history").textContent, /Newer events were let go to save memory/);
+  assert.match(await status(m.box), /^5000 events/);
+  await click(button(m.box, "Read them again"));
+  assert.deepEqual(p.query(1), { before: "run-5200" });
+  await p.answer(1, { items: ferns(5199, 4600), next: "run-4600" });
+  await click(button(m.box, "Read them again"));
+  assert.deepEqual(p.query(2), { before: "run-4600" });
+  await p.answer(2, { items: ferns(4599, 3985), next: "run-3985" });
+  // The gap is closed; what is held stays at 5000, the oldest let go now, read again by Load older.
+  assert.equal(button(m.box, "Read them again"), undefined);
+  assert.match(await status(m.box), /^5000 events/);
+  await click(button(m.box, "Load older"));
+  assert.deepEqual(p.query(3), { before: "run-1200" });
+  m.done();
+});
+
+test("after a failure rows let go are not kept: they leave a gap, read again before the live rows", async () => {
+  const s = streams();
+  const p = pages({ body: { items: [fern(1)], next: "run-1" } }, { status: 500, body: {} }, { body: { items: ferns(3, 1), next: "run-1" } });
+  const m = await mount({ open: s.open, fetchPage: p.fetchPage, keep: 2 });
+  for (const n of [2, 3]) await s.send(E, fern(n));
+  await click(button(m.box, "Load older"));
+  await settle();
+  await click(button(m.box, "Load older"));
+  await settle();
+  assert.match(m.box.querySelector(".ui-console-history").textContent, /could not be read/);
+  for (const n of [4, 5]) await s.send(E, fern(n));
+  assert.deepEqual(subjects(m.box), ["fern-1", "fern-4", "fern-5"]);
+  assert.match(m.box.querySelector(".ui-console-divider[data-gap]").textContent, /Newer events were let go here/);
+  await click(button(m.box, "Read them again"));
+  await settle();
+  assert.deepEqual(p.query(2), { before: "run-4" });
+  assert.deepEqual(subjects(m.box), ["fern-1", "fern-2", "fern-3", "fern-4", "fern-5"]);
+  assert.equal(button(m.box, "Read them again"), undefined);
   m.done();
 });
