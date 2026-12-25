@@ -746,7 +746,7 @@ test("Load older reads the page before the oldest row shown and puts it above, m
   // The history path is the stream's with /history, before the oldest live id; run-3, held already, is not added twice.
   assert.equal(p.asked[0], "/api/events/history?before=run-3");
   assert.deepEqual(subjects(m.box), ["fern-2", "fern-3", "fern-4"]);
-  assert.match(m.box.querySelector(".ui-console-kept").textContent, /^History kept since 30\.? Nov/);
+  assert.match(m.box.querySelector(".ui-console-kept").textContent, /^History kept since (30\.? Nov|Nov 30)/); // the date follows the locale
   // A live event still goes on at the end, the newest.
   await s.send(E, event(5, "builder-ada", "shop.bed.planted", "fern-5"));
   assert.deepEqual(subjects(m.box), ["fern-2", "fern-3", "fern-4", "fern-5"]);
