@@ -457,7 +457,7 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
   return h("div", { ...panel, style: { "--ui-console-cols": template, "--ui-console-time": timeCh + "ch" } },
     h("div", { className: "ui-toolbar ui-console-tools", role: "search", "aria-label": "Filter " + name.toLowerCase() },
       filters,
-      h(Button, { size: "sm", "aria-pressed": String(!!paused), onClick: () => setPaused(paused ? null : { rows, total }),
+      h(Button, { size: "sm", "aria-pressed": String(!!paused), onClick: () => setPaused(paused ? null : { rows: live, total }),
         label: paused ? (arrived ? `Continue (${arrived} new)` : "Continue") : "Pause" }),
       h(Button, { size: "sm", variant: "quiet", label: "Clear", onClick: () => { setPaused(null); clear(); if (history) history.clear(); } }),
       h("span", { className: "ui-grow" }),

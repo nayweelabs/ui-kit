@@ -889,3 +889,18 @@ test("once history is read, live rows let go past keep stay between the history 
   assert.deepEqual(subjects(m.box), ["fern-1", "fern-2", "fern-3", "fern-4", "fern-5"]);
   m.done();
 });
+
+test("pause after Load older keeps each history row once: it holds only the live rows", async () => {
+  const s = streams();
+  const p = pages({ body: { items: [event(1, "builder-ada", "shop.bed.planted", "fern-1")], next: "run-1" } });
+  const m = await mount({ open: s.open, fetchPage: p.fetchPage });
+  await s.send(E, event(2, "builder-ada", "shop.bed.planted", "fern-2"));
+  await click(button(m.box, "Load older"));
+  await settle();
+  await click(button(m.box, "Pause"));
+  await s.send(E, event(3, "builder-ada", "shop.bed.planted", "fern-3"));
+  assert.deepEqual(subjects(m.box), ["fern-1", "fern-2"]);
+  await click(button(m.box, "Continue"));
+  assert.deepEqual(subjects(m.box), ["fern-1", "fern-2", "fern-3"]);
+  m.done();
+});
