@@ -269,23 +269,16 @@ const time = (at) => h("time", { dateTime: at, title: exact(at) }, sr("Time"), c
 // sr is a column's name for a screen reader, read before each cell, as the head row is drawn for the eye alone.
 const sr = (name) => h("span", { className: "ui-sr" }, name + " ");
 
-// listKeys moves inside the list, one Tab stop: Up and Down, Home and End move between rows' toggles, Right to the row's subject and Left back; Enter and Space press the control in focus.
-function listKeys(e, setActive) {
-  const list = e.currentTarget;
+// listKeys moves inside the list, one Tab stop: Up and Down, Home and End move between rows' toggles over the whole list (seqs, the rows shown, drawn or not; go(i) moves to the i-th), Right to the row's subject and Left back; Enter and Space press the control in focus.
+function listKeys(e, seqs, go) {
   const at = e.target.closest("[data-row]");
   if (!at || !e.target.matches("button")) return;
-  const rows = [...list.querySelectorAll("[data-row]")];
-  const i = rows.indexOf(at);
-  const go = (j) => {
-    const to = rows[Math.max(0, Math.min(rows.length - 1, j))];
-    setActive(Number(to.dataset.row));
-    to.querySelector(".ui-console-toggle").focus();
-  };
+  const i = seqs.indexOf(Number(at.dataset.row));
   switch (e.key) {
     case "ArrowDown": go(i + 1); break;
     case "ArrowUp": go(i - 1); break;
     case "Home": go(0); break;
-    case "End": go(rows.length - 1); break;
+    case "End": go(seqs.length - 1); break;
     case "ArrowRight": { const link = at.querySelector(".ui-console-subject-link"); if (!link) return; link.focus(); break; }
     case "ArrowLeft": at.querySelector(".ui-console-toggle").focus(); break;
     case "Enter":
@@ -298,7 +291,7 @@ function listKeys(e, setActive) {
 // Feed is one tab's panel: its filters, Pause and Continue, Clear, the count and the list. The pause is the console's, kept per tab across tab switches.
 // columns are [name, least, most]: a column runs from least ch to most until its edge moves, and is never dragged below least; Time gives none, its least being its longest time. Once an edge has moved, the flexible column, the last whose most is in fr, takes the slack until its own edge moves; then it is fixed and the grid's end takes it. widths are the columns' widths once an edge has moved, { ch, px, fixed } with every column's but the last in px (the flexible column's its floor until fixed), which the console keeps per tab while it is mounted.
 // history is the tab's useHistory: its rows go above the live ones (those folded from the live list filtered as they are), and its line says how far back the server keeps, with Load older.
-// The list is windowed: only the rows near the view are in the DOM, between two spacers, each row as high as the first one measured, an opened row as high as it measured.
+// The list is windowed: only the rows near the view are in the DOM, and the row holding the Tab stop, between spacers, each row as high as the first one measured, an opened row as high as it measured.
 function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clear, filters, match, columns, cells, about, locked, off, countEvery, widths, setWidths, history }) {
   const listRef = useRef(null);
   const headRef = useRef(null);
@@ -309,12 +302,11 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
   const older = liveIds ? history.rows.filter((r) => (!r.folded || match(r)) && !(r.id && liveIds.has(r.id))) : [];
   const rows = older.length ? [...older, ...live] : live;
   const shown = older.length ? [...older, ...(paused ? paused.rows : live).filter(match)] : (paused ? paused.rows : live).filter(match);
-  // The row whose toggle takes Tab, by its sequence number, so a row arriving or one let go past keep never moves it; a row no longer shown gives it to the first one shown.
+  // The row whose toggle takes Tab, by its sequence number, so a row arriving or one let go past keep never moves it; a row no longer shown gives it to the first one drawn (below, with the window).
   const [active, setActive] = useState(null);
-  const current = shown.some((r) => r.seq === active) ? active : shown[0]?.seq;
-  // Focus inside the list holds the follow, as a pause does, and a focused row let go hands focus to the row now holding the Tab stop rather than to the page.
+  // Focus inside the list holds the follow, as a pause does, and a focused row let go hands focus to the row now holding the Tab stop rather than to the page, as the list changes, before the blur's check.
   const focusIn = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = listRef.current;
     if (!el || !focusIn.current || el.contains(document.activeElement)) return;
     const to = el.querySelector('.ui-console-toggle[tabindex="0"]') || el;
@@ -342,17 +334,53 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
   };
   const one = rowPx.current || 28;
   const tall = view.height || 640;
-  let y = 0, start = -1, end = shown.length, padTop = 0;
+  // tops[i] is where row i starts, tops[shown.length] the list's height.
+  const tops = new Array(shown.length + 1);
+  let y = 0, start = -1, end = shown.length;
   for (let i = 0; i < shown.length; i++) {
+    tops[i] = y;
     const px = heights.current.get(shown[i].seq) || one;
-    if (start < 0 && y + px > view.top - tall) { start = i; padTop = y; }
+    if (start < 0 && y + px > view.top - tall) start = i;
     if (end === shown.length && y >= view.top + 2 * tall) end = i;
     y += px;
   }
+  tops[shown.length] = y;
   if (start < 0) start = shown.length;
-  const windowed = shown.slice(start, end);
-  let padBottom = y - padTop;
-  for (const r of windowed) padBottom -= heights.current.get(r.seq) || one;
+  const current = shown.some((r) => r.seq === active) ? active : (shown[start] || shown[0])?.seq;
+  // The rows drawn: the window, and the row holding the Tab stop wherever it is, so the list always has its one Tab stop and a focused row scrolled away keeps focus.
+  const drawn = [];
+  for (let i = start; i < end; i++) drawn.push(i);
+  const stop = shown.findIndex((r) => r.seq === current);
+  if (stop >= 0 && stop < start) drawn.unshift(stop);
+  else if (stop >= end) drawn.push(stop);
+  // reveal scrolls the list so row i is in the view, and moves the window there at once.
+  const reveal = (i) => {
+    const el = listRef.current;
+    if (!el) return;
+    const height = el.clientHeight || tall;
+    let to = el.scrollTop;
+    if (tops[i] < to) to = tops[i];
+    else if (tops[i + 1] > to + height) to = tops[i + 1] - height;
+    if (to !== el.scrollTop) el.scrollTop = to;
+    setView({ top: to, height: el.clientHeight });
+  };
+  // want is the row a key moved to while it was not drawn: it takes focus once drawn.
+  const want = useRef(null);
+  const go = (j) => {
+    if (!shown.length) return;
+    const k = Math.max(0, Math.min(shown.length - 1, j)), seq = shown[k].seq;
+    setActive(seq);
+    reveal(k);
+    const to = listRef.current && listRef.current.querySelector(`[data-row="${seq}"] .ui-console-toggle`);
+    if (to) to.focus();
+    else want.current = seq;
+  };
+  useLayoutEffect(() => {
+    if (want.current == null) return;
+    const to = listRef.current && listRef.current.querySelector(`[data-row="${want.current}"] .ui-console-toggle`);
+    want.current = null;
+    if (to) to.focus();
+  });
   // Rows put above the first one shown keep the view where it was, so a page read further back does not move what is read.
   const firstSeq = useRef(null);
   useLayoutEffect(() => {
@@ -446,6 +474,21 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
     historyWords ? h("span", { className: "ui-console-history-note", "data-status": history.status }, historyWords) : null,
     history.status === "busy" || history.status === "failed" ? h(Button, { size: "sm", variant: "quiet", label: "Retry", onClick: () => history.retry() }) : null,
     !history.end && history.status !== "bad" ? h(Button, { size: "sm", label: "Load older", disabled: history.status === "loading", onClick: () => history.load() }) : null);
+  // drawnRows is the rows drawn, in order, with a spacer for each run of rows not drawn: above the first, between a Tab stop drawn apart and the window, and below the last.
+  const drawnRows = () => {
+    const out = [];
+    let at = 0;
+    const pad = (key, px) => h("li", { key, className: "ui-console-pad", "aria-hidden": "true", style: { height: px + "px" } });
+    drawn.forEach((i, k) => {
+      if (tops[i] > at) out.push(pad(k ? "between" : "above", tops[i] - at));
+      const r = shown[i];
+      out.push(h(Row, { key: r.seq, row: r, cells, about: about(r), active: r.seq === current, size,
+        open: opened.has(r.seq), setOpen: (o) => setOpened((was) => { const next = new Set(was); if (o) next.add(r.seq); else next.delete(r.seq); return next; }) }));
+      at = tops[i + 1];
+    });
+    if (y > at) out.push(pad("below", y - at));
+    return out;
+  };
   const panel = { className: "ui-console-panel", id, "data-tab": tab, role: "tabpanel", "aria-labelledby": id + "-tab" };
   if (locked) {
     return h("div", panel, h("div", { className: "ui-box ui-console-locked", "data-tone": "info" }, h("b", null, name + " are locked. "), locked === true ? lockedWords : locked));
@@ -471,14 +514,15 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
       columns.map(([c], i) => h("span", { key: c, className: "ui-console-col" }, h("span", { className: "ui-console-col-name", "aria-hidden": "true" }, c), i < columns.length - 1 ? grip(c, i) : null))),
     // An empty list is the one Tab stop itself, and says why it is empty.
     h("ol", { className: "ui-console-list", role: "log", "aria-live": "off", "aria-label": shown.length ? name : `${name}: ${none}`, ref: listRef, tabIndex: shown.length ? undefined : 0,
-      onKeyDown: (e) => listKeys(e, setActive),
+      onKeyDown: (e) => listKeys(e, shown.map((r) => r.seq), go),
       onFocus: (e) => { focusIn.current = true; const at = e.target.closest("[data-row]"); if (at) setActive(Number(at.dataset.row)); },
       // Focus leaving for good lets the follow go on; a focused row let go, which a browser may blur as it goes, keeps it, so the row now holding the Tab stop takes focus.
       onBlur: (e) => {
-        const list = e.currentTarget, left = e.target;
+        const list = e.currentTarget;
         if (list.contains(e.relatedTarget)) return;
         if (e.relatedTarget) { focusIn.current = false; return; }
-        setTimeout(() => { if (left.isConnected && !list.contains(document.activeElement)) focusIn.current = false; }, 0);
+        // By then a row let go has handed focus on; focus on the page itself lets the follow go on.
+        setTimeout(() => { if (!list.contains(document.activeElement)) focusIn.current = false; }, 0);
       },
       // The head scrolls sideways with the list, so each name stays over its column.
       // Scrolled to the top, it reads further back, as Load older does.
@@ -489,12 +533,7 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
         setView((v) => (v.top === el.scrollTop && v.height === el.clientHeight ? v : { top: el.scrollTop, height: el.clientHeight }));
         if (el.scrollTop < one && canLoad) history.load();
       } },
-      shown.length
-        ? [padTop ? h("li", { key: "above", className: "ui-console-pad", "aria-hidden": "true", style: { height: padTop + "px" } }) : null,
-          ...windowed.map((r) => h(Row, { key: r.seq, row: r, cells, about: about(r), active: r.seq === current, size,
-            open: opened.has(r.seq), setOpen: (o) => setOpened((was) => { const next = new Set(was); if (o) next.add(r.seq); else next.delete(r.seq); return next; }) })),
-          padBottom > 0 ? h("li", { key: "below", className: "ui-console-pad", "aria-hidden": "true", style: { height: padBottom + "px" } }) : null]
-        : h("li", { className: "ui-console-none" }, none)));
+      shown.length ? drawnRows() : h("li", { className: "ui-console-none" }, none)));
 }
 
 // select is a labelled filter; "" is every value.

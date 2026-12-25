@@ -904,3 +904,57 @@ test("pause after Load older keeps each history row once: it holds only the live
   assert.deepEqual(subjects(m.box), ["fern-1", "fern-2", "fern-3"]);
   m.done();
 });
+
+// many feeds n events through a source of the test's own, for a windowed list.
+async function many(n, props = {}) {
+  let feed;
+  const source = (on) => { feed = on; return () => {}; };
+  const m = await mount({ sources: { events: source }, keep: 5000, fetchPage: pages().fetchPage, ...props });
+  await act(async () => { for (let i = 0; i < n; i++) feed.message({ data: JSON.stringify(event(i, "builder-ada", "shop.bed.planted", "fern-" + i)) }); });
+  const list = m.box.querySelector("[role=log]");
+  // jsdom scrolls nothing: scrollTop is a plain value here, set by the console or the test.
+  Object.defineProperty(list, "scrollTop", { configurable: true, writable: true, value: 0 });
+  const scrollTo = (top) => act(async () => { list.scrollTop = top; list.dispatchEvent(new window.Event("scroll")); });
+  return { ...m, list, scrollTo, send: (e) => act(async () => feed.message({ data: JSON.stringify(e) })) };
+}
+const toggleOf = (box, subject) => [...box.querySelectorAll(".ui-console-toggle")].find((b) => b.getAttribute("aria-label").endsWith(" for " + subject));
+
+test("under windowing the row holding the Tab stop is always drawn, keeps focus scrolled away, and the follow goes on once focus leaves", async () => {
+  const m = await many(3000);
+  toggleOf(m.box, "fern-0").focus();
+  await keyOn(document.activeElement, "ArrowDown");
+  assert.match(document.activeElement.getAttribute("aria-label"), /fern-1$/);
+  await m.scrollTo(28 * 2000);
+  // fern-1 is drawn apart from the window, still the one Tab stop and still in focus; fern-0 is not drawn.
+  assert.ok(subjects(m.box).includes("fern-2000"));
+  assert.ok(subjects(m.box).includes("fern-1") && !subjects(m.box).includes("fern-0"));
+  assert.deepEqual([...m.box.querySelectorAll(".ui-console-toggle")].filter((b) => b.tabIndex === 0).map((b) => b.getAttribute("aria-label")), [document.activeElement.getAttribute("aria-label")]);
+  assert.match(document.activeElement.getAttribute("aria-label"), /fern-1$/);
+  // Focus leaving for the page lets the list follow new rows again.
+  Object.defineProperty(m.list, "scrollHeight", { configurable: true, value: 99999 });
+  Object.defineProperty(m.list, "clientHeight", { configurable: true, value: 600 });
+  await m.scrollTo(99999 - 600);
+  await act(async () => document.activeElement.blur());
+  await settle();
+  await m.send(event(3000, "builder-ada", "shop.bed.planted", "fern-3000"));
+  assert.equal(m.list.scrollTop, 99999);
+  m.done();
+});
+
+test("Home, End and the arrows move over the whole windowed list, scrolling the row they reach into the window", async () => {
+  const m = await many(3000);
+  toggleOf(m.box, "fern-0").focus();
+  await keyOn(document.activeElement, "End");
+  assert.match(document.activeElement.getAttribute("aria-label"), /fern-2999$/);
+  assert.ok(subjects(m.box).includes("fern-2998"));
+  assert.ok(m.list.scrollTop > 28 * 2900);
+  await keyOn(document.activeElement, "ArrowUp");
+  assert.match(document.activeElement.getAttribute("aria-label"), /fern-2998$/);
+  await keyOn(document.activeElement, "Home");
+  assert.match(document.activeElement.getAttribute("aria-label"), /fern-0$/);
+  assert.equal(m.list.scrollTop, 0);
+  assert.ok(subjects(m.box).includes("fern-1") && !subjects(m.box).includes("fern-2998"));
+  await keyOn(document.activeElement, "ArrowUp");
+  assert.match(document.activeElement.getAttribute("aria-label"), /fern-0$/);
+  m.done();
+});
