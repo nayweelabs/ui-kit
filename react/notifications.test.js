@@ -1,0 +1,92 @@
+// Tests Toasts and NotificationCenter in a browser-like DOM (jsdom), fed by invented notice.shown events: one stack per place, a toast's time, and the center's one list.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
+
+const dom = new JSDOM("<!doctype html><body></body>", { url: "http://localhost/" });
+Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+globalThis.HTMLElement = dom.window.HTMLElement;
+const { createElement: h, act } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const { NotificationCenter, Toasts } = await import("./index.js");
+
+// shown is a notice.shown event as mankit/v5 sends it, with only what a test needs.
+const shown = (id, data, time = "2026-12-18T09:14:05Z") => ({ specversion: "1.0", id, source: "/shop/default", type: "shop.notice.shown", subject: "notice", time, datacontenttype: "application/json", traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", data });
+
+async function mount(part, props) {
+  const box = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(box);
+  const draw = (p) => act(async () => root.render(h(part, p)));
+  await draw(props);
+  return { box, draw, done: () => { act(() => root.unmount()); box.remove(); } };
+}
+
+test("Toasts draws one stack per place word, each in the order given, and leaves the questions to Confirm", async () => {
+  const events = [
+    shown("e1", { text: "Arranged 6 boxes", meaning: "success", kind: "toast", place: "bottom-right", time: "10s" }),
+    shown("e2", { text: "Card Login page is blocked", meaning: "warning", kind: "standard", place: "top-right" }),
+    shown("e3", { text: "Saved the board", meaning: "info", kind: "toast", place: "bottom-right", time: "5s" }),
+    shown("e4", { text: "Archive the 4 cards?", meaning: "question", kind: "question", place: "center", question: { id: "q1" } }),
+  ];
+  const t = await mount(Toasts, { events });
+  const stacks = [...t.box.querySelectorAll(".ui-toasts")];
+  assert.deepEqual(stacks.map((s) => s.dataset.place), ["bottom-right", "top-right"]);
+  assert.deepEqual([...stacks[0].querySelectorAll(".ui-box-title")].map((b) => b.textContent), ["Success Arranged 6 boxes", "Info Saved the board"]);
+  assert.equal(t.box.textContent.includes("Archive"), false, "a question is the Confirm dialog's");
+  assert.equal(stacks[1].querySelector(".ui-notice").dataset.meaning, "warning");
+  t.done();
+});
+
+test("a toast leaves after its time, a standard stays until its Close is pressed", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const left = [];
+  const events = [
+    shown("e1", { text: "Arranged 6 boxes", meaning: "success", kind: "toast", place: "bottom-right", time: "1m1.5s" }),
+    shown("e2", { text: "Card Login page is blocked", meaning: "warning", kind: "standard", place: "bottom-right" }),
+  ];
+  const t = await mount(Toasts, { events, onLeave: (e) => left.push(e.id) });
+  await act(async () => c.mock.timers.tick(61499));
+  assert.deepEqual(left, [], "not before its time");
+  await act(async () => c.mock.timers.tick(1));
+  assert.deepEqual(left, ["e1"], "the toast leaves at 1m1.5s");
+  await act(async () => c.mock.timers.tick(3600 * 1000));
+  assert.deepEqual(left, ["e1"], "the standard stays");
+  await act(async () => t.box.querySelectorAll(".ui-notice-close")[1].click());
+  assert.deepEqual(left, ["e1", "e2"]);
+  t.done();
+});
+
+test("a toast taken away before its time does not leave again", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const left = [];
+  const e1 = shown("e1", { text: "Arranged 6 boxes", meaning: "success", kind: "toast", place: "top-center", time: "10s" });
+  const t = await mount(Toasts, { events: [e1], onLeave: (e) => left.push(e.id) });
+  await t.draw({ events: [], onLeave: (e) => left.push(e.id) });
+  await act(async () => c.mock.timers.tick(10000));
+  assert.deepEqual(left, []);
+  assert.equal(t.box.querySelector(".ui-toasts"), null);
+  t.done();
+});
+
+test("NotificationCenter is one list in the order given, newest first, with no tabs, and Technical details per message", async () => {
+  const events = [
+    shown("e2", { text: "Could not save the board", meaning: "error", details: { detail: "column Review has no name" }, kind: "standard", place: "bottom-right" }, "2026-12-18T09:15:00Z"),
+    shown("e1", { text: "Arranged 6 boxes", meaning: "success", kind: "toast", place: "bottom-right", time: "10s" }),
+  ];
+  const t = await mount(NotificationCenter, { events });
+  assert.equal(t.box.querySelectorAll(".ui-notify-list").length, 1);
+  assert.equal(t.box.querySelector("[role=tablist], .ui-tab"), null, "no tabs");
+  assert.deepEqual([...t.box.querySelectorAll(".ui-notify-list > li .ui-box-title")].map((b) => b.textContent), ["Error Could not save the board", "Success Arranged 6 boxes"]);
+  assert.equal(t.box.querySelector(".ui-notify-list > li details summary").textContent, "Technical details");
+  assert.equal(t.box.querySelector(".ui-notify-list > li details").open, false, "closed until opened");
+  assert.equal(t.box.querySelector(".ui-count").dataset.tone, "bad", "an error makes the count bad");
+  assert.equal(t.box.querySelector(".ui-count").textContent, "2");
+  t.done();
+});
+
+test("NotificationCenter with no messages says so", async () => {
+  const t = await mount(NotificationCenter, { events: [] });
+  assert.equal(t.box.querySelector(".ui-empty-title").textContent, "No messages yet.");
+  assert.equal(t.box.querySelector(".ui-count"), null);
+  t.done();
+});

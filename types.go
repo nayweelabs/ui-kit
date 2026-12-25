@@ -71,14 +71,6 @@ type Problem struct {
 	Retry   string // with it, a Retry link to this address; a lazy section's error box reloads the section
 }
 
-// Notice is news about the whole page ("ui/notice"). Tone is "good", "info" or "warn".
-type Notice struct {
-	Tone  string
-	Title string
-	Text  string
-	Link  *Link
-}
-
 // Empty is the empty state ("ui/empty"). Small is kanban's one muted word in a column.
 type Empty struct {
 	Title   string

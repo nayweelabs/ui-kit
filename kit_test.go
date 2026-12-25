@@ -538,6 +538,56 @@ func TestGoldenLicenseCasesForReact(t *testing.T) {
 	}
 }
 
+// The notice cases as React props, so react/notice.test.js draws each Go golden from the same data.
+func TestGoldenNoticeCasesForReact(t *testing.T) {
+	all := map[string]map[string]any{}
+	for _, c := range preview.Cases() {
+		if c.Part != "notice" {
+			continue
+		}
+		n := c.Items[0].Data.(kit.Notice)
+		b, err := json.Marshal(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		props := map[string]any{}
+		if err := json.Unmarshal(b, &props); err != nil {
+			t.Fatal(err)
+		}
+		if n.Link != nil {
+			props["link"] = map[string]string{"label": n.Link.Label, "href": n.Link.Href}
+		}
+		var actions []map[string]string
+		for _, a := range n.Actions {
+			actions = append(actions, map[string]string{"label": a.Label, "variant": a.Variant, "size": a.Size})
+		}
+		if actions != nil {
+			props["actions"] = actions
+		}
+		props["close"] = n.Close
+		all[c.State] = props
+	}
+	got, err := json.MarshalIndent(all, "", " ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = append(got, '\n')
+	path := filepath.Join("testdata", "golden", "notice-cases.json")
+	if *update {
+		if err := os.WriteFile(path, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v (run go test -run Golden -update to write it)", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Error("testdata/golden/notice-cases.json differs from the notice cases; run go test -run Golden -update")
+	}
+}
+
 // A license with lines and an end date (the kit's types allow both) draws its lines apart from "until <date>", in the row and in the facts; react/license.test.js asserts the same markup.
 func TestLicenseDrawsLinesApartFromUntil(t *testing.T) {
 	file := kit.LicenseFile{ID: "lic-1", Place: "app", For: "Ada Example", Lines: map[string][]int{"": {7}, "designer": {1}}, Until: "2027-10-31", DaysLeft: new(335), KeyID: "k", Active: true}

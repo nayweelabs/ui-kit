@@ -1,0 +1,93 @@
+{
+ "as-error": {
+  "close": true,
+  "details": {
+   "at": [
+    {
+     "document": 1,
+     "file": "manifest.json",
+     "line": 12,
+     "path": "columns[2].name"
+    }
+   ],
+   "detail": "column Review has no name",
+   "reason": "missing-name",
+   "type": "invalid"
+  },
+  "meaning": "error",
+  "title": "Could not save the board",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+ },
+ "as-info": {
+  "close": true,
+  "meaning": "info",
+  "text": "2 cards changed since you opened it.",
+  "title": "The shop board was read again"
+ },
+ "as-question": {
+  "actions": [
+   {
+    "label": "Archive",
+    "size": "sm",
+    "variant": "primary"
+   },
+   {
+    "label": "Keep them",
+    "size": "sm",
+    "variant": ""
+   }
+  ],
+  "close": false,
+  "meaning": "question",
+  "title": "Archive the 4 cards in Done?"
+ },
+ "as-success": {
+  "close": true,
+  "meaning": "success",
+  "title": "Arranged 6 boxes"
+ },
+ "as-warning": {
+  "close": true,
+  "details": {
+   "at": [
+    {
+     "file": "cards/3f9a.yml",
+     "path": "status"
+    }
+   ],
+   "detail": "rule tell-when-blocked, on event shop.card.moved"
+  },
+  "meaning": "warning",
+  "title": "Card Login page is blocked"
+ },
+ "good": {
+  "close": false,
+  "title": "GitHub: connected as the org’s bot, read-only.",
+  "tone": "good"
+ },
+ "info": {
+  "close": false,
+  "link": {
+   "href": "#field",
+   "label": "Connect GitHub"
+  },
+  "text": "Pull requests and CI are not shown; everything else on this page is current.",
+  "title": "GitHub is not connected.",
+  "tone": "info"
+ },
+ "technical-details": {
+  "close": true,
+  "details": {
+   "detail": "rule say-hello, on event shop.card.created"
+  },
+  "meaning": "blabla",
+  "title": "The rule said something the kit has no look for",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+ },
+ "warn": {
+  "close": false,
+  "text": "6 checkouts are behind; pull before you start work.",
+  "title": "Update ready: kanban v0.2.0.",
+  "tone": "warn"
+ }
+}

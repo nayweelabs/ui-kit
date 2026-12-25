@@ -429,6 +429,17 @@ test("the fold button folds its section to the head and opens it again, and says
   assert.equal(btn.getAttribute("aria-expanded"), "true");
 });
 
+test("a notice's close button takes the notice away, and only it", () => {
+  const icon = new El("svg");
+  const close = new El("button", { class: "ui-notice-close", type: "button", "data-ui-close": "" }, [icon]);
+  const notice = new El("div", { class: "ui-box ui-notice", "data-meaning": "warning" }, [close]);
+  const other = new El("div", { class: "ui-box", "data-tone": "info" });
+  const p = page("http://localhost/", [notice, other]);
+  p.fire("click", icon);
+  assert.equal(notice.parent, null, "the closed notice is gone");
+  assert.notEqual(other.parent, null, "the other notice stays");
+});
+
 test("a light's link is a button with kit.js, so Space opens its popover as Enter does, and its href stays for no JS", () => {
   const btn = new El("a", { class: "ui-light-btn", href: "/settings#license", "data-ui-light": "", "aria-controls": "license-pop", "aria-expanded": "false" });
   const pop = new El("div", { class: "ui-pop", id: "license-pop", hidden: "" });

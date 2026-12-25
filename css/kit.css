@@ -227,6 +227,46 @@ a.ui-count:hover{box-shadow:0 0 0 2px var(--ui-focus-soft)}
 .ui-box[data-tone="warn"]{background:var(--ui-warn-soft);color:var(--ui-warn)}
 .ui-box[data-tone="good"]{background:var(--ui-good-soft);color:var(--ui-good)}
 .ui-box[data-tone="info"]{background:var(--ui-info-soft);color:var(--ui-info)}
+/* A notice with a meaning: each look has its own mark and word; the text stays ink so a long message reads. */
+.ui-notice{background:var(--ui-surface);border-color:var(--ui-rule);color:var(--ui-ink);box-shadow:var(--ui-shadow-pop)}
+.ui-notice[data-meaning="success"]{border-left:3px solid var(--ui-good)}
+.ui-notice[data-meaning="success"]>svg,.ui-notice[data-meaning="success"] .ui-notice-word{color:var(--ui-good)}
+.ui-notice[data-meaning="warning"]{border-left:3px solid var(--ui-warn)}
+.ui-notice[data-meaning="warning"]>svg,.ui-notice[data-meaning="warning"] .ui-notice-word{color:var(--ui-warn)}
+.ui-notice[data-meaning="error"]{border-left:3px solid var(--ui-bad)}
+.ui-notice[data-meaning="error"]>svg,.ui-notice[data-meaning="error"] .ui-notice-word{color:var(--ui-bad)}
+.ui-notice[data-meaning="question"]{border-left:3px solid var(--ui-accent)}
+.ui-notice[data-meaning="question"]>svg,.ui-notice[data-meaning="question"] .ui-notice-word{color:var(--ui-accent)}
+.ui-notice[data-meaning="info"]>svg,.ui-notice[data-meaning="info"] .ui-notice-word{color:var(--ui-info)}
+.ui-notice-word{font-weight:700}
+.ui-notice-acts{grid-column:2;display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.ui-notice-details{grid-column:2;color:var(--ui-muted);font-size:var(--ui-text-xs)}
+.ui-notice-details summary{cursor:pointer;width:max-content}
+.ui-notice-facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;margin:6px 0;font-family:var(--ui-font-data)}
+.ui-notice-facts>div{display:contents}
+.ui-notice-facts dt{color:var(--ui-muted)}
+.ui-notice-facts dd{margin:0;color:var(--ui-ink);overflow-wrap:anywhere}
+.ui-box:has(>.ui-notice-close){position:relative;padding-right:36px}
+.ui-notice-close{position:absolute;top:6px;right:6px;display:inline-grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:var(--ui-radius-sm);background:none;color:var(--ui-muted);cursor:pointer}
+.ui-notice-close:hover{background:var(--ui-sunk);color:var(--ui-ink)}
+.ui-notice-close svg{width:14px;height:14px}
+
+/* ---------- toasts and the notification center ---------- */
+/* One stack per place word of mankit/v5 app-config; the stack lets clicks through, its toasts take them. */
+.ui-toasts{position:fixed;z-index:40;display:grid;gap:8px;width:min(380px,calc(100vw - 32px));pointer-events:none}
+.ui-toasts>*{pointer-events:auto}
+.ui-toasts[data-place="center"]{top:50%;left:50%;transform:translate(-50%,-50%)}
+.ui-toasts[data-place="top-center"]{top:16px;left:50%;transform:translateX(-50%)}
+.ui-toasts[data-place="top-right"]{top:16px;right:16px}
+.ui-toasts[data-place="bottom-right"]{bottom:16px;right:16px}
+.ui-toasts[data-place="bottom-left"]{bottom:16px;left:16px}
+.ui-notify-center{display:grid;gap:var(--ui-space-3);min-width:0}
+.ui-notify-head{display:flex;align-items:center;gap:8px}
+.ui-notify-head h2{margin:0;font-size:var(--ui-text-md)}
+.ui-notify-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.ui-notify-list>li{display:grid;gap:2px}
+.ui-notify-list .ui-notice{box-shadow:none}
+.ui-notify-time{justify-self:end;font:var(--ui-text-xs) var(--ui-font-data);color:var(--ui-muted)}
 
 /* ---------- empty state ---------- */
 .ui-empty{display:grid;justify-items:start;gap:6px;padding:var(--ui-space-5);border:1px dashed var(--ui-rule-strong);border-radius:var(--ui-radius-md);color:var(--ui-muted);font-size:var(--ui-text-sm)}

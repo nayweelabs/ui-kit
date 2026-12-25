@@ -15,7 +15,20 @@ export interface ButtonProps {
   onClick?: MouseEventHandler; children?: ReactNode;
 }
 export interface Problem { title: string; cause?: string; command?: string }
-export interface NoticeProps { tone?: "good" | "info" | "warn"; title: string; text?: string; link?: Link }
+export interface NoticeProps {
+  tone?: "good" | "info" | "warn"; title: string; text?: string; link?: Link;
+  /** contracts mankit/v5 notice's meaning: question, success, info, warning and error have their own look; any other word is drawn as a warning. */
+  meaning?: string; details?: NoticeDetails; traceparent?: string; actions?: ButtonProps[]; onClose?: () => void;
+}
+/** contracts problem/v2's type, reason, detail and at, as mankit/v5 notice's details. */
+export interface NoticeDetails { type?: string; reason?: string; detail?: string; at?: { file?: string; document?: number; line?: number; path?: string }[] }
+/** contracts mankit/v5 notice.shown: an event/v2 envelope whose data is the notice and how it is shown. */
+export interface NoticeShown {
+  id: string; time: string; traceparent: string; type: string; subject: string; [field: string]: unknown;
+  data: { text: string; meaning: string; details?: NoticeDetails; question?: unknown; kind: "question" | "toast" | "standard"; place: string; time?: string };
+}
+export interface ToastsProps { events?: NoticeShown[]; onLeave?: (event: NoticeShown) => void; label?: string }
+export interface NotificationCenterProps { events?: NoticeShown[]; title?: string; empty?: EmptyProps }
 export interface EmptyProps { title?: string; text?: string; command?: string; action?: ButtonProps; small?: boolean }
 export interface SkeletonProps { shape?: "card" | "rows"; lines?: number }
 export interface Fact { label: string; tone?: Tone; num?: NumProps; text?: string; branch?: string; pill?: PillProps; error?: string }
@@ -189,6 +202,8 @@ export function Num(props: NumProps): ReactElement;
 export function Button(props: ButtonProps): ReactElement;
 export function ErrorBox(props: Problem): ReactElement;
 export function Notice(props: NoticeProps): ReactElement;
+export function Toasts(props: ToastsProps): ReactElement;
+export function NotificationCenter(props: NotificationCenterProps): ReactElement;
 export function Empty(props: EmptyProps): ReactElement;
 export function Skeleton(props: SkeletonProps): ReactElement;
 export function ProductCard(props: Product): ReactElement;
