@@ -13,11 +13,13 @@ const { NotificationCenter, useNotices } = await import("./index.js");
 
 // server is a fake notice module: it keeps every request it gets and answers 202, or refuses with a problem when refuse is set.
 // Each entry of lost is a promise the next request waits on before it is lost on the network (fetch throws, no answer): a request that never got through is not kept.
+// Each entry of slow is a promise the next request, kept as it comes, waits on before it is answered.
 function server() {
-  const s = { sent: [], refuse: false, lost: [] };
+  const s = { sent: [], refuse: false, lost: [], slow: [] };
   globalThis.fetch = async (url, init) => {
     if (s.lost.length) { await s.lost.shift(); throw new TypeError("Failed to fetch"); }
     s.sent.push({ url, method: init.method, traceparent: init.headers.traceparent, body: JSON.parse(init.body) });
+    if (s.slow.length) await s.slow.shift();
     if (s.refuse) return { ok: false, status: 400, statusText: "Bad Request", json: async () => ({ errors: [{ detail: "choices: a value is given twice" }] }) };
     return { ok: true, status: 202, json: async () => null };
   };
@@ -131,6 +133,47 @@ test("a question drawn waits for the person past 10 seconds", async (c) => {
   await act(async () => c.mock.timers.tick(60000));
   assert.equal(answer, "waiting");
   assert.notEqual(m.box.querySelector("dialog"), null);
+  m.done();
+});
+
+test("a notice.asked that comes on the stream before the POST's answer stays drawn past 10 seconds", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const s = server();
+  let answerPost;
+  s.slow.push(new Promise((r) => (answerPost = r)));
+  const m = await mount({ answers: true, events: [] });
+  let answer = "waiting";
+  await act(async () => { m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await act(async () => answerPost());
+  await act(async () => c.mock.timers.tick(60000));
+  assert.equal(answer, "waiting");
+  assert.notEqual(m.box.querySelector("dialog"), null, "the dialog the person looks at stays");
+  await act(async () => m.box.querySelector("dialog .ui-dialog-acts button").click());
+  assert.deepEqual(answer, { asked: true, value: "stay" });
+  m.done();
+});
+
+test("a question queued behind a message lost on the network is not held over: it settles as not asked, and the message waits", async () => {
+  const s = server();
+  let lose;
+  s.lost.push(new Promise((r) => (lose = r)));
+  const m = await mount({ answers: true, events: [] });
+  let answer = "waiting";
+  await act(async () => { m.page.api.notify({ text: "Saved the board", meaning: "success" }); });
+  await act(async () => { m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }).then((a) => (answer = a)); });
+  await act(async () => lose());
+  assert.deepEqual(answer, { asked: false });
+  assert.deepEqual(titles(bell(m.box)), ["Success Saved the board"]);
+  assert.equal(s.sent.length, 0, "the question was never sent");
+  m.done();
+});
+
+test("only the kit's own outage error has no Close: a page's event saying close false keeps it", async () => {
+  server();
+  const e = { ...told({ traceparent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01", body: { text: "Saved the board", meaning: "success" } }, 1), close: false };
+  const m = await mount({ answers: true, events: [e] });
+  assert.notEqual(toasts(m.box).querySelector(".ui-notice-close"), null);
   m.done();
 });
 

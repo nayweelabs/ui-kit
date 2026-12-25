@@ -123,6 +123,9 @@ const shownNotice = (e, more) => ({ meaning: e.data.meaning, title: e.data.text,
 const toastPlaces = ["center", "top-center", "top-right", "bottom-right", "bottom-left"];
 const placeNames = { center: "center", "top-center": "top center", "top-right": "top right", "bottom-right": "bottom right", "bottom-left": "bottom left" };
 
+// noClose marks the kit's own outage error, which has no Close; a Symbol, so no page can set it.
+const noClose = Symbol("no close");
+
 function Toast({ event, onLeave }) {
   // The timer calls the onLeave of the latest render, so an app's onLeave over its own state sees the state as it is now.
   const onLeaveNow = useRef(onLeave);
@@ -140,12 +143,12 @@ function Toast({ event, onLeave }) {
   }, [event.id, s, held]);
   return h("div", { className: "ui-toast", onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false),
     onFocus: () => setFocus(true), onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocus(false); } },
-  h(Notice, shownNotice(event, { onClose: event.close === false ? undefined : leave, live: noticeLook(event.data.meaning) === "error" })));
+  h(Notice, shownNotice(event, { onClose: event[noClose] ? undefined : leave, live: noticeLook(event.data.meaning) === "error" })));
 }
 
 // Toasts draws the messages the server showed, as mankit/v5 notice.shown events, one stack per place word, in the order given.
 // Every place's stack is in the page from the start, empty, so a screen reader hears a toast as it arrives (polite; an error is an alert).
-// A toast leaves after its time; a standard stays until closed, and one the kit marks close false (its outage error) has no Close. Kind question is the Confirm dialog's and is not drawn here,
+// A toast leaves after its time; a standard stays until closed, and the kit's own outage error has no Close. Kind question is the Confirm dialog's and is not drawn here,
 // whatever its meaning: settings that give a question's kind to a message without a question payload lose it (mankit refuses such settings).
 export function Toasts({ events = [], onLeave, label = "Messages" }) {
   const places = new Map(toastPlaces.map((p) => [p, []]));
@@ -210,6 +213,9 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   const again = useRef(false);
   const leaveNow = useRef(onLeave);
   leaveNow.current = onLeave;
+  // seen is the latest events, for the timers and the flush, which outlive the render that started them.
+  const seen = useRef(events);
+  seen.current = events;
 
   // post sends one body; it answers sent, refused (with an Error of the problem) or lost, when no answer came.
   const post = async (body, trace) => {
@@ -247,13 +253,28 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
       while (queue.current.length && now.current) {
         const w = queue.current[0];
         const r = await post(w.body, w.trace);
-        if (r.lost && !w.ask) break;
+        if (r.lost && !w.ask) {
+          // A lost answer may mean the server got the POST, so the resend can show the message twice; accepted, as losing a message is worse.
+          // The questions behind it are not held over (D460): they settle as not asked.
+          // The flush stops, also when one was asked for meanwhile: the message waits for the next flush, not a loop of tries.
+          dropAsks();
+          redraw();
+          again.current = false;
+          break;
+        }
         // By its own entry, not the first: a question may have been taken out while its POST ran.
         queue.current = queue.current.filter((x) => x !== w);
         if (w.ask) {
           const trace = traceId(w.trace);
           if (r.lost || r.refused) settle(trace, { asked: false });
-          else if (asks.current.has(trace)) asks.current.get(trace).timer = setTimeout(() => { settle(trace, { asked: false }); redraw(); }, askWait);
+          // The notice.asked may come on the stream before the POST's answer: then it is drawn already and waits for the person, with no timer.
+          else if (asks.current.has(trace) && !seen.current.some((e) => isAsked(e, trace))) {
+            asks.current.get(trace).timer = setTimeout(() => {
+              if (seen.current.some((e) => isAsked(e, trace))) return;
+              settle(trace, { asked: false });
+              redraw();
+            }, askWait);
+          }
         } else if (r.refused) w.reject(r.refused);
         else w.resolve();
         redraw();
@@ -308,7 +329,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   const waiting = queue.current.filter((w) => !w.quiet).map((w) => ({ id: "waiting-" + traceId(w.trace), time: w.time, traceparent: w.trace, type: "page.notice.waiting", subject: "notice",
     data: { text: w.body.text, meaning: w.body.meaning, details: w.body.details } })).reverse();
   // The outage error has no Close: it stays until the server answers (D460).
-  const outage = down.current ? [{ id: "outage-" + down.current.getTime(), time: down.current.toISOString(), traceparent: "", type: "page.notice.outage", subject: "notice", close: false,
+  const outage = down.current ? [{ id: "outage-" + down.current.getTime(), time: down.current.toISOString(), traceparent: "", type: "page.notice.outage", subject: "notice", [noClose]: true,
     data: { text: "The " + name + "'s server is not answering. Changes wait until it's back.", meaning: "error", kind: "standard", place: "bottom-right" } }] : [];
   const question = [...asks.current.keys()].map((trace) => [trace, events.find((e) => isAsked(e, trace))]).find(([, e]) => e);
   const pick = (value) => {
