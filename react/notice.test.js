@@ -21,12 +21,9 @@ for (const [name, { close, ...props }] of Object.entries(JSON.parse(read("notice
   });
 }
 
-test("a notice's Close calls onClose, and Copy copies the Technical details as lines", () => {
-  const n = Notice({ meaning: "error", title: "Could not save", details: { detail: "column Review has no name" }, traceparent: "00-aa-bb-01", onClose: () => "closed" });
-  const kids = n.props.children.flat(Infinity).filter(Boolean);
-  assert.equal(kids.at(-1).props.onClick(), "closed");
-  const copy = kids.find((k) => k.type === "details").props.children.at(-1);
-  assert.equal(copy.props["data-ui-copy"], "Detail: column Review has no name\nTrace id: 00-aa-bb-01");
+test("a notice drawn with live false has no live role, for a message already told", () => {
+  assert.equal(/ role=/.test(render(h(Notice, { meaning: "error", title: "Could not save", live: false }))), false);
+  assert.equal(/ role=/.test(render(h(Notice, { tone: "warn", title: "Update ready", live: false }))), false);
 });
 
 test("a notice with no meaning keeps the tone look it always had", () => {

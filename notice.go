@@ -10,7 +10,8 @@ import (
 // Meaning gives it a message's look instead of a tone, by mankit/v5 notice's meaning: question, success, info, warning
 // or error, each with its own mark and word. A word it has no look for is drawn as a warning and named in the
 // Technical details. Details and Traceparent fill the closed Technical details part, with Copy. Close draws a close
-// button that kit.js answers by removing the notice; Actions are the message's own buttons.
+// button that kit.js answers by removing the notice; Actions are the message's own buttons. A mankit/v5 notice's text
+// is the Title; Text stays the paragraph under it.
 type Notice struct {
 	Tone        string         `json:"tone,omitempty"`
 	Meaning     string         `json:"meaning,omitempty"`

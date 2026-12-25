@@ -11,8 +11,8 @@
     }
    ],
    "detail": "column Review has no name",
-   "reason": "missing-name",
-   "type": "invalid"
+   "reason": "empty",
+   "type": "refused"
   },
   "meaning": "error",
   "title": "Could not save the board",

@@ -255,11 +255,13 @@ a.ui-count:hover{box-shadow:0 0 0 2px var(--ui-focus-soft)}
 /* One stack per place word of mankit/v5 app-config; the stack lets clicks through, its toasts take them. */
 .ui-toasts{position:fixed;z-index:40;display:grid;gap:8px;width:min(380px,calc(100vw - 32px));pointer-events:none}
 .ui-toasts>*{pointer-events:auto}
+.ui-toast{display:grid}
 .ui-toasts[data-place="center"]{top:50%;left:50%;transform:translate(-50%,-50%)}
 .ui-toasts[data-place="top-center"]{top:16px;left:50%;transform:translateX(-50%)}
 .ui-toasts[data-place="top-right"]{top:16px;right:16px}
 .ui-toasts[data-place="bottom-right"]{bottom:16px;right:16px}
 .ui-toasts[data-place="bottom-left"]{bottom:16px;left:16px}
+.ui-toasts:not([data-place="center"],[data-place="top-center"],[data-place="top-right"],[data-place="bottom-right"],[data-place="bottom-left"]){bottom:16px;right:16px}
 .ui-notify-center{display:grid;gap:var(--ui-space-3);min-width:0}
 .ui-notify-head{display:flex;align-items:center;gap:8px}
 .ui-notify-head h2{margin:0;font-size:var(--ui-text-md)}

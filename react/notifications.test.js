@@ -1,4 +1,4 @@
-// Tests Toasts and NotificationCenter in a browser-like DOM (jsdom), fed by invented notice.shown events: one stack per place, a toast's time, and the center's one list.
+// Tests Toasts, NotificationCenter and Notice's buttons in a browser-like DOM (jsdom), fed by invented notice.shown events: one stack per place, a toast's time and its hold, and the center's one list.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
@@ -8,7 +8,7 @@ Object.assign(globalThis, { window: dom.window, document: dom.window.document, I
 globalThis.HTMLElement = dom.window.HTMLElement;
 const { createElement: h, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
-const { NotificationCenter, Toasts } = await import("./index.js");
+const { Notice, NotificationCenter, Toasts } = await import("./index.js");
 
 // shown is a notice.shown event as mankit/v5 sends it, with only what a test needs.
 const shown = (id, data, time = "2026-12-18T09:14:05Z") => ({ specversion: "1.0", id, source: "/shop/default", type: "shop.notice.shown", subject: "notice", time, datacontenttype: "application/json", traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", data });
@@ -29,11 +29,11 @@ test("Toasts draws one stack per place word, each in the order given, and leaves
     shown("e4", { text: "Archive the 4 cards?", meaning: "question", kind: "question", place: "center", question: { id: "q1" } }),
   ];
   const t = await mount(Toasts, { events });
-  const stacks = [...t.box.querySelectorAll(".ui-toasts")];
-  assert.deepEqual(stacks.map((s) => s.dataset.place), ["bottom-right", "top-right"]);
-  assert.deepEqual([...stacks[0].querySelectorAll(".ui-box-title")].map((b) => b.textContent), ["Success Arranged 6 boxes", "Info Saved the board"]);
+  const stack = (place) => t.box.querySelector(`.ui-toasts[data-place="${place}"]`);
+  assert.deepEqual([...stack("bottom-right").querySelectorAll(".ui-box-title")].map((b) => b.textContent), ["Success Arranged 6 boxes", "Info Saved the board"]);
   assert.equal(t.box.textContent.includes("Archive"), false, "a question is the Confirm dialog's");
-  assert.equal(stacks[1].querySelector(".ui-notice").dataset.meaning, "warning");
+  assert.equal(stack("top-right").querySelector(".ui-notice").dataset.meaning, "warning");
+  assert.equal(stack("center").children.length, 0);
   t.done();
 });
 
@@ -64,7 +64,7 @@ test("a toast taken away before its time does not leave again", async (c) => {
   await t.draw({ events: [], onLeave: (e) => left.push(e.id) });
   await act(async () => c.mock.timers.tick(10000));
   assert.deepEqual(left, []);
-  assert.equal(t.box.querySelector(".ui-toasts"), null);
+  assert.equal(t.box.querySelector(".ui-toast"), null);
   t.done();
 });
 
@@ -88,5 +88,82 @@ test("NotificationCenter with no messages says so", async () => {
   const t = await mount(NotificationCenter, { events: [] });
   assert.equal(t.box.querySelector(".ui-empty-title").textContent, "No messages yet.");
   assert.equal(t.box.querySelector(".ui-count"), null);
+  t.done();
+});
+
+test("every place's stack is in the page from the start, empty and polite, so a toast is heard as it arrives", async () => {
+  const t = await mount(Toasts, { events: [] });
+  const stacks = [...t.box.querySelectorAll(".ui-toasts")];
+  assert.deepEqual(stacks.map((s) => s.dataset.place), ["center", "top-center", "top-right", "bottom-right", "bottom-left"]);
+  assert.ok(stacks.every((s) => s.getAttribute("aria-live") === "polite" && s.children.length === 0));
+  assert.equal(stacks[3].getAttribute("aria-label"), "Messages, bottom right");
+  await t.draw({ events: [shown("e1", { text: "Could not save the board", meaning: "error", kind: "standard", place: "bottom-right" }), shown("e2", { text: "Saved", meaning: "success", kind: "standard", place: "bottom-right" })] });
+  assert.equal(stacks[3].children.length, 2, "the toasts go into the stack already there");
+  assert.deepEqual([...stacks[3].querySelectorAll(".ui-notice")].map((n) => n.getAttribute("role")), ["alert", null], "an error is an alert; the rest the polite stack tells");
+  t.done();
+});
+
+test("a place word the kit does not know is drawn at bottom-right, the default place", async () => {
+  const t = await mount(Toasts, { events: [shown("e1", { text: "Arranged 6 boxes", meaning: "success", kind: "standard", place: "left-middle" })] });
+  assert.equal(t.box.querySelector('[data-place="left-middle"]'), null);
+  assert.equal(t.box.querySelector('.ui-toasts[data-place="bottom-right"] .ui-box-title').textContent, "Success Arranged 6 boxes");
+  t.done();
+});
+
+test("the timer calls the onLeave of the latest render, not the first one's", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const first = [], latest = [];
+  const events = [shown("e1", { text: "Arranged 6 boxes", meaning: "success", kind: "toast", place: "bottom-right", time: "10s" })];
+  const t = await mount(Toasts, { events, onLeave: (e) => first.push(e.id) });
+  await act(async () => c.mock.timers.tick(5000));
+  await t.draw({ events, onLeave: (e) => latest.push(e.id) });
+  await act(async () => c.mock.timers.tick(5000));
+  assert.deepEqual([first, latest], [[], ["e1"]]);
+  t.done();
+});
+
+test("a toast's time holds while the pointer is on it or focus is in it, and starts again when both leave", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const left = [];
+  const events = [shown("e1", { text: "Could not save the board", meaning: "error", details: { detail: "column Review has no name" }, kind: "toast", place: "bottom-right", time: "10s" })];
+  const t = await mount(Toasts, { events, onLeave: (e) => left.push(e.id) });
+  const toast = t.box.querySelector(".ui-toast");
+  const pointer = (type) => act(async () => toast.dispatchEvent(new window.MouseEvent(type, { bubbles: true, relatedTarget: document.body })));
+  await pointer("mouseover");
+  await act(async () => c.mock.timers.tick(60000));
+  assert.deepEqual(left, [], "held while the pointer is on it");
+  await pointer("mouseout");
+  const copy = [...toast.querySelectorAll("button")].find((b) => b.textContent === "Copy");
+  await act(async () => copy.focus());
+  await act(async () => c.mock.timers.tick(60000));
+  assert.deepEqual(left, [], "held while focus is in it");
+  await act(async () => copy.blur());
+  await act(async () => c.mock.timers.tick(9999));
+  assert.deepEqual(left, [], "the time starts again in full");
+  await act(async () => c.mock.timers.tick(1));
+  assert.deepEqual(left, ["e1"]);
+  t.done();
+});
+
+test("NotificationCenter's messages were told already, so none of them is a live region", async () => {
+  const events = [
+    shown("e2", { text: "Could not save the board", meaning: "error", kind: "standard", place: "bottom-right" }),
+    shown("e1", { text: "Arranged 6 boxes", meaning: "success", kind: "toast", place: "bottom-right", time: "10s" }),
+  ];
+  const t = await mount(NotificationCenter, { events });
+  assert.equal(t.box.querySelectorAll("[role=alert], [role=status], [aria-live]").length, 0);
+  t.done();
+});
+
+test("a notice's Close calls onClose, and Copy copies the Technical details as lines", async () => {
+  const closed = [], copied = [];
+  // The page's clipboard, as the Copy button calls it; Node's own navigator is the global one.
+  Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText: (x) => copied.push(x) }, configurable: true });
+  const t = await mount(Notice, { meaning: "error", title: "Could not save", details: { detail: "column Review has no name" }, traceparent: "00-aa-bb-01", onClose: () => closed.push(1) });
+  await act(async () => t.box.querySelector(".ui-notice-close").click());
+  await act(async () => [...t.box.querySelectorAll("button")].find((b) => b.textContent === "Copy").click());
+  assert.deepEqual(closed, [1]);
+  assert.deepEqual(copied, ["Detail: column Review has no name\nTrace id: 00-aa-bb-01"]);
+  assert.equal(t.box.querySelector("details").open, false, "Technical details stay closed until opened");
   t.done();
 });

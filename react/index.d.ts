@@ -19,6 +19,8 @@ export interface NoticeProps {
   tone?: "good" | "info" | "warn"; title: string; text?: string; link?: Link;
   /** contracts mankit/v5 notice's meaning: question, success, info, warning and error have their own look; any other word is drawn as a warning. */
   meaning?: string; details?: NoticeDetails; traceparent?: string; actions?: ButtonProps[]; onClose?: () => void;
+  /** false draws no live role, for a message already told; default true. */
+  live?: boolean;
 }
 /** contracts problem/v2's type, reason, detail and at, as mankit/v5 notice's details. */
 export interface NoticeDetails { type?: string; reason?: string; detail?: string; at?: { file?: string; document?: number; line?: number; path?: string }[] }
