@@ -30,6 +30,31 @@ export interface NoticeShown {
   data: { text: string; meaning: string; details?: NoticeDetails; question?: unknown; kind: "question" | "toast" | "standard"; place: string; time?: string };
 }
 export interface ToastsProps { events?: NoticeShown[]; onLeave?: (event: NoticeShown) => void; label?: string }
+/** contracts mankit/v5 notice-send: a notice a page tells, any meaning but question. */
+export interface PageNotice { text: string; meaning: string; details?: NoticeDetails }
+/** contracts mankit/v5 notice-send: a page question with its own choices. */
+export interface PageQuestion { text: string; details?: NoticeDetails; choices: { value: string; label: string }[] }
+/** What ask() settles with: the chosen value (null when closed with Escape), or asked false when the server did not answer or refused, so a changed draft stays. */
+export type PageAnswer = { asked: true; value: string | null } | { asked: false };
+export interface UseNoticesProps {
+  /** The product's own word on whether its server answers, as its status dot shows it. */
+  answers: boolean;
+  /** The product's notice.shown and notice.asked events, as given to Toasts. */
+  events?: NoticeShown[]; onLeave?: (event: NoticeShown) => void; label?: string;
+  /** The product's word in the outage message, "The <name>'s server is not answering."; default app. */
+  name?: string;
+  /** The notice module's route; default /api/notices. */
+  url?: string;
+}
+export interface Notices {
+  /** Sends the notice to the module; it shows as the notice.shown that comes back. Waits in the bell while the server does not answer. */
+  notify(notice: PageNotice): Promise<void>;
+  ask(question: PageQuestion): Promise<PageAnswer>;
+  /** The messages not sent yet, newest first, for the bell's NotificationCenter. */
+  waiting: NoticeShown[];
+  /** Put once in the page in place of Toasts: the events' toasts, the outage error and the question dialog. */
+  toasts: ReactElement;
+}
 export interface NotificationCenterProps { events?: NoticeShown[]; title?: string; empty?: EmptyProps }
 export interface EmptyProps { title?: string; text?: string; command?: string; action?: ButtonProps; small?: boolean }
 export interface SkeletonProps { shape?: "card" | "rows"; lines?: number }
@@ -206,6 +231,8 @@ export function ErrorBox(props: Problem): ReactElement;
 export function Notice(props: NoticeProps): ReactElement;
 export function Toasts(props: ToastsProps): ReactElement;
 export function NotificationCenter(props: NotificationCenterProps): ReactElement;
+/** Lets a page tell its own messages through mankit's notice module (POST /api/notices), and holds them while the server does not answer. */
+export function useNotices(props: UseNoticesProps): Notices;
 export function Empty(props: EmptyProps): ReactElement;
 export function Skeleton(props: SkeletonProps): ReactElement;
 export function ProductCard(props: Product): ReactElement;

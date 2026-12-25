@@ -170,6 +170,131 @@ export function NotificationCenter({ events = [], title = "Notifications", empty
       : h(Empty, { ...empty, small: false }));
 }
 
+// newTrace is a fresh W3C traceparent, sent with a page's message so the event that comes back, its log line and its Technical details carry the same trace id.
+const hexOf = (n) => [...globalThis.crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const newTrace = () => "00-" + hexOf(16) + "-" + hexOf(8) + "-01";
+const traceId = (tp) => String(tp || "").split("-")[1];
+
+// lasted is a time in milliseconds as a Go duration of whole seconds, such as 2m5s.
+const lasted = (ms) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
+  return (hh ? hh + "h" : "") + (mm ? mm + "m" : "") + (ss || (!hh && !mm) ? ss + "s" : "");
+};
+
+// Asked draws a page question the server asked (mankit/v5 notice.asked) as the kit's dialog, one button per choice in the order given; Escape closes it with no choice.
+function Asked({ id, event, onPick }) {
+  const d = event.data;
+  return h("dialog", { className: "ui-dialog", id, "data-place": d.place, "aria-labelledby": id + "-title", ref: useModal(true, () => onPick(null)) },
+    h("div", null,
+      h("h2", { className: "ui-dialog-title", id: id + "-title" }, d.text), d.details && d.details.detail ? h("p", { className: "ui-dialog-text" }, d.details.detail) : null,
+      h("div", { className: "ui-dialog-acts" }, d.choices.map((c, i) => h(Button, { key: c.value, label: c.label, value: c.value, variant: i === d.choices.length - 1 ? "primary" : undefined, onClick: () => onPick(c.value) })))));
+}
+
+// useNotices lets a page tell its own messages through mankit's notice module (POST url, mankit/v5 notice-send), so the page holds no map or defaults (D458-D460).
+// answers is the product's own word on whether its server answers, as its status dot shows it. events are the product's notice.shown and notice.asked events, as given to Toasts.
+// While the server does not answer, notify() waits in the bell (waiting) and is sent, in order, once it answers; ask() is not asked; toasts shows the kit's outage error, which stays until the server answers.
+// Once it answers again, one info message is sent with from, to and how long in its Technical details, so the server logs the outage.
+export function useNotices({ answers, events = [], onLeave, name = "app", url = "/api/notices", label }) {
+  const [, setTick] = useState(0);
+  const redraw = () => setTick((n) => n + 1);
+  const now = useRef(answers);
+  const down = useRef(answers ? null : new Date());
+  const closed = useRef(null);
+  const queue = useRef([]);
+  const asks = useRef(new Map());
+  const flushing = useRef(false);
+  const seen = useRef(events);
+  seen.current = events;
+
+  const post = async (body, trace) => {
+    const res = await fetch(url, { method: "POST", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json", traceparent: trace }, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error(problemOf(res, await res.json().catch(() => null)));
+  };
+  // flush sends the waiting messages one by one, in order; one that fails while the server answers is dropped and its notify() rejects, one that fails as it stops answering waits again.
+  const flush = async () => {
+    if (flushing.current) return;
+    flushing.current = true;
+    while (queue.current.length && now.current) {
+      const w = queue.current[0];
+      try {
+        await post(w.body, w.trace);
+        w.resolve();
+      } catch (err) {
+        if (!now.current) break;
+        w.reject(err);
+      }
+      queue.current.shift();
+      redraw();
+    }
+    flushing.current = false;
+  };
+  const isAsked = (e, trace) => /\.notice\.asked$/.test(e.type || "") && traceId(e.traceparent) === trace;
+
+  useEffect(() => {
+    now.current = answers;
+    if (!answers) {
+      if (!down.current) down.current = new Date();
+      // A question sent but not yet drawn is not asked: it settles now, so the page keeps its draft.
+      for (const [trace, a] of asks.current) {
+        if (!seen.current.some((e) => isAsked(e, trace))) { asks.current.delete(trace); a.resolve({ asked: false }); }
+      }
+      redraw();
+      return;
+    }
+    if (!down.current) return;
+    const from = down.current, to = new Date(), long = lasted(to - from);
+    down.current = null;
+    queue.current.push({ quiet: true, trace: newTrace(), resolve() {}, reject() {}, body: { text: "The " + name + "'s server was not answering for " + long + ".", meaning: "info",
+      details: { type: "not_answering", detail: "From " + from.toISOString() + " to " + to.toISOString() + ", " + long + "." } } });
+    redraw();
+    flush();
+  }, [answers]);
+
+  const notify = (notice) => {
+    const body = { text: notice.text, meaning: notice.meaning, details: notice.details };
+    const trace = newTrace();
+    if (now.current && !queue.current.length) return post(body, trace);
+    return new Promise((resolve, reject) => {
+      queue.current.push({ body, trace, time: new Date().toISOString(), resolve, reject });
+      redraw();
+      if (now.current) flush();
+    });
+  };
+  const ask = (question) => {
+    if (!now.current) return Promise.resolve({ asked: false });
+    const tp = newTrace(), trace = traceId(tp);
+    return new Promise((resolve) => {
+      asks.current.set(trace, { resolve });
+      post({ text: question.text, meaning: "question", details: question.details, choices: question.choices }, tp)
+        .catch(() => { if (asks.current.delete(trace)) resolve({ asked: false }); });
+    });
+  };
+  const pick = (trace, value) => {
+    const a = asks.current.get(trace);
+    if (!a) return;
+    asks.current.delete(trace);
+    a.resolve({ asked: true, value });
+    redraw();
+  };
+
+  // waiting is the messages not sent yet, as notice.shown-like entries for the bell, newest first.
+  const waiting = queue.current.filter((w) => !w.quiet).map((w) => ({ id: "waiting-" + traceId(w.trace), time: w.time, traceparent: w.trace, type: "page.notice.waiting", subject: "notice",
+    data: { text: w.body.text, meaning: w.body.meaning, details: w.body.details, kind: "standard", place: "bottom-right" } })).reverse();
+  const outageId = down.current ? "outage-" + down.current.getTime() : null;
+  const outage = outageId && closed.current !== outageId ? [{ id: outageId, time: down.current.toISOString(), traceparent: "", type: "page.notice.outage", subject: "notice",
+    data: { text: "The " + name + "'s server is not answering. Changes wait until it's back.", meaning: "error", kind: "standard", place: "bottom-right" } }] : [];
+  const leave = (e) => {
+    if (e.id === outageId) { closed.current = outageId; redraw(); return; }
+    if (onLeave) onLeave(e);
+  };
+  const question = [...asks.current.keys()].map((trace) => [trace, events.find((e) => isAsked(e, trace))]).find(([, e]) => e);
+  const id = useId();
+  const toasts = h(Fragment, null, h(Toasts, { events: [...events, ...outage], onLeave: leave, label }),
+    question ? h(Asked, { key: question[0], id: id + "ask", event: question[1], onPick: (value) => pick(question[0], value) }) : null);
+  return { notify, ask, waiting, toasts };
+}
+
 export function Empty({ title, text, command, action, small }) {
   if (small) return h("div", { className: "ui-empty", "data-size": "sm" }, title || "empty");
   return h("div", { className: "ui-empty" }, h("b", { className: "ui-empty-title" }, title),
