@@ -1087,3 +1087,18 @@ test("a new history url forgets the last one's 404", async () => {
   assert.deepEqual(subjects(m.box), ["fern-1", "fern-2"]);
   m.done();
 });
+
+test("a divider, Older, from disk, sits between the rows read back and the live rows", async () => {
+  const s = streams();
+  const p = pages({ body: { items: [event(2, "builder-ada", "shop.bed.planted", "fern-2"), event(1, "builder-ada", "shop.bed.planted", "fern-1")], next: "run-1" } });
+  const m = await mount({ open: s.open, fetchPage: p.fetchPage });
+  await s.send(E, event(3, "builder-ada", "shop.bed.planted", "fern-3"));
+  assert.equal(m.box.querySelector(".ui-console-divider"), null);
+  await click(button(m.box, "Load older"));
+  await settle();
+  const dividers = [...m.box.querySelectorAll(".ui-console-divider")];
+  assert.equal(dividers.length, 1);
+  assert.equal(dividers[0].textContent, "Older, from disk");
+  assert.match(dividers[0].closest(".ui-console-row").textContent, /fern-2/);
+  m.done();
+});

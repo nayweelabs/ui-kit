@@ -632,6 +632,7 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-console-gap{grid-column:3 / -2;font-family:var(--ui-font)}
 .ui-console-gap code{margin-left:6px}
 .ui-console-history{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-space-2);font-size:var(--ui-text-xs);color:var(--ui-muted)}
+.ui-console-divider{position:sticky;left:0;box-sizing:border-box;max-width:100cqi;padding:2px 10px 2px 2.5rem;border-top:1px dashed var(--ui-rule-strong);color:var(--ui-muted);font:var(--ui-text-xs)/1.5 var(--ui-font)}
 .ui-console-history-note[data-status="bad"],.ui-console-history-note[data-status="failed"]{color:var(--ui-bad)}
 .ui-console-none{padding:var(--ui-space-4);color:var(--ui-muted);font-family:var(--ui-font)}
 .ui-console-locked{display:block}

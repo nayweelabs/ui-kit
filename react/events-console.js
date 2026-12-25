@@ -292,19 +292,28 @@ function useEvery(value, ms, now) {
 }
 
 // Row is one row; its whole event or record is written out only while it is open. Its open state is the Feed's, so a row windowed out and back keeps it;
-// size is told the row's height as it mounts and as it opens or closes, a layout read only then, never as other rows arrive.
+// size is told the row's height as it mounts and as it opens or closes; an opened row, or the one with the divider, is watched too, so a resize or a rewrap is told; a row closed reads no layout as other rows arrive.
+// divider, on the last row read back from disk, draws "Older, from disk" below it, over the rows that follow.
 // Its own button opens it, so a control in a cell, such as the subject's, is never inside another (no button in a summary); a click elsewhere on the line opens it too, for a mouse.
 // The list is one Tab stop: only the active row's toggle takes Tab, the rest are reached by the arrow keys (Feed's listKeys).
-function Row({ row, cells, about, active, open, setOpen, size }) {
+function Row({ row, cells, about, active, open, setOpen, size, divider }) {
   const raw = useId();
   const el = useRef(null);
   const toggle = () => setOpen(!open);
-  useLayoutEffect(() => { if (el.current) size(row.seq, el.current.offsetHeight, open); }, [open]);
+  const tall = open || divider;
+  useLayoutEffect(() => { if (el.current) size(row.seq, el.current.offsetHeight, tall); }, [tall]);
+  useEffect(() => {
+    if (!tall || !el.current || typeof ResizeObserver === "undefined") return undefined;
+    const watch = new ResizeObserver(() => { if (el.current) size(row.seq, el.current.offsetHeight, true); });
+    watch.observe(el.current);
+    return () => watch.disconnect();
+  }, [tall]);
   return h("li", { className: "ui-console-row", ref: el, "data-tone": row.tone || undefined, "data-row": row.seq, "data-gap": row.gap ? "" : undefined },
     h("div", { className: "ui-console-line", onClick: (e) => { if (!e.target.closest("button")) toggle(); } },
       h("button", { type: "button", className: "ui-console-toggle", tabIndex: active ? 0 : -1, "aria-expanded": String(open), "aria-controls": raw, "aria-label": (open ? "Hide " : "Show ") + about, onClick: toggle }, open ? "▾" : "▸"),
       cells(row)),
-    open ? h("pre", { className: "ui-console-raw", id: raw }, JSON.stringify(row.raw, null, 2)) : null);
+    open ? h("pre", { className: "ui-console-raw", id: raw }, JSON.stringify(row.raw, null, 2)) : null,
+    divider ? h("div", { className: "ui-console-divider" }, "Older, from disk") : null);
 }
 
 // time is a row's time cell: the clock, the date too when not today, and the millisecond in its tooltip.
@@ -371,11 +380,22 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
   const rowPx = useRef(0);
   const heights = useRef(new Map());
   const [opened, setOpened] = useState(() => new Set());
-  const size = (seq, px, open) => {
+  const size = (seq, px, tall) => {
     if (!px) return;
-    if (open) heights.current.set(seq, px);
+    if (tall) heights.current.set(seq, px);
     else { heights.current.delete(seq); if (!rowPx.current) rowPx.current = px; }
   };
+  // The opened rows and the heights are only of rows the tab still holds: history, live and paused.
+  const held = history ? history.rows : null;
+  useEffect(() => {
+    const have = new Set([...(held || []), ...live, ...(paused ? paused.rows : [])].map((r) => r.seq));
+    for (const seq of heights.current.keys()) if (!have.has(seq)) heights.current.delete(seq);
+    setOpened((was) => { const next = new Set([...was].filter((seq) => have.has(seq))); return next.size === was.size ? was : next; });
+  }, [held, live, paused]);
+  // The divider goes below the last row read back from disk, when rows follow it.
+  let lastDisk = -1;
+  for (let i = older.length - 1; i >= 0; i--) if (!older[i].folded) { lastDisk = i; break; }
+  const dividerSeq = lastDisk >= 0 && lastDisk < shown.length - 1 ? shown[lastDisk].seq : null;
   const one = rowPx.current || 28;
   const tall = view.height || 640;
   // tops[i] is where row i starts, tops[shown.length] the list's height.
@@ -526,7 +546,7 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
     drawn.forEach((i, k) => {
       if (tops[i] > at) out.push(pad(k ? "between" : "above", tops[i] - at));
       const r = shown[i];
-      out.push(h(Row, { key: r.seq, row: r, cells, about: about(r), active: r.seq === current, size,
+      out.push(h(Row, { key: r.seq, row: r, cells, about: about(r), active: r.seq === current, size, divider: r.seq === dividerSeq,
         open: opened.has(r.seq), setOpen: (o) => setOpened((was) => { const next = new Set(was); if (o) next.add(r.seq); else next.delete(r.seq); return next; }) }));
       at = tops[i + 1];
     });
