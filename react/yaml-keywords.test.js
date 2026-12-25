@@ -317,3 +317,28 @@ test("the YAML view with no keywords has no keyword or kind spans", async () => 
   assert.equal(m.box.querySelectorAll(".ui-yh-keyword, .ui-yh-kind").length, 0);
   m.done();
 });
+
+test("a word or sign is coloured only where a path part starts, never inside another word", () => {
+  const got = shown([
+    "url: http://x/to/given",
+    "title: Done!",
+    "x: a->b",
+    "status ready->done",
+    "status ready -> done",
+    "given: !Card.when",
+    "given: x.!when",
+    "given: Thing.to.given",
+    "status: ready -> !done",
+  ].join("\n"));
+  assert.deepEqual(got, [
+    "key(url) punct(:) text(http://x/to/given)",
+    "key(title) punct(:) text(Done!)",
+    "key(x) punct(:) text(a->b)",
+    "text(status ready->done)",
+    "text(status) text(ready) keyword(->) text(done)",
+    "keyword(given) punct(:) keyword(!) kind(Card) text(.) keyword(when)",
+    "keyword(given) punct(:) text(x.) keyword(!when)",
+    "keyword(given) punct(:) keyword(Thing) text(.) keyword(to) text(.) keyword(given)",
+    "key(status) punct(:) text(ready) keyword(->) keyword(!) text(done)",
+  ]);
+});

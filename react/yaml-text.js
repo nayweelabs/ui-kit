@@ -205,6 +205,15 @@ function hasSpace(s) {
 // scan is a key, a path or a scalar as tokens of its own kind, with the app's words in their colours;
 // a word is coloured only in a path ("Card.status", "links.about.Blocker") or in the first word of an arrow ("status ready -> done"),
 // never inside a [filter] or a quote, and prose with spaces and no arrow is left as it is.
+// signFits says whether a sign may be coloured where it stands: "->" only between spaces, any other sign
+// (such as "!") only where a path part starts, at the start or after a "." or a space, never inside a word.
+function signFits(s, i, g) {
+  const before = i === 0 ? "" : s[i - 1];
+  const after = s[i + g.length] || "";
+  if (g === "->") return (before === "" || /\s/.test(before)) && (after === "" || /\s/.test(after));
+  return before === "" || before === "." || /\s/.test(before);
+}
+
 function scan(out, s, base, w) {
   const at = out.length;
   const put = (kind, text) => {
@@ -218,6 +227,7 @@ function scan(out, s, base, w) {
   if (spaced && !arrow) return put(base, s);
   let depth = 0;
   let past = false;
+  let bang = -1;
   for (let i = 0; i < s.length; ) {
     const c = s[i];
     if (c === "\"" || c === "'") {
@@ -236,10 +246,12 @@ function scan(out, s, base, w) {
     }
     if (c === "[") depth++;
     else if (c === "]") depth = Math.max(0, depth - 1);
-    const sign = depth === 0 ? w.signs.find((g) => s.startsWith(g, i)) : undefined;
+    const prev = i > 0 ? s[i - 1] : "";
+    const sign = depth === 0 ? w.signs.find((g) => s.startsWith(g, i) && signFits(s, i, g)) : undefined;
     if (sign) {
       put("keyword", sign);
       i += sign.length;
+      if (sign !== "->") bang = i;
       continue;
     }
     WORD.lastIndex = i;
@@ -249,7 +261,7 @@ function scan(out, s, base, w) {
       i++;
       continue;
     }
-    const open = depth === 0 && !past;
+    const open = depth === 0 && !past && (i === 0 || prev === "." || bang === i);
     put(open && w.kinds.has(m[0]) ? "kind" : open && w.words.has(m[0]) ? "keyword" : base, m[0]);
     i += m[0].length;
   }

@@ -121,8 +121,8 @@ export type SaveAnswer = { text: string } | { errors: SaveProblem[] } | { change
 export interface DocumentProblem { line: number; detail: string }
 /** A schema bundle as the app's schema route (DocumentSchema) answers it: the root schema's $id and every schema by its $id. */
 export interface SchemaBundle { schema: string; schemas: Record<string, object>; [field: string]: unknown }
-/** The app's words for the YAML view to colour. `words` are keywords (given, when, then, reserved words, the on... events, Thing, and the signs "->" and "!"); `kinds` are the Kind roots. ui-kit holds none of its own. */
-export interface YamlKeywords { words?: string[]; kinds?: string[] }
+/** The app's words for the YAML view to colour. `words` are keywords (given, when, then, reserved words, the on... events, Thing, and the signs "->" and "!"); `kinds` are the Kind roots. ui-kit holds none of its own. Pass keywords only for rule documents: with them, a word is coloured at any key or path part of any document. */
+export interface YamlKeywords { words?: readonly string[]; kinds?: readonly string[] }
 /** The app's own data for the editor. values gives the suggestions for a place (its keys and list indexes from the document root) whose schema lists no values; the YAML view lists them
  * and the Form's field is a combobox of them, with a swatch when one is given. keys gives the keys the app knows for a place beyond the schema's: they follow the schema's keys in the YAML view's
  * suggestions, each once, and the Form's card offers each one not written, with the schema's unset fields, under its one "+ add a field". icons gives a section's header glyph (a short text or emoji)
