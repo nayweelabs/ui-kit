@@ -11,10 +11,12 @@ const { createElement: h, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { NotificationCenter, useNotices } = await import("./index.js");
 
-// server is a fake notice module: it keeps every request and answers 202, or refuses with a problem when refuse is set.
+// server is a fake notice module: it keeps every request it gets and answers 202, or refuses with a problem when refuse is set.
+// Each entry of lost is a promise the next request waits on before it is lost on the network (fetch throws, no answer): a request that never got through is not kept.
 function server() {
-  const s = { sent: [], refuse: false };
+  const s = { sent: [], refuse: false, lost: [] };
   globalThis.fetch = async (url, init) => {
+    if (s.lost.length) { await s.lost.shift(); throw new TypeError("Failed to fetch"); }
     s.sent.push({ url, method: init.method, traceparent: init.headers.traceparent, body: JSON.parse(init.body) });
     if (s.refuse) return { ok: false, status: 400, statusText: "Bad Request", json: async () => ({ errors: [{ detail: "choices: a value is given twice" }] }) };
     return { ok: true, status: 202, json: async () => null };
@@ -27,12 +29,12 @@ const told = (req, i) => ({ specversion: "1.0", id: "ev" + i, source: "/shop/def
   traceparent: req.traceparent, data: req.body.meaning === "question" ? { ...req.body, kind: "question", place: "center" } : { ...req.body, kind: "standard", place: "bottom-right" } });
 
 // mount draws a page that uses useNotices: its toasts, and the bell with the waiting messages first.
-async function mount(props) {
+async function mount(props, left = []) {
   const box = document.body.appendChild(document.createElement("div"));
   const root = createRoot(box);
   const page = { api: null };
   function Page(p) {
-    const n = useNotices({ name: "board", ...p });
+    const n = useNotices({ name: "board", onLeave: (e) => left.push(e.id), ...p });
     page.api = n;
     return h("div", null, n.toasts, h(NotificationCenter, { events: n.waiting }));
   }
@@ -58,9 +60,10 @@ test("notify() sends the notice to the module with a traceparent and draws the n
   m.done();
 });
 
-test("ask() sends a page question, draws the notice.asked that comes back as a dialog with one button per choice, and settles with the chosen value", async () => {
+test("ask() sends a page question, draws the notice.asked that comes back as a dialog with one button per choice, settles with the chosen value and hands the notice.asked to onLeave", async () => {
   const s = server();
-  const m = await mount({ answers: true, events: [] });
+  const left = [];
+  const m = await mount({ answers: true, events: [] }, left);
   let answer;
   await act(async () => { m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "save", label: "Save" }, { value: "discard", label: "Discard" }, { value: "stay", label: "Stay" }] }).then((a) => (answer = a)); });
   assert.deepEqual(s.sent[0].body, { text: "Leave with unsaved changes?", meaning: "question", choices: [{ value: "save", label: "Save" }, { value: "discard", label: "Discard" }, { value: "stay", label: "Stay" }] });
@@ -72,7 +75,117 @@ test("ask() sends a page question, draws the notice.asked that comes back as a d
   assert.equal(titles(toasts(m.box)).length, 0, "the question is not a toast");
   await act(async () => dlg.querySelectorAll(".ui-dialog-acts button")[1].click());
   assert.deepEqual(answer, { asked: true, value: "discard" });
+  assert.deepEqual(left, ["ev1"], "the answered notice.asked leaves");
+  await m.draw({ answers: true, events: [] });
   assert.equal(m.box.querySelector("dialog"), null, "the dialog leaves once picked");
+  m.done();
+});
+
+test("a choice gives back its value, not its label", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "keep-draft", label: "Stay here" }, { value: "drop-draft", label: "Leave anyway" }] }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await act(async () => [...m.box.querySelectorAll("dialog .ui-dialog-acts button")].find((b) => b.textContent === "Stay here").click());
+  assert.deepEqual(answer, { asked: true, value: "keep-draft" });
+  m.done();
+});
+
+test("a notice.asked on another trace is not drawn and does not settle the ask", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer = "waiting";
+  await act(async () => { m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }).then((a) => (answer = a)); });
+  const other = { ...told(s.sent[0], 1), traceparent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01" };
+  await m.draw({ answers: true, events: [other] });
+  assert.equal(m.box.querySelector("dialog"), null);
+  assert.equal(answer, "waiting");
+  await m.draw({ answers: true, events: [other, told(s.sent[0], 2)] });
+  assert.equal(m.box.querySelector("dialog .ui-dialog-title").textContent, "Leave with unsaved changes?", "its own trace's notice.asked is drawn");
+  m.done();
+});
+
+test("a question with no notice.asked within 10 seconds settles as not asked, and one that comes later is not drawn", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer = "waiting";
+  await act(async () => { m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }).then((a) => (answer = a)); });
+  await act(async () => c.mock.timers.tick(9999));
+  assert.equal(answer, "waiting");
+  await act(async () => c.mock.timers.tick(1));
+  assert.deepEqual(answer, { asked: false });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.equal(m.box.querySelector("dialog"), null);
+  m.done();
+});
+
+test("a question drawn waits for the person past 10 seconds", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer = "waiting";
+  await act(async () => { m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await act(async () => c.mock.timers.tick(60000));
+  assert.equal(answer, "waiting");
+  assert.notEqual(m.box.querySelector("dialog"), null);
+  m.done();
+});
+
+test("a page that goes away settles the question it waits on as not asked", async () => {
+  server();
+  const m = await mount({ answers: true, events: [] });
+  let answer = "waiting";
+  await act(async () => { m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }).then((a) => (answer = a)); });
+  m.done();
+  await Promise.resolve();
+  assert.deepEqual(answer, { asked: false });
+});
+
+test("a message refused by the module rejects notify()", async () => {
+  const s = server();
+  s.refuse = true;
+  const m = await mount({ answers: true, events: [] });
+  let refused;
+  await act(async () => { await m.page.api.notify({ text: "Saved the board", meaning: "success" }).catch((err) => (refused = err)); });
+  assert.match(refused.message, /a value is given twice/);
+  assert.equal(bell(m.box).querySelector(".ui-notify-list"), null, "a refused message does not wait");
+  m.done();
+});
+
+test("a message lost on the network while the server answers waits in the bell and is sent once it answers again; a question asked meanwhile goes after it", async () => {
+  const s = server();
+  s.lost.push(Promise.resolve());
+  const m = await mount({ answers: true, events: [] });
+  let sent;
+  await act(async () => { m.page.api.notify({ text: "Saved the board", meaning: "success" }).then(() => (sent = "sent")); });
+  assert.equal(sent, undefined, "not rejected: it is not lost");
+  assert.deepEqual(titles(bell(m.box)), ["Success Saved the board"]);
+  const trace = m.page.api.waiting[0].traceparent;
+  await act(async () => { m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }); });
+  assert.deepEqual(s.sent.map((r) => r.body.text), ["Saved the board", "Leave with unsaved changes?"], "the older message first");
+  assert.equal(s.sent[0].traceparent, trace, "sent on the trace it got when made");
+  assert.equal(sent, "sent");
+  m.done();
+});
+
+test("a message whose POST is lost as the server stops answering waits, and is sent once, when it answers again", async () => {
+  const s = server();
+  let lose;
+  s.lost.push(new Promise((r) => (lose = r)));
+  const m = await mount({ answers: true, events: [] });
+  let sent;
+  await act(async () => { m.page.api.notify({ text: "Saved the board", meaning: "success" }).then(() => (sent = "sent")); });
+  await m.draw({ answers: false, events: [] });
+  await act(async () => lose());
+  assert.deepEqual(titles(bell(m.box)), ["Success Saved the board"], "it waits in the bell");
+  assert.equal(s.sent.length, 0);
+  await m.draw({ answers: true, events: [] });
+  await act(async () => {});
+  assert.deepEqual(s.sent.map((r) => r.body.meaning), ["success", "info"], "sent once, then the outage's info message");
+  assert.equal(sent, "sent");
   m.done();
 });
 
@@ -95,6 +208,7 @@ test("while the server does not answer: the outage error stays, messages wait in
   assert.equal(error.dataset.meaning, "error");
   assert.equal(error.getAttribute("role"), "alert");
   assert.deepEqual(titles(toasts(m.box)), ["Error The board's server is not answering. Changes wait until it's back."]);
+  assert.equal(error.querySelector(".ui-notice-close"), null, "it has no Close: it stays until the server answers");
   await act(async () => c.mock.timers.tick(3600 * 1000 - 5000));
   assert.equal(titles(toasts(m.box)).length, 1, "the outage error stays");
 
@@ -106,6 +220,8 @@ test("while the server does not answer: the outage error stays, messages wait in
   assert.equal(s.sent.length, 0, "nothing is sent while the server does not answer");
   assert.equal(m.box.querySelector("dialog"), null);
   assert.deepEqual(titles(bell(m.box)), ["Warning Card Login page is blocked", "Success Saved the board"], "the messages wait in the bell, newest first");
+  const traces = m.page.api.waiting.map((w) => w.traceparent).reverse();
+  assert.equal("kind" in m.page.api.waiting[0].data || "place" in m.page.api.waiting[0].data, false, "a waiting message has no display yet");
 
   await act(async () => c.mock.timers.tick(5000));
   await m.draw({ answers: true, events: [] });
@@ -113,6 +229,7 @@ test("while the server does not answer: the outage error stays, messages wait in
   assert.equal(titles(toasts(m.box)).length, 0, "the outage error leaves by itself");
   assert.deepEqual(s.sent.map((r) => r.body.text), ["Saved the board", "Card Login page is blocked", "The board's server was not answering for 1h."], "sent in order, then one info message");
   assert.deepEqual([first, second], ["sent", "sent"]);
+  assert.deepEqual(s.sent.slice(0, 2).map((r) => r.traceparent), traces, "each is sent on the trace it got when notify() was called");
   assert.deepEqual(s.sent[2].body, { text: "The board's server was not answering for 1h.", meaning: "info",
     details: { type: "not_answering", detail: "From 2026-12-25T09:14:05.000Z to 2026-12-25T10:14:05.000Z, 1h." } });
   assert.equal(bell(m.box).querySelector(".ui-notify-list"), null, "the bell has nothing waiting");
