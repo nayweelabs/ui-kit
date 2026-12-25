@@ -121,6 +121,8 @@ export type SaveAnswer = { text: string } | { errors: SaveProblem[] } | { change
 export interface DocumentProblem { line: number; detail: string }
 /** A schema bundle as the app's schema route (DocumentSchema) answers it: the root schema's $id and every schema by its $id. */
 export interface SchemaBundle { schema: string; schemas: Record<string, object>; [field: string]: unknown }
+/** The app's words for the YAML view to colour. `words` are keywords (given, when, then, reserved words, the on... events, Thing, and the signs "->" and "!"); `kinds` are the Kind roots. ui-kit holds none of its own. Pass keywords only for rule documents: with them, a word is coloured at any key or path part of any document. */
+export interface YamlKeywords { words?: readonly string[]; kinds?: readonly string[] }
 /** The app's own data for the editor. values gives the suggestions for a place (its keys and list indexes from the document root) whose schema lists no values; the YAML view lists them
  * and the Form's field is a combobox of them, with a swatch when one is given. keys gives the keys the app knows for a place beyond the schema's: they follow the schema's keys in the YAML view's
  * suggestions, each once, and the Form's card offers each one not written, with the schema's unset fields, under its one "+ add a field". icons gives a section's header glyph (a short text or emoji)
@@ -160,10 +162,11 @@ export interface YamlEditorSource { values?: (path: (string | number)[]) => Sugg
  * The Form takes the `if`/`then`/`else` branch that holds; an `if` is checked only by `$ref`, `const`, `enum`, `type`, `required`, `properties`,
  * `pattern`, `allOf`, `anyOf`, `oneOf` and `not`, so a keyword other than these (`minimum`, `items`, `minLength`...) always holds.
  * A place not written yet reads as an empty map.
+ * `keywords` is the app's word list for the colours: its words and kinds are coloured at keys and value spots, never inside quotes; with none, no word is.
  */
 export interface YamlEditorProps { id?: string; title: string; path?: string; name: string; what?: string; text?: string; schemas?: string; kind?: string; form?: boolean;
   schema?: (kind: string) => Promise<SchemaBundle | undefined>; check?: (text: string, kind?: string) => Promise<DocumentProblem[] | undefined>;
-  source?: YamlEditorSource; values?: (path: (string | number)[]) => Suggestion[] | undefined;
+  source?: YamlEditorSource; keywords?: YamlKeywords; values?: (path: (string | number)[]) => Suggestion[] | undefined;
   actions?: ReactNode; onDirty?: (dirty: boolean) => void;
   onSave?: (text: string, replaces: string) => SaveAnswer | Promise<SaveAnswer>; onReload?: () => SaveAnswer | Promise<SaveAnswer>; busy?: boolean; readOnly?: boolean; note?: ReactNode; children?: ReactNode }
 export interface LocationsProps { home?: string; items?: Location[] }

@@ -322,9 +322,9 @@ const YamlLine = memo(function YamlLine({ first, tokens, bad, fold }) {
 function badOf(tokens) {
   const colon = tokens.findIndex((t) => t.kind === "punct" && t.text === ":");
   const words = (from, to, kinds) => tokens.map((t, i) => (i >= from && i < to && kinds.includes(t.kind) ? i : -1)).filter((i) => i >= 0);
-  const value = colon < 0 ? [] : words(colon + 1, tokens.length, ["string", "number", "literal", "text"]);
+  const value = colon < 0 ? [] : words(colon + 1, tokens.length, ["string", "number", "literal", "text", "keyword", "kind"]);
   if (value.length) return new Set(value);
-  return new Set(colon < 0 ? words(0, tokens.length, ["key", "string", "number", "literal", "text"]) : words(0, colon, ["key"]));
+  return new Set(colon < 0 ? words(0, tokens.length, ["key", "string", "number", "literal", "text", "keyword", "kind"]) : words(0, colon, ["key", "keyword", "kind"]));
 }
 
 // changesOf counts the lines changed between two texts: of the larger side, those not in the longest common run of lines, so an edited line is one change.
@@ -841,7 +841,7 @@ function indented(text, start, end, out) {
 }
 
 export function YamlEditor({ id = "document", title, path, name, what = name, text: given = "", schemas = "/api/schemas", schema: schemaFn, check: checkFn, kind, form: formOn = true, onSave, onReload, busy: held,
-  source = {}, values: looseValues, actions, onDirty, note, top, after, saveOff, readOnly = false, errors: refused = [], changed: stale = "", children }) {
+  source = {}, values: looseValues, keywords, actions, onDirty, note, top, after, saveOff, readOnly = false, errors: refused = [], changed: stale = "", children }) {
   const values = source.values || looseValues;
   const { keys: appKeys, icons, summary } = source;
   const [base, setBase] = useState(given);
@@ -984,7 +984,8 @@ export function YamlEditor({ id = "document", title, path, name, what = name, te
   const lines = useMemo(() => text.split("\n"), [text]);
   const rows = useMemo(() => foldRows(lines, folds), [lines, folds]);
   const shown = useMemo(() => viewText(rows), [rows]);
-  const tokens = useMemo(() => (live ? highlightYaml(shown) : []), [live, shown]);
+  const wordsKey = JSON.stringify(keywords || null);
+  const tokens = useMemo(() => (live ? highlightYaml(shown, keywords) : []), [live, shown, wordsKey]);
   const read = useMemo(() => (live && bundle ? readYaml(text) : null), [live, bundle, text]);
   const track = (e) => {
     if (e.target.selectionStart === caret) return;
