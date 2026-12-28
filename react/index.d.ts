@@ -49,7 +49,7 @@ export interface UseNoticesProps {
   url?: string;
 }
 export interface Notices {
-  /** Sends the notice to the module; it shows as the notice.shown that comes back. Waits in the bell while the server does not answer. */
+  /** Sends the notice to the module; it shows as the notice.shown that comes back. Waits in the bell while the server does not answer; settles, sent or not, when the page goes away. */
   notify(notice: PageNotice): Promise<void>;
   /** Sends the question after the messages already waiting; once picked, onLeave gets its notice.asked. */
   ask(question: PageQuestion): Promise<PageAnswer>;

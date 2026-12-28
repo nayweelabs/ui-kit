@@ -223,13 +223,17 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   const seen = useRef(events);
   seen.current = events;
 
-  // post sends one body; it answers sent, refused (with an Error of the problem) or lost, when no answer came.
-  const post = async (body, trace) => {
+  // post sends one body; it answers sent, refused (with an Error of the problem) or lost, when no answer came, or none within ms when given.
+  const post = async (body, trace, ms) => {
+    const ctrl = ms ? new AbortController() : null;
+    const timer = ms ? setTimeout(() => ctrl.abort(), ms) : null;
     let res;
     try {
-      res = await fetch(url, { method: "POST", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json", traceparent: trace }, body: JSON.stringify(body) });
+      res = await fetch(url, { method: "POST", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json", traceparent: trace }, body: JSON.stringify(body), signal: ctrl ? ctrl.signal : undefined });
     } catch {
       return { lost: true };
+    } finally {
+      clearTimeout(timer);
     }
     if (!res.ok) return { refused: new Error(problemOf(res, await res.json().catch(() => null))) };
     return {};
@@ -258,7 +262,8 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
       again.current = false;
       while (queue.current.length && now.current && !gone.current) {
         const w = queue.current[0];
-        const r = await post(w.body, w.trace);
+        // A question's POST that does not answer within askWait is lost, so ask() settles as not asked.
+        const r = await post(w.body, w.trace, w.ask ? askWait : 0);
         if (r.lost && !w.ask) {
           // A lost answer may mean the server got the POST, so the resend can show the message twice; accepted, as losing a message is worse.
           // The questions behind it are not held over (D460): they settle as not asked.
@@ -322,7 +327,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   useEffect(() => {
     for (const [trace, a] of asks.current) if (events.some((e) => isAsked(e, trace))) clearTimeout(a.timer);
   }, [events]);
-  // A page that goes away settles every question it still waits on as not asked.
+  // A page that goes away settles every question it still waits on as not asked, and every message still queued, sent or not.
   // It also stops retrying and sending.
   useEffect(() => {
     gone.current = false;
@@ -330,6 +335,8 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
       gone.current = true;
       stopRetry();
       for (const trace of [...asks.current.keys()]) settle(trace, { asked: false });
+      for (const w of queue.current) if (!w.ask) w.resolve();
+      queue.current = [];
     };
   }, []);
 
