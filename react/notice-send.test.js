@@ -280,6 +280,64 @@ test("a page that goes away settles the question it waits on as not asked", asyn
   assert.deepEqual(answer, { asked: false });
 });
 
+// hanging is a notice module that takes the connection and never answers: each POST waits until its signal aborts it, if it has one.
+function hanging() {
+  const s = { calls: 0, aborted: 0 };
+  globalThis.fetch = (url, init) => new Promise((_, reject) => {
+    s.calls++;
+    if (init.signal) init.signal.addEventListener("abort", () => { s.aborted++; reject(new DOMException("aborted", "AbortError")); });
+  });
+  return s;
+}
+
+test("a question whose POST the server never answers settles as not asked after 10 seconds", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const s = hanging();
+  const m = await mount({ answers: true, events: [] });
+  let answer = "waiting";
+  await act(async () => { m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }).then((a) => (answer = a)); });
+  await act(async () => c.mock.timers.tick(9999));
+  assert.equal(answer, "waiting");
+  await act(async () => c.mock.timers.tick(1));
+  assert.equal(s.aborted, 1, "the POST is stopped");
+  assert.deepEqual(answer, { asked: false });
+  m.done();
+});
+
+test("a question whose notice.asked came on the stream stays open when its POST is then stopped after 10 seconds", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const s = hanging();
+  let sent;
+  const wrapped = globalThis.fetch;
+  globalThis.fetch = (url, init) => { sent = { traceparent: init.headers.traceparent, body: JSON.parse(init.body) }; return wrapped(url, init); };
+  const m = await mount({ answers: true, events: [] });
+  let answer = "waiting";
+  await act(async () => { m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }).then((a) => (answer = a)); });
+  await act(async () => c.mock.timers.tick(1000));
+  await m.draw({ answers: true, events: [told(sent, 1)] });
+  await act(async () => c.mock.timers.tick(10000));
+  assert.equal(s.aborted, 1, "the POST is stopped");
+  assert.equal(answer, "waiting");
+  assert.ok(m.box.querySelector("dialog.ui-dialog"), "the question is still open");
+  await act(async () => m.box.querySelector(".ui-dialog-acts button").click());
+  assert.deepEqual(answer, { asked: true, value: "stay" });
+  m.done();
+});
+
+test("a page that goes away settles the messages still queued, the one in flight too", async () => {
+  hanging();
+  const m = await mount({ answers: true, events: [] });
+  const done = [];
+  await act(async () => {
+    m.page.api.notify({ text: "Saved the board", meaning: "success" }).then(() => done.push("first"));
+    m.page.api.notify({ text: "Moved a card", meaning: "info" }).then(() => done.push("second"));
+  });
+  assert.deepEqual(done, []);
+  m.done();
+  await Promise.resolve();
+  assert.deepEqual(done, ["first", "second"]);
+});
+
 test("a message refused by the module rejects notify()", async () => {
   const s = server();
   s.refuse = true;

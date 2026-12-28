@@ -842,6 +842,33 @@ test("filters are sent to the history page, so a search covers the whole kept hi
   m.done();
 });
 
+test("a trace typed keeps only its chain in the history rows too, on Events and on Logs, with no page asked again", async () => {
+  const s = streams();
+  const p = pages(
+    { body: { items: [{ ...event(2, "builder-bo", "shop.card.moved", "fern-2"), traceparent: tp(B, "b7ad6b7169203331") }, { ...event(1, "builder-ada", "shop.card.moved", "fern-1"), traceparent: tp(A, "00f067aa0ba902b7") }], next: "run-1" } },
+    { body: { items: [{ ...record(2, "INFO", 9, "other request"), attributes: { traceparent: tp(B, "b7ad6b7169203331") } }, { ...record(1, "INFO", 9, "card moved"), attributes: { traceparent: tp(A, "00f067aa0ba902b7") } }], next: "0:100" } });
+  const m = await mount({ open: s.open, fetchPage: p.fetchPage });
+  const trace = () => m.box.querySelector("input[placeholder='Trace id']");
+  await s.send(E, { ...event(3, "rule-blocked", "shop.notice.shown", "fern-3"), traceparent: tp(A, "53995c3f42cd8ad8") });
+  await click(button(m.box, "Load older"));
+  await settle();
+  assert.deepEqual(subjects(m.box), ["fern-1", "fern-2", "fern-3"]);
+  await typeIn(trace(), A);
+  assert.deepEqual(subjects(m.box), ["fern-1", "fern-3"]);
+  await typeIn(trace(), B.slice(0, 8));
+  assert.deepEqual(subjects(m.box), ["fern-2"]);
+  assert.equal(p.asked.length, 1, "the trace runs on the rows held: the history is not read again");
+  await typeIn(trace(), A);
+  await click(m.box.querySelectorAll("[role=tab]")[1]);
+  await s.send(L, { ...record(3, "WARN", 13, "notice shown"), attributes: { traceparent: tp(A, "53995c3f42cd8ad8") } }, "0:300");
+  await click(button(m.box, "Load older"));
+  await settle();
+  assert.deepEqual(rows(m.box).map((r) => /Message (.*)$/.exec(r)[1]), ["card moved", "notice shown"]);
+  await typeIn(trace(), "");
+  assert.deepEqual(rows(m.box).map((r) => /Message (.*)$/.exec(r)[1]), ["card moved", "other request", "notice shown"]);
+  m.done();
+});
+
 test("a gapped event shows as an events missed here row, not as an event", async () => {
   const s = streams();
   const m = await mount({ open: s.open, fetchPage: pages().fetchPage });
