@@ -434,7 +434,6 @@ const stateWords = { connecting: "Connecting…", live: "Live", closed: "The str
 // useEvery is value as it was at most every ms, and at once when now is true, so a live region changes calmly. The first value is shown as it mounts, so the next waits ms from then.
 function useEvery(value, ms, now) {
   const [shown, setShown] = useState(value);
-  // The last time it was told counts from mount, so the first change also waits; a timer cleared by a quick re-render never lets one through early.
   const last = useRef(null);
   if (last.current === null) last.current = Date.now();
   useEffect(() => {
@@ -498,9 +497,9 @@ function listKeys(e, seqs, go) {
 
 // Feed is one tab's panel: its filters, Pause and Continue, Clear, the count and the list. The pause is the console's, kept per tab across tab switches.
 // columns are [name, least, most]: a column runs from least ch to most until its edge moves, and is never dragged below least; Time gives none, its least being its longest time. Once an edge has moved, the flexible column, the last whose most is in fr, takes the slack until its own edge moves; then it is fixed and the grid's end takes it. widths are the columns' widths once an edge has moved, { ch, px, fixed } with every column's but the last in px (the flexible column's its floor until fixed), which the console keeps per tab while it is mounted.
-// history is the tab's useHistory: its rows go above the live ones (those folded from the live list filtered as they are), and its line says how far back the server keeps, with Load older.
+// history is the tab's useHistory: its rows go above the live ones (those folded from the live list filtered as they are, the others by local, the filters the server does not run), and its line says how far back the server keeps, with Load older.
 // The list is windowed: only the rows near the view are in the DOM, and the row holding the Tab stop, between spacers, each row as high as the first one measured, an opened row as high as it measured.
-function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clear, filters, match, columns, cells, about, locked, off, countEvery, widths, setWidths, history }) {
+function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clear, filters, match, local, columns, cells, about, locked, off, countEvery, widths, setWidths, history }) {
   const listRef = useRef(null);
   const headRef = useRef(null);
   const drag = useRef(null);
@@ -516,9 +515,9 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
     const heldIds = new Set([...history.rows, ...history.below].map((r) => r.id).filter(Boolean));
     const heldSeqs = new Set([...history.rows, ...history.below].map((r) => r.seq));
     const texts = history.byText ? counts(side.filter((r) => !(r.id && heldIds.has(r.id)) && !heldSeqs.has(r.seq))) : null;
-    const keep = (r) => (!r.folded || (match(r) && r.seq <= after)) && !seqs.has(r.seq) && !(r.id && ids.has(r.id)) && !(r.loose && !r.id && texts && take(texts, textOf(r)));
+    const keep = (r) => (r.folded ? match(r) && r.seq <= after : local(r)) && !seqs.has(r.seq) && !(r.id && ids.has(r.id)) && !(r.loose && !r.id && texts && take(texts, textOf(r)));
     return { above: history.rows.filter(keep), below: history.below.filter(keep) };
-  }, [history && history.rows, history && history.below, side, after, match]);
+  }, [history && history.rows, history && history.below, side, after, match, local]);
   const older = parts.below.length ? [...parts.above, ...parts.below] : parts.above;
   const rows = older.length ? [...older, ...live] : live;
   const shown = older.length ? [...older, ...side.filter(match)] : side.filter(match);
@@ -866,6 +865,7 @@ export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = 
       search(id + "-event-text", "Text", eventText, setEventText),
       search(id + "-event-trace", "Trace", trace, setTrace, "Trace id")),
     match: (r) => (!actor || r.actor === actor) && (!type || r.type === type) && has([r.actor, r.type, r.subject, r.result].join(" "), eventText) && inTrace(r, trace),
+    local: (r) => inTrace(r, trace),
   }), [id, events, eventsHistory.rows, actor, type, eventText, trace]);
   const logsPanel = useMemo(() => ({
     filters: h(Fragment, null,
@@ -873,6 +873,7 @@ export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = 
       search(id + "-log-text", "Text", logText, setLogText),
       search(id + "-log-trace", "Trace", trace, setTrace, "Trace id")),
     match: (r) => r.number >= least && has([r.actor, r.message].join(" "), logText) && inTrace(r, trace),
+    local: (r) => inTrace(r, trace),
   }), [id, level, least, logText, trace]);
   return h("section", { className: "ui-console", "aria-label": label },
     h("div", { className: "ui-tabs", role: "tablist", "aria-label": label, onKeyDown: onKey },
