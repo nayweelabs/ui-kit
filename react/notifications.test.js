@@ -159,11 +159,11 @@ test("a notice's Close calls onClose, and Copy copies the Technical details as l
   const closed = [], copied = [];
   // The page's clipboard, as the Copy button calls it; Node's own navigator is the global one.
   Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText: (x) => copied.push(x) }, configurable: true });
-  const t = await mount(Notice, { meaning: "error", title: "Could not save", details: { detail: "column Review has no name" }, traceparent: "00-aa-bb-01", onClose: () => closed.push(1) });
+  const t = await mount(Notice, { meaning: "error", title: "Could not save", details: { detail: "column Review has no name" }, traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", onClose: () => closed.push(1) });
   await act(async () => t.box.querySelector(".ui-notice-close").click());
   await act(async () => [...t.box.querySelectorAll("button")].find((b) => b.textContent === "Copy").click());
   assert.deepEqual(closed, [1]);
-  assert.deepEqual(copied, ["Detail: column Review has no name\nTrace id: 00-aa-bb-01"]);
+  assert.deepEqual(copied, ["Detail: column Review has no name\nTrace id: 4bf92f3577b34da6a3ce929d0e0e4736"], "the Trace id is the trace id, not the whole traceparent");
   assert.equal(t.box.querySelector("details").open, false, "Technical details stay closed until opened");
   t.done();
 });

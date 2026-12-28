@@ -3,7 +3,7 @@
 import { Component, createElement as h, Fragment, useEffect, useId, useRef, useState } from "react";
 import { Button, Dialog, editorHead, problemOf, said, useModal } from "./parts.js";
 import { fetchCheck, fetchSchema, YamlEditor } from "./yaml-editor.js";
-import { clock, EventsConsole, eventRow, fetchJSON, logRow, openStream } from "./events-console.js";
+import { clock, EventsConsole, eventRow, fetchJSON, logRow, openStream, traceOf } from "./events-console.js";
 
 export { Button, Dialog };
 export { fetchCheck, fetchSchema, YamlEditor };
@@ -87,15 +87,22 @@ function noticeFacts({ meaning, details, traceparent }) {
     add("Detail", details.detail);
     for (const p of details.at || []) add("Where", placeText(p));
   }
-  add("Trace id", traceparent);
+  add("Trace id", traceOf(traceparent));
   return f;
+}
+
+// technicalDetails is a notice's closed Technical details part, its facts and Copy; none when there is nothing technical.
+function technicalDetails(facts) {
+  if (!facts.length) return null;
+  const copy = facts.map((f) => f.label + ": " + f.value).join("\n");
+  return h("details", { className: "ui-notice-details" }, h("summary", null, "Technical details"),
+    h("dl", { className: "ui-notice-facts" }, facts.map((f, i) => h("div", { key: i }, h("dt", null, f.label), h("dd", null, f.value)))),
+    h("button", { className: "ui-btn", type: "button", "data-size": "sm", "data-ui-copy": copy, onClick: () => navigator.clipboard && navigator.clipboard.writeText(copy) }, "Copy"));
 }
 
 // live false draws a notice with no live role, for a message already told, such as one in the notification center.
 export function Notice({ tone: t = "info", meaning, title, text, link, details, traceparent, actions = [], onClose, live = true }) {
   const look = meaning ? noticeLook(meaning) : undefined;
-  const facts = noticeFacts({ meaning, details, traceparent });
-  const copy = facts.map((f) => f.label + ": " + f.value).join("\n");
   const head = look
     ? [h(Icon, { key: "i", name: noticeIcons[look] }), h("b", { key: "t", className: "ui-box-title" }, h("span", { className: "ui-notice-word" }, noticeWords[look]), " ", title)]
     : [h(Icon, { key: "i", name: t === "good" ? "check" : t === "warn" ? "alert" : "info" }), h("b", { key: "t", className: "ui-box-title" }, title)];
@@ -104,9 +111,7 @@ export function Notice({ tone: t = "info", meaning, title, text, link, details, 
     ...head,
     text || link ? h("p", null, text, link ? h(Fragment, null, " ", h("a", { href: link.href }, link.label)) : null) : null,
     actions.length ? h("div", { className: "ui-notice-acts" }, actions.map((a, i) => h(Button, { key: i, ...a }))) : null,
-    facts.length ? h("details", { className: "ui-notice-details" }, h("summary", null, "Technical details"),
-      h("dl", { className: "ui-notice-facts" }, facts.map((f, i) => h("div", { key: i }, h("dt", null, f.label), h("dd", null, f.value)))),
-      h("button", { className: "ui-btn", type: "button", "data-size": "sm", "data-ui-copy": copy, onClick: () => navigator.clipboard && navigator.clipboard.writeText(copy) }, "Copy")) : null,
+    technicalDetails(noticeFacts({ meaning, details, traceparent })),
     onClose ? h("button", { className: "ui-notice-close", type: "button", "aria-label": "Close", onClick: onClose }, h(Icon, { name: "close" })) : null);
 }
 
@@ -176,7 +181,6 @@ export function NotificationCenter({ events = [], title = "Notifications", empty
 // newTrace is a fresh W3C traceparent, sent with a page's message so the event that comes back, its log line and its Technical details carry the same trace id.
 const hexOf = (n) => [...globalThis.crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const newTrace = () => "00-" + hexOf(16) + "-" + hexOf(8) + "-01";
-const traceId = (tp) => String(tp || "").split("-")[1];
 
 // lasted is a time in milliseconds as a Go duration of whole seconds, such as 2m5s.
 const lasted = (ms) => {
@@ -185,13 +189,16 @@ const lasted = (ms) => {
   return (hh ? hh + "h" : "") + (mm ? mm + "m" : "") + (ss || (!hh && !mm) ? ss + "s" : "");
 };
 
-// Asked draws a page question the server asked (mankit/v5 notice.asked) as the kit's dialog, one button per choice in the order given; Escape closes it with no choice.
+// Asked draws a page question the server asked (mankit/v5 notice.asked) as the kit's dialog at its place, one button per choice in the order given, and under them its details,
+// type, reason, detail, places and trace id, in the closed Technical details a Notice has, so the dialog's focus lands on a choice; Escape closes it with no choice.
 function Asked({ id, event, onPick }) {
   const d = event.data;
+  const choices = d.choices || [];
   return h("dialog", { className: "ui-dialog", id, "data-place": d.place, "aria-labelledby": id + "-title", ref: useModal(true, () => onPick(null)) },
     h("div", null,
-      h("h2", { className: "ui-dialog-title", id: id + "-title" }, d.text), d.details && d.details.detail ? h("p", { className: "ui-dialog-text" }, d.details.detail) : null,
-      h("div", { className: "ui-dialog-acts" }, d.choices.map((c, i) => h(Button, { key: c.value, label: c.label, value: c.value, variant: i === d.choices.length - 1 ? "primary" : undefined, onClick: () => onPick(c.value) })))));
+      h("h2", { className: "ui-dialog-title", id: id + "-title" }, d.text),
+      h("div", { className: "ui-dialog-acts" }, choices.map((c, i) => h(Button, { key: c.value, label: c.label, value: c.value, variant: i === choices.length - 1 ? "primary" : undefined, onClick: () => onPick(c.value) }))),
+      technicalDetails(noticeFacts({ details: d.details, traceparent: event.traceparent }))));
 }
 
 // askWait is how long ask() waits, once the module took the question, for the notice.asked that draws it; past it the question settles as not asked.
@@ -249,7 +256,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   // dropAsks settles every question still in the queue as not asked, and takes them out of it.
   const dropAsks = () => {
     queue.current = queue.current.filter((w) => {
-      if (w.ask) settle(traceId(w.trace), { asked: false });
+      if (w.ask) settle(traceOf(w.trace), { asked: false });
       return !w.ask;
     });
   };
@@ -283,7 +290,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
         // By its own entry, not the first: a question may have been taken out while its POST ran.
         queue.current = queue.current.filter((x) => x !== w);
         if (w.ask) {
-          const trace = traceId(w.trace);
+          const trace = traceOf(w.trace);
           // The notice.asked may come on the stream before the POST's answer: then it is drawn already and waits for the person, with no timer, also when its POST is then lost.
           const shown = seen.current.some((e) => isAsked(e, trace));
           if (r.refused || (r.lost && !shown)) settle(trace, { asked: false });
@@ -301,7 +308,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
     } while (again.current && now.current && !gone.current);
     flushing.current = false;
   };
-  const isAsked = (e, trace) => /\.notice\.asked$/.test(e.type || "") && traceId(e.traceparent) === trace;
+  const isAsked = (e, trace) => /\.notice\.asked$/.test(e.type || "") && traceOf(e.traceparent) === trace;
 
   useEffect(() => {
     now.current = answers;
@@ -350,14 +357,14 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
     if (!now.current) return Promise.resolve({ asked: false });
     const trace = newTrace();
     return new Promise((resolve) => {
-      asks.current.set(traceId(trace), { resolve });
+      asks.current.set(traceOf(trace), { resolve });
       queue.current.push({ ask: true, quiet: true, trace, body: { text: question.text, meaning: "question", details: question.details, choices: question.choices } });
       flush();
     });
   };
 
   // waiting is the messages not sent yet, as notice entries for the bell, newest first; each keeps the trace it is sent with.
-  const waiting = queue.current.filter((w) => !w.quiet).map((w) => ({ id: "waiting-" + traceId(w.trace), time: w.time, traceparent: w.trace, type: "page.notice.waiting", subject: "notice",
+  const waiting = queue.current.filter((w) => !w.quiet).map((w) => ({ id: "waiting-" + traceOf(w.trace), time: w.time, traceparent: w.trace, type: "page.notice.waiting", subject: "notice",
     data: { text: w.body.text, meaning: w.body.meaning, details: w.body.details } })).reverse();
   // The outage error has no Close: it stays until the server answers (D460).
   const outage = down.current ? [{ id: "outage-" + down.current.getTime(), time: down.current.toISOString(), traceparent: "", type: "page.notice.outage", subject: "notice", [noClose]: true,

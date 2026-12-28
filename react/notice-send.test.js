@@ -95,6 +95,54 @@ test("a choice gives back its value, not its label", async () => {
   m.done();
 });
 
+test("a question's details and trace id are in its closed Technical details, with Copy, as a Notice's are", async () => {
+  const s = server();
+  const copied = [];
+  // The page's clipboard, as the Copy button calls it; Node's own navigator is the global one.
+  Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText: (x) => copied.push(x) }, configurable: true });
+  const m = await mount({ answers: true, events: [] });
+  const details = { type: "unsaved", reason: "draft", detail: "the look Calm Blue has changes", at: [{ file: "looks/calm-blue.yaml", line: 4, path: "fill" }] };
+  await act(async () => { m.page.api.ask({ text: "Leave with unsaved changes?", details, choices: [{ value: "stay", label: "Stay" }, { value: "leave", label: "Leave" }] }); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const dlg = m.box.querySelector("dialog.ui-dialog");
+  const open = dlg.querySelector("details.ui-notice-details");
+  assert.equal(open.open, false, "Technical details stay closed until opened");
+  assert.equal(dlg.querySelector(".ui-dialog-text"), null, "no detail outside the Technical details");
+  const trace = s.sent[0].traceparent.split("-")[1];
+  const lines = ["Type: unsaved", "Reason: draft", "Detail: the look Calm Blue has changes", "Where: looks/calm-blue.yaml · line 4 · fill", "Trace id: " + trace];
+  assert.deepEqual([...open.querySelectorAll(".ui-notice-facts > div")].map((d) => d.querySelector("dt").textContent + ": " + d.querySelector("dd").textContent), lines);
+  await act(async () => [...open.querySelectorAll("button")].find((b) => b.textContent === "Copy").click());
+  assert.deepEqual(copied, [lines.join("\n")]);
+  m.done();
+});
+
+test("a notice.asked without choices draws its question with no buttons and does not throw", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.ask({ text: "Leave with unsaved changes?" }); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const dlg = m.box.querySelector("dialog.ui-dialog");
+  assert.equal(dlg.querySelector(".ui-dialog-title").textContent, "Leave with unsaved changes?");
+  assert.equal(dlg.querySelectorAll(".ui-dialog-acts button").length, 0);
+  m.done();
+});
+
+test("a question's dialog opens with its focus on a choice, not on its Technical details", async () => {
+  // jsdom has no showModal; this one does what a browser's does: it opens the dialog and focuses its first focusable part in page order.
+  const proto = dom.window.HTMLDialogElement.prototype;
+  proto.showModal = function () { this.setAttribute("open", ""); const f = this.querySelector("button, summary, a[href], input, select, textarea, [tabindex]"); if (f) f.focus(); };
+  try {
+    const s = server();
+    const m = await mount({ answers: true, events: [] });
+    await act(async () => { m.page.api.ask({ text: "Leave with unsaved changes?", details: { detail: "the look Calm Blue has changes" }, choices: [{ value: "stay", label: "Stay" }, { value: "leave", label: "Leave" }] }); });
+    await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+    assert.equal(document.activeElement.textContent, "Stay", "the first choice has the focus, so Enter picks a choice");
+    m.done();
+  } finally {
+    delete proto.showModal;
+  }
+});
+
 test("a notice.asked on another trace is not drawn and does not settle the ask", async () => {
   const s = server();
   const m = await mount({ answers: true, events: [] });

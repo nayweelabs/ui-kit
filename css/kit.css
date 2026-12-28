@@ -407,7 +407,12 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 /* ---------- modal and drawer: native <dialog> ---------- */
 .ui-dialog{width:min(92vw,400px);border:0;padding:16px;border-radius:var(--ui-radius-lg);background:var(--ui-surface);color:var(--ui-ink);box-shadow:var(--ui-shadow-pop);font-size:var(--ui-text-sm)}
 .ui-dialog::backdrop,.ui-drawer::backdrop{background:var(--ui-scrim)}
-.ui-dialog>form{display:grid;gap:10px;margin:0}
+.ui-dialog>form,.ui-dialog>div{display:grid;gap:10px;margin:0}
+/* A question's place, by mankit/v5 app-config's place words (notify.question.place); center, the default, and a word the kit does not know stay in the middle. */
+.ui-dialog[data-place="top-center"]{margin:16px auto auto}
+.ui-dialog[data-place="top-right"]{margin:16px 16px auto auto}
+.ui-dialog[data-place="bottom-right"]{margin:auto 16px 16px auto}
+.ui-dialog[data-place="bottom-left"]{margin:auto auto 16px 16px}
 .ui-dialog-title{font-size:var(--ui-text-md);font-weight:700;margin:0}
 .ui-dialog-text{color:var(--ui-muted)}
 .ui-dialog-acts{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
