@@ -272,6 +272,26 @@ test("a question whose POST the server never answers settles as not asked after 
   m.done();
 });
 
+test("a question whose notice.asked came on the stream stays open when its POST is then stopped after 10 seconds", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const s = hanging();
+  let sent;
+  const wrapped = globalThis.fetch;
+  globalThis.fetch = (url, init) => { sent = { traceparent: init.headers.traceparent, body: JSON.parse(init.body) }; return wrapped(url, init); };
+  const m = await mount({ answers: true, events: [] });
+  let answer = "waiting";
+  await act(async () => { m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }).then((a) => (answer = a)); });
+  await act(async () => c.mock.timers.tick(1000));
+  await m.draw({ answers: true, events: [told(sent, 1)] });
+  await act(async () => c.mock.timers.tick(10000));
+  assert.equal(s.aborted, 1, "the POST is stopped");
+  assert.equal(answer, "waiting");
+  assert.ok(m.box.querySelector("dialog.ui-dialog"), "the question is still open");
+  await act(async () => m.box.querySelector(".ui-dialog-acts button").click());
+  assert.deepEqual(answer, { asked: true, value: "stay" });
+  m.done();
+});
+
 test("a page that goes away settles the messages still queued, the one in flight too", async () => {
   hanging();
   const m = await mount({ answers: true, events: [] });

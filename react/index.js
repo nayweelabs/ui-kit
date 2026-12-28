@@ -284,9 +284,10 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
         queue.current = queue.current.filter((x) => x !== w);
         if (w.ask) {
           const trace = traceId(w.trace);
-          if (r.lost || r.refused) settle(trace, { asked: false });
-          // The notice.asked may come on the stream before the POST's answer: then it is drawn already and waits for the person, with no timer.
-          else if (asks.current.has(trace) && !seen.current.some((e) => isAsked(e, trace))) {
+          // The notice.asked may come on the stream before the POST's answer: then it is drawn already and waits for the person, with no timer, also when its POST is then lost.
+          const shown = seen.current.some((e) => isAsked(e, trace));
+          if (r.refused || (r.lost && !shown)) settle(trace, { asked: false });
+          else if (asks.current.has(trace) && !shown) {
             asks.current.get(trace).timer = setTimeout(() => {
               if (seen.current.some((e) => isAsked(e, trace))) return;
               settle(trace, { asked: false });
