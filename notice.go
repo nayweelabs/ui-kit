@@ -2,6 +2,7 @@ package kit
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -78,8 +79,20 @@ func (n Notice) Facts() []NoticeFact {
 			add("Where", p.text())
 		}
 	}
-	add("Trace id", n.Traceparent)
+	add("Trace id", traceOf(n.Traceparent))
 	return f
+}
+
+// traceparentRe is a W3C traceparent: version, trace id, parent id and flags.
+var traceparentRe = regexp.MustCompile(`^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$`)
+
+// traceOf is a traceparent's 32-character trace id, the part every step of one chain shares; "" for anything else, so none is made up.
+// react/events-console.js traceOf reads it the same way.
+func traceOf(tp string) string {
+	if m := traceparentRe.FindStringSubmatch(strings.ToLower(strings.TrimSpace(tp))); m != nil {
+		return m[1]
+	}
+	return ""
 }
 
 // Copy is the Technical details as the Copy button puts them on the clipboard, one "Label: value" line each.

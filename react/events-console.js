@@ -45,7 +45,7 @@ const exact = (at) => {
 };
 
 // traceOf is a W3C traceparent's trace id (version-traceid-parentid-flags), the part every step of one chain shares; "" for anything else, so none is made up.
-const traceOf = (tp) => /^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$/.exec(text(tp).trim().toLowerCase())?.[1] ?? "";
+export const traceOf = (tp) => /^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$/.exec(text(tp).trim().toLowerCase())?.[1] ?? "";
 // keptDay is the day history is kept since, as the history line says it: "30 Nov", with the year when not this one.
 const keptDay = (at) => {
   const d = new Date(at);

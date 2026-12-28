@@ -3,7 +3,7 @@
 import { Component, createElement as h, Fragment, useEffect, useId, useRef, useState } from "react";
 import { Button, Dialog, editorHead, problemOf, said, useModal } from "./parts.js";
 import { fetchCheck, fetchSchema, YamlEditor } from "./yaml-editor.js";
-import { clock, EventsConsole, eventRow, fetchJSON, logRow, openStream } from "./events-console.js";
+import { clock, EventsConsole, eventRow, fetchJSON, logRow, openStream, traceOf } from "./events-console.js";
 
 export { Button, Dialog };
 export { fetchCheck, fetchSchema, YamlEditor };
@@ -87,15 +87,22 @@ function noticeFacts({ meaning, details, traceparent }) {
     add("Detail", details.detail);
     for (const p of details.at || []) add("Where", placeText(p));
   }
-  add("Trace id", traceparent);
+  add("Trace id", traceOf(traceparent));
   return f;
+}
+
+// technicalDetails is a notice's closed Technical details part, its facts and Copy; none when there is nothing technical.
+function technicalDetails(facts) {
+  if (!facts.length) return null;
+  const copy = facts.map((f) => f.label + ": " + f.value).join("\n");
+  return h("details", { className: "ui-notice-details" }, h("summary", null, "Technical details"),
+    h("dl", { className: "ui-notice-facts" }, facts.map((f, i) => h("div", { key: i }, h("dt", null, f.label), h("dd", null, f.value)))),
+    h("button", { className: "ui-btn", type: "button", "data-size": "sm", "data-ui-copy": copy, onClick: () => navigator.clipboard && navigator.clipboard.writeText(copy) }, "Copy"));
 }
 
 // live false draws a notice with no live role, for a message already told, such as one in the notification center.
 export function Notice({ tone: t = "info", meaning, title, text, link, details, traceparent, actions = [], onClose, live = true }) {
   const look = meaning ? noticeLook(meaning) : undefined;
-  const facts = noticeFacts({ meaning, details, traceparent });
-  const copy = facts.map((f) => f.label + ": " + f.value).join("\n");
   const head = look
     ? [h(Icon, { key: "i", name: noticeIcons[look] }), h("b", { key: "t", className: "ui-box-title" }, h("span", { className: "ui-notice-word" }, noticeWords[look]), " ", title)]
     : [h(Icon, { key: "i", name: t === "good" ? "check" : t === "warn" ? "alert" : "info" }), h("b", { key: "t", className: "ui-box-title" }, title)];
@@ -104,9 +111,7 @@ export function Notice({ tone: t = "info", meaning, title, text, link, details, 
     ...head,
     text || link ? h("p", null, text, link ? h(Fragment, null, " ", h("a", { href: link.href }, link.label)) : null) : null,
     actions.length ? h("div", { className: "ui-notice-acts" }, actions.map((a, i) => h(Button, { key: i, ...a }))) : null,
-    facts.length ? h("details", { className: "ui-notice-details" }, h("summary", null, "Technical details"),
-      h("dl", { className: "ui-notice-facts" }, facts.map((f, i) => h("div", { key: i }, h("dt", null, f.label), h("dd", null, f.value)))),
-      h("button", { className: "ui-btn", type: "button", "data-size": "sm", "data-ui-copy": copy, onClick: () => navigator.clipboard && navigator.clipboard.writeText(copy) }, "Copy")) : null,
+    technicalDetails(noticeFacts({ meaning, details, traceparent })),
     onClose ? h("button", { className: "ui-notice-close", type: "button", "aria-label": "Close", onClick: onClose }, h(Icon, { name: "close" })) : null);
 }
 
@@ -185,13 +190,16 @@ const lasted = (ms) => {
   return (hh ? hh + "h" : "") + (mm ? mm + "m" : "") + (ss || (!hh && !mm) ? ss + "s" : "");
 };
 
-// Asked draws a page question the server asked (mankit/v5 notice.asked) as the kit's dialog, one button per choice in the order given; Escape closes it with no choice.
+// Asked draws a page question the server asked (mankit/v5 notice.asked) as the kit's dialog at its place, one button per choice in the order given, and its details,
+// type, reason, detail, places and trace id, in the closed Technical details a Notice has; Escape closes it with no choice.
 function Asked({ id, event, onPick }) {
   const d = event.data;
+  const choices = d.choices || [];
   return h("dialog", { className: "ui-dialog", id, "data-place": d.place, "aria-labelledby": id + "-title", ref: useModal(true, () => onPick(null)) },
     h("div", null,
-      h("h2", { className: "ui-dialog-title", id: id + "-title" }, d.text), d.details && d.details.detail ? h("p", { className: "ui-dialog-text" }, d.details.detail) : null,
-      h("div", { className: "ui-dialog-acts" }, d.choices.map((c, i) => h(Button, { key: c.value, label: c.label, value: c.value, variant: i === d.choices.length - 1 ? "primary" : undefined, onClick: () => onPick(c.value) })))));
+      h("h2", { className: "ui-dialog-title", id: id + "-title" }, d.text),
+      technicalDetails(noticeFacts({ details: d.details, traceparent: event.traceparent })),
+      h("div", { className: "ui-dialog-acts" }, choices.map((c, i) => h(Button, { key: c.value, label: c.label, value: c.value, variant: i === choices.length - 1 ? "primary" : undefined, onClick: () => onPick(c.value) })))));
 }
 
 // askWait is how long ask() waits, once the module took the question, for the notice.asked that draws it; past it the question settles as not asked.

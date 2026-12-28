@@ -738,3 +738,15 @@ func TestConfigLinesCarryTheProblemsAtThem(t *testing.T) {
 		t.Errorf("an empty file's Lines() = %v, want one line", got)
 	}
 }
+
+// The Technical details' Trace id is the traceparent's 32-character trace id, and none for a value that is not a traceparent.
+func TestNoticeFactsShowTheTraceIdOfTheTraceparent(t *testing.T) {
+	n := kit.Notice{Meaning: "error", Title: "Could not save", Traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"}
+	if got, want := n.Facts(), []kit.NoticeFact{{Label: "Trace id", Value: "4bf92f3577b34da6a3ce929d0e0e4736"}}; !slices.Equal(got, want) {
+		t.Errorf("Facts() = %v, want %v", got, want)
+	}
+	n.Traceparent = "00-aa-bb-01"
+	if got := n.Facts(); len(got) != 0 {
+		t.Errorf("Facts() of a value that is not a traceparent = %v, want none", got)
+	}
+}
