@@ -145,8 +145,8 @@ test("a question's dialog opens with its focus on a choice, not on its Technical
 
 test("a question's Technical details take the dialog's one column, so the title is not squeezed beside the choices", async () => {
   const css = (await import("node:fs")).readFileSync(new URL("../css/kit.css", import.meta.url), "utf8");
-  const rule = css.split("\n").find((l) => l.startsWith(".ui-dialog .ui-notice-details{"));
-  assert.ok(rule, "kit.css has a rule .ui-dialog .ui-notice-details");
+  const rule = css.split("\n").find((l) => l.startsWith(".ui-dialog>div>.ui-notice-details{"));
+  assert.ok(rule, "kit.css has a rule .ui-dialog>div>.ui-notice-details");
   assert.match(rule, /grid-column:auto/);
 });
 
