@@ -416,6 +416,8 @@ button.ui-id[data-copied]::after{content:" copied";color:var(--ui-good)}
 .ui-dialog-title{font-size:var(--ui-text-md);font-weight:700;margin:0}
 .ui-dialog-text{color:var(--ui-muted)}
 .ui-dialog-acts{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+/* A question's Technical details take the dialog's one column; the Notice's column 2 would add a second one beside the title. */
+.ui-dialog .ui-notice-details{grid-column:auto}
 .ui-check{display:flex;align-items:center;gap:8px;color:var(--ui-muted);cursor:pointer}
 .ui-check[hidden],.ui-field[hidden]{display:none}
 .ui-check input{margin:0;accent-color:var(--ui-accent)}
