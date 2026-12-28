@@ -23,7 +23,7 @@ const lockedWords = "Your license doesn't include this.";
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
 // clock is a time as the list shows it: the local hour, minute and second, with the date when it is not today; the text as given when it is no time.
-const clock = (at, now = new Date()) => {
+export const clock = (at, now = new Date()) => {
   const d = new Date(at);
   if (isNaN(d)) return String(at || "");
   const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
@@ -44,6 +44,8 @@ const exact = (at) => {
   return isNaN(d) ? undefined : d.toLocaleString([], { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3, hour12: false });
 };
 
+// traceOf is a W3C traceparent's trace id (version-traceid-parentid-flags), the part every step of one chain shares; "" for anything else, so none is made up.
+export const traceOf = (tp) => /^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$/.exec(text(tp).trim().toLowerCase())?.[1] ?? "";
 // keptDay is the day history is kept since, as the history line says it: "30 Nov", with the year when not this one.
 const keptDay = (at) => {
   const d = new Date(at);
@@ -56,15 +58,15 @@ export function eventRow(e) {
   const data = e.data && typeof e.data === "object" ? e.data : {};
   const gap = /\.stream\.gapped$/.test(text(e.type));
   const result = typeof data.result === "string" ? data.result : gap ? "missed" : "done";
-  return { id: e.id, time: e.time, actor: text(e.actor), source: text(e.actorsource), type: text(e.type), subject: text(e.subject), result,
+  return { id: e.id, time: e.time, actor: text(e.actor), source: text(e.actorsource), type: text(e.type), subject: text(e.subject), result, trace: traceOf(e.traceparent),
     tone: gap || result === "error" ? "bad" : result === "refused" ? "warn" : "good", gap, raw: e };
 }
 
-// logRow is a log record as a row: its level, who ran the process, and what it says; its id is the stream's, the record's place in the log.
+// logRow is a log record as a row: its level, who ran the process, what it says, and the trace it was written under (mankit logs' traceparent attribute); its id is the stream's, the record's place in the log.
 export function logRow(r) {
   const attrs = r.attributes && typeof r.attributes === "object" ? r.attributes : {};
   const level = text(r.severityText);
-  return { id: "", time: r.timestamp, level, tone: levelTone[levelOf(level)], number: typeof r.severityNumber === "number" ? r.severityNumber : 0, actor: typeof attrs.actor === "string" ? attrs.actor : "", message: text(r.body), raw: r };
+  return { id: "", time: r.timestamp, level, tone: levelTone[levelOf(level)], number: typeof r.severityNumber === "number" ? r.severityNumber : 0, actor: typeof attrs.actor === "string" ? attrs.actor : "", message: text(r.body), trace: traceOf(attrs.traceparent), raw: r };
 }
 
 // streamSource is a feed's source from a stream the console opens itself: open(url), its unnamed messages and those of each of names.
@@ -495,9 +497,9 @@ function listKeys(e, seqs, go) {
 
 // Feed is one tab's panel: its filters, Pause and Continue, Clear, the count and the list. The pause is the console's, kept per tab across tab switches.
 // columns are [name, least, most]: a column runs from least ch to most until its edge moves, and is never dragged below least; Time gives none, its least being its longest time. Once an edge has moved, the flexible column, the last whose most is in fr, takes the slack until its own edge moves; then it is fixed and the grid's end takes it. widths are the columns' widths once an edge has moved, { ch, px, fixed } with every column's but the last in px (the flexible column's its floor until fixed), which the console keeps per tab while it is mounted.
-// history is the tab's useHistory: its rows go above the live ones (those folded from the live list filtered as they are), and its line says how far back the server keeps, with Load older.
+// history is the tab's useHistory: its rows go above the live ones (those folded from the live list filtered as they are, the others by local, the filters the server does not run), and its line says how far back the server keeps, with Load older.
 // The list is windowed: only the rows near the view are in the DOM, and the row holding the Tab stop, between spacers, each row as high as the first one measured, an opened row as high as it measured.
-function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clear, filters, match, columns, cells, about, locked, off, countEvery, widths, setWidths, history }) {
+function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clear, filters, match, local, columns, cells, about, locked, off, countEvery, widths, setWidths, history }) {
   const listRef = useRef(null);
   const headRef = useRef(null);
   const drag = useRef(null);
@@ -513,9 +515,9 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
     const heldIds = new Set([...history.rows, ...history.below].map((r) => r.id).filter(Boolean));
     const heldSeqs = new Set([...history.rows, ...history.below].map((r) => r.seq));
     const texts = history.byText ? counts(side.filter((r) => !(r.id && heldIds.has(r.id)) && !heldSeqs.has(r.seq))) : null;
-    const keep = (r) => (!r.folded || (match(r) && r.seq <= after)) && !seqs.has(r.seq) && !(r.id && ids.has(r.id)) && !(r.loose && !r.id && texts && take(texts, textOf(r)));
+    const keep = (r) => (r.folded ? match(r) && r.seq <= after : local(r)) && !seqs.has(r.seq) && !(r.id && ids.has(r.id)) && !(r.loose && !r.id && texts && take(texts, textOf(r)));
     return { above: history.rows.filter(keep), below: history.below.filter(keep) };
-  }, [history && history.rows, history && history.below, side, after, match]);
+  }, [history && history.rows, history && history.below, side, after, match, local]);
   const older = parts.below.length ? [...parts.above, ...parts.below] : parts.above;
   const rows = older.length ? [...older, ...live] : live;
   const shown = older.length ? [...older, ...side.filter(match)] : side.filter(match);
@@ -782,11 +784,13 @@ function Feed({ id, tab, name, rows: live, state, total, paused, setPaused, clea
 const select = (id, label, value, onChange, options) => h("label", { className: "ui-console-filter", htmlFor: id }, h("span", { className: "ui-console-filter-label" }, label),
   h("select", { id, className: "ui-select", value, "data-active": value ? "" : undefined, onChange: (e) => onChange(e.target.value) }, options.map(([v, l]) => h("option", { key: v, value: v }, l))));
 
-// search is the text filter; Escape clears it.
-const search = (id, label, value, onChange) => h("label", { className: "ui-search", htmlFor: id }, h("span", { className: "ui-console-filter-label" }, label),
-  h("input", { id, type: "search", value, placeholder: "Filter", onChange: (e) => onChange(e.target.value), onKeyDown: (e) => { if (e.key === "Escape") onChange(""); } }));
+// search is a text filter; Escape clears it.
+const search = (id, label, value, onChange, placeholder = "Filter") => h("label", { className: "ui-search", htmlFor: id }, h("span", { className: "ui-console-filter-label" }, label),
+  h("input", { id, type: "search", value, placeholder, onChange: (e) => onChange(e.target.value), onKeyDown: (e) => { if (e.key === "Escape") onChange(""); } }));
 
 const has = (text, words) => !words || text.toLowerCase().includes(words.toLowerCase());
+// inTrace keeps a row of the chain asked for: a trace id, its start, or a whole traceparent; "" is every row.
+const inTrace = (r, asked) => { const want = traceOf(asked) || asked.trim().toLowerCase(); return !want || r.trace.startsWith(want); };
 const seenValues = (rows, key) => [...new Set(rows.map((r) => r[key]).filter(Boolean))].sort();
 
 // subjectCell is an event's subject: a button when the app gives an action for it, such as selecting the thing on its board, else its text. The action is a function, or { run, label, text, title }:
@@ -832,6 +836,8 @@ export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = 
   const [eventText, setEventText] = useState("");
   const [level, setLevel] = useState("");
   const [logText, setLogText] = useState("");
+  // The trace filter is one for both tabs, so a trace id shows its whole chain, its events and its log lines.
+  const [trace, setTrace] = useState("");
   const least = (levels.find(([l]) => l === level) || [, 0])[1];
   // The filters the server runs on a history page: so a search covers the whole kept history, not only the rows held.
   const eventsHistory = useHistory(fetchPage, eventsHistoryUrl, eventRow, { actor, type, text: eventText }, events, !!(locked.events || off.events), false, false);
@@ -856,15 +862,19 @@ export function EventsConsole({ eventsUrl = "/api/events?replay=200", logsUrl = 
     filters: h(Fragment, null,
       select(id + "-actor", "Actor", actor, setActor, [["", "Every actor"], ...choices("actor", actor).map((a) => [a, a])]),
       select(id + "-type", "Type", type, setType, [["", "Every type"], ...choices("type", type).map((t) => [t, t])]),
-      search(id + "-event-text", "Text", eventText, setEventText)),
-    match: (r) => (!actor || r.actor === actor) && (!type || r.type === type) && has([r.actor, r.type, r.subject, r.result].join(" "), eventText),
-  }), [id, events, eventsHistory.rows, actor, type, eventText]);
+      search(id + "-event-text", "Text", eventText, setEventText),
+      search(id + "-event-trace", "Trace", trace, setTrace, "Trace id")),
+    match: (r) => (!actor || r.actor === actor) && (!type || r.type === type) && has([r.actor, r.type, r.subject, r.result].join(" "), eventText) && inTrace(r, trace),
+    local: (r) => inTrace(r, trace),
+  }), [id, events, eventsHistory.rows, actor, type, eventText, trace]);
   const logsPanel = useMemo(() => ({
     filters: h(Fragment, null,
       select(id + "-level", "Level", level, setLevel, [["", "Every level"], ...levels.map(([l]) => [l, l[0].toUpperCase() + l.slice(1) + (l === "error" ? "" : " and above")])]),
-      search(id + "-log-text", "Text", logText, setLogText)),
-    match: (r) => r.number >= least && has([r.actor, r.message].join(" "), logText),
-  }), [id, level, least, logText]);
+      search(id + "-log-text", "Text", logText, setLogText),
+      search(id + "-log-trace", "Trace", trace, setTrace, "Trace id")),
+    match: (r) => r.number >= least && has([r.actor, r.message].join(" "), logText) && inTrace(r, trace),
+    local: (r) => inTrace(r, trace),
+  }), [id, level, least, logText, trace]);
   return h("section", { className: "ui-console", "aria-label": label },
     h("div", { className: "ui-tabs", role: "tablist", "aria-label": label, onKeyDown: onKey },
       tabs.map(([t, name]) => h("button", { key: t, id: `${id}-${t}-tab`, className: "ui-tab", role: "tab", type: "button", "aria-controls": `${id}-${t}`, "aria-selected": String(tab === t), tabIndex: tab === t ? undefined : -1, onClick: () => setTab(t) }, name))),

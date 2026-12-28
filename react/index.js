@@ -3,7 +3,7 @@
 import { Component, createElement as h, Fragment, useEffect, useId, useRef, useState } from "react";
 import { Button, Dialog, editorHead, problemOf, said, useModal } from "./parts.js";
 import { fetchCheck, fetchSchema, YamlEditor } from "./yaml-editor.js";
-import { EventsConsole, eventRow, fetchJSON, logRow, openStream } from "./events-console.js";
+import { clock, EventsConsole, eventRow, fetchJSON, logRow, openStream, traceOf } from "./events-console.js";
 
 export { Button, Dialog };
 export { fetchCheck, fetchSchema, YamlEditor };
@@ -20,6 +20,8 @@ const paths = {
   search: [["circle", { cx: 7, cy: 7, r: 4.5, strokeWidth: 1.5 }], ["path", { d: "M10.5 10.5L14 14", strokeWidth: 1.5 }]],
   cards: [["rect", { x: 1.5, y: 1.5, width: 5.5, height: 5.5, rx: 1 }], ["rect", { x: 9, y: 1.5, width: 5.5, height: 5.5, rx: 1 }], ["rect", { x: 1.5, y: 9, width: 5.5, height: 5.5, rx: 1 }], ["rect", { x: 9, y: 9, width: 5.5, height: 5.5, rx: 1 }]],
   list: [["path", { d: "M2 3.5h12M2 8h12M2 12.5h12", strokeWidth: 1.5 }]],
+  question: [["circle", { cx: 8, cy: 8, r: 6.3, strokeWidth: 1.4 }], ["path", { d: "M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.3M8 11.4v.2", strokeWidth: 1.5 }]],
+  error: [["circle", { cx: 8, cy: 8, r: 6.3, strokeWidth: 1.4 }], ["path", { d: "M8 4.6v4M8 11.2v.2", strokeWidth: 1.6 }]],
   theme: [["circle", { cx: 8, cy: 8, r: 5.6, strokeWidth: 1.4 }], ["path", { d: "M8 2.4a5.6 5.6 0 0 1 0 11.2z", fill: "currentColor", stroke: "none" }]],
   close: [["path", { d: "M4 4l8 8M12 4l-8 8", strokeWidth: 1.6 }]],
   lock: [["rect", { x: 3.5, y: 7, width: 9, height: 7, rx: 1.5 }], ["path", { d: "M5.5 7V5a2.5 2.5 0 0 1 5 0v2" }]],
@@ -68,11 +70,315 @@ export function ErrorBox({ title, cause, command }) {
     cause ? h("p", null, cause) : null, command ? h("code", { className: "ui-cmd" }, command) : null);
 }
 
-export function Notice({ tone: t = "info", title, text, link }) {
-  const icon = t === "good" ? "check" : t === "warn" ? "alert" : "info";
-  return h("div", { className: "ui-box", "data-tone": t, role: "status" },
-    h(Icon, { name: icon }), h("b", { className: "ui-box-title" }, title),
-    text || link ? h("p", null, text, link ? h(Fragment, null, " ", h("a", { href: link.href }, link.label)) : null) : null);
+const noticeWords = { question: "Question", success: "Success", info: "Info", warning: "Warning", error: "Error" };
+const noticeIcons = { question: "question", success: "check", info: "info", warning: "alert", error: "error" };
+// noticeLook is the meaning a notice is drawn as: its own when the kit has a look for it, else warning.
+const noticeLook = (meaning) => (noticeWords[meaning] ? meaning : "warning");
+const placeText = (p) => [p.file, p.document ? "document " + p.document : "", p.line ? "line " + p.line : "", p.path].filter(Boolean).join(" · ");
+
+// noticeFacts is the lines of a notice's Technical details, as notice.go's Facts gives them.
+function noticeFacts({ meaning, details, traceparent }) {
+  const f = [];
+  const add = (label, value) => { if (value) f.push({ label, value }); };
+  if (meaning && noticeLook(meaning) !== meaning) add("Meaning", meaning);
+  if (details) {
+    add("Type", details.type);
+    add("Reason", details.reason);
+    add("Detail", details.detail);
+    for (const p of details.at || []) add("Where", placeText(p));
+  }
+  add("Trace id", traceOf(traceparent));
+  return f;
+}
+
+// technicalDetails is a notice's closed Technical details part, its facts and Copy; none when there is nothing technical.
+function technicalDetails(facts) {
+  if (!facts.length) return null;
+  const copy = facts.map((f) => f.label + ": " + f.value).join("\n");
+  return h("details", { className: "ui-notice-details" }, h("summary", null, "Technical details"),
+    h("dl", { className: "ui-notice-facts" }, facts.map((f, i) => h("div", { key: i }, h("dt", null, f.label), h("dd", null, f.value)))),
+    h("button", { className: "ui-btn", type: "button", "data-size": "sm", "data-ui-copy": copy, onClick: () => navigator.clipboard && navigator.clipboard.writeText(copy) }, "Copy"));
+}
+
+// live false draws a notice with no live role, for a message already told, such as one in the notification center.
+export function Notice({ tone: t = "info", meaning, title, text, link, details, traceparent, actions = [], onClose, live = true }) {
+  const look = meaning ? noticeLook(meaning) : undefined;
+  const head = look
+    ? [h(Icon, { key: "i", name: noticeIcons[look] }), h("b", { key: "t", className: "ui-box-title" }, h("span", { className: "ui-notice-word" }, noticeWords[look]), " ", title)]
+    : [h(Icon, { key: "i", name: t === "good" ? "check" : t === "warn" ? "alert" : "info" }), h("b", { key: "t", className: "ui-box-title" }, title)];
+  const role = !live ? undefined : look === "error" ? "alert" : "status";
+  return h("div", look ? { className: "ui-box ui-notice", "data-meaning": look, role } : { className: "ui-box", "data-tone": t, role },
+    ...head,
+    text || link ? h("p", null, text, link ? h(Fragment, null, " ", h("a", { href: link.href }, link.label)) : null) : null,
+    actions.length ? h("div", { className: "ui-notice-acts" }, actions.map((a, i) => h(Button, { key: i, ...a }))) : null,
+    technicalDetails(noticeFacts({ meaning, details, traceparent })),
+    onClose ? h("button", { className: "ui-notice-close", type: "button", "aria-label": "Close", onClick: onClose }, h(Icon, { name: "close" })) : null);
+}
+
+// seconds is a Go duration of hours, minutes and seconds, such as 10s or 1m30s, in seconds; 0 when it is none (the contract has no unit below a second, so ms is not read as minutes).
+const seconds = (d) => {
+  const parts = [...String(d || "").matchAll(/(\d+(?:\.\d+)?)(h|m(?!s)|s)/g)];
+  return parts.reduce((n, [, v, u]) => n + Number(v) * (u === "h" ? 3600 : u === "m" ? 60 : 1), 0);
+};
+
+// shownNotice is a notice.shown event as a Notice's props: the contract's text is the notice's title.
+const shownNotice = (e, more) => ({ meaning: e.data.meaning, title: e.data.text, details: e.data.details, traceparent: e.traceparent, ...more });
+
+// toastPlaces are mankit/v5 app-config's place words; a word the kit does not know is drawn at bottom-right, the default place.
+const toastPlaces = ["center", "top-center", "top-right", "bottom-right", "bottom-left"];
+const placeNames = { center: "center", "top-center": "top center", "top-right": "top right", "bottom-right": "bottom right", "bottom-left": "bottom left" };
+
+// noClose marks the kit's own outage error, which has no Close; a Symbol, so no page can set it.
+const noClose = Symbol("no close");
+
+function Toast({ event, onLeave }) {
+  // The timer calls the onLeave of the latest render, so an app's onLeave over its own state sees the state as it is now.
+  const onLeaveNow = useRef(onLeave);
+  onLeaveNow.current = onLeave;
+  const leave = () => onLeaveNow.current && onLeaveNow.current(event);
+  const [hover, setHover] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const s = event.data.kind === "toast" ? seconds(event.data.time) : 0;
+  // The time holds while the pointer is on the toast or focus is in it, and starts again when both leave (WCAG 2.2.1).
+  const held = hover || focus;
+  useEffect(() => {
+    if (!s || held) return undefined;
+    const timer = setTimeout(leave, s * 1000);
+    return () => clearTimeout(timer);
+  }, [event.id, s, held]);
+  return h("div", { className: "ui-toast", onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false),
+    onFocus: () => setFocus(true), onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocus(false); } },
+  h(Notice, shownNotice(event, { onClose: event[noClose] ? undefined : leave, live: noticeLook(event.data.meaning) === "error" })));
+}
+
+// Toasts draws the messages the server showed, as mankit/v5 notice.shown events, one stack per place word, in the order given.
+// Every place's stack is in the page from the start, empty, so a screen reader hears a toast as it arrives (polite; an error is an alert).
+// A toast leaves after its time; a standard stays until closed, and the kit's own outage error has no Close. Kind question is the Confirm dialog's and is not drawn here,
+// whatever its meaning: settings that give a question's kind to a message without a question payload lose it (mankit refuses such settings).
+export function Toasts({ events = [], onLeave, label = "Messages" }) {
+  const places = new Map(toastPlaces.map((p) => [p, []]));
+  for (const e of events) {
+    if (e.data.kind === "question") continue;
+    places.get(places.has(e.data.place) ? e.data.place : "bottom-right").push(e);
+  }
+  return h(Fragment, null, [...places].map(([place, list]) =>
+    h("div", { key: place, className: "ui-toasts", "data-place": place, role: "region", "aria-live": "polite", "aria-label": label + ", " + placeNames[place] },
+      list.map((e) => h(Toast, { key: e.id, event: e, onLeave })))));
+}
+
+// NotificationCenter is the bell's one list of the messages the server showed (mankit/v5 notice-list's data), in the order given, which the contract makes newest first; no tabs.
+// Its messages were told already, so none of them is a live region.
+export function NotificationCenter({ events = [], title = "Notifications", empty = { title: "No messages yet.", text: "Messages the board shows you are listed here." } }) {
+  const bad = events.some((e) => noticeLook(e.data.meaning) === "error");
+  return h("section", { className: "ui-notify-center", "aria-label": title },
+    h("div", { className: "ui-notify-head" }, h("h2", null, title), h(Count, { n: events.length, tone: bad ? "bad" : undefined })),
+    events.length
+      ? h("ol", { className: "ui-notify-list" }, events.map((e) => h("li", { key: e.id },
+        h(Notice, shownNotice(e, { live: false })), e.time ? h("time", { className: "ui-notify-time", dateTime: e.time }, clock(e.time)) : null)))
+      : h(Empty, { ...empty, small: false }));
+}
+
+// newTrace is a fresh W3C traceparent, sent with a page's message so the event that comes back, its log line and its Technical details carry the same trace id.
+const hexOf = (n) => [...globalThis.crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const newTrace = () => "00-" + hexOf(16) + "-" + hexOf(8) + "-01";
+
+// lasted is a time in milliseconds as a Go duration of whole seconds, such as 2m5s.
+const lasted = (ms) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
+  return (hh ? hh + "h" : "") + (mm ? mm + "m" : "") + (ss || (!hh && !mm) ? ss + "s" : "");
+};
+
+// Asked draws a page question the server asked (mankit/v5 notice.asked) as the kit's dialog at its place, one button per choice in the order given, and under them its details,
+// type, reason, detail, places and trace id, in the closed Technical details a Notice has, so the dialog's focus lands on a choice; Escape closes it with no choice.
+function Asked({ id, event, onPick }) {
+  const d = event.data;
+  const choices = d.choices || [];
+  return h("dialog", { className: "ui-dialog", id, "data-place": d.place, "aria-labelledby": id + "-title", ref: useModal(true, () => onPick(null)) },
+    h("div", null,
+      h("h2", { className: "ui-dialog-title", id: id + "-title" }, d.text),
+      h("div", { className: "ui-dialog-acts" }, choices.map((c, i) => h(Button, { key: c.value, label: c.label, value: c.value, variant: i === choices.length - 1 ? "primary" : undefined, onClick: () => onPick(c.value) }))),
+      technicalDetails(noticeFacts({ details: d.details, traceparent: event.traceparent }))));
+}
+
+// askWait is how long ask() waits, once the module took the question, for the notice.asked that draws it; past it the question settles as not asked.
+const askWait = 10000;
+// retryFirst and retryMost are the waits of the retry of a lost message while the server answers: 2 s, doubling to 16 s, then 30 s (D69).
+const retryFirst = 2000, retryMost = 30000;
+
+// useNotices lets a page tell its own messages through mankit's notice module (POST url, mankit/v5 notice-send), so the page holds no map or defaults (D458-D460).
+// answers is the product's own word on whether its server answers, as its status dot shows it. events are the product's notice.shown and notice.asked events, as given to Toasts.
+// Every message and question goes through one queue, sent in order. While the server does not answer, notify() waits in the bell (waiting) and is sent once it answers;
+// a message whose POST does not reach the server goes back to wait, and only a refusal rejects it. ask() is not asked then; toasts shows the kit's outage error, which stays until the server answers.
+// Once it answers again, one info message is sent with from, to and how long in its Technical details, so the server logs the outage.
+export function useNotices({ answers, events = [], onLeave, name = "app", url = "/api/notices", label }) {
+  const [, setTick] = useState(0);
+  const redraw = () => setTick((n) => n + 1);
+  const now = useRef(answers);
+  const down = useRef(answers ? null : new Date());
+  const queue = useRef([]);
+  const asks = useRef(new Map());
+  const flushing = useRef(false);
+  const again = useRef(false);
+  const retry = useRef(null);
+  const wait = useRef(retryFirst);
+  const gone = useRef(false);
+  const stopRetry = () => { clearTimeout(retry.current); retry.current = null; };
+  const leaveNow = useRef(onLeave);
+  leaveNow.current = onLeave;
+  // seen is the latest events, for the timers and the flush, which outlive the render that started them.
+  const seen = useRef(events);
+  seen.current = events;
+
+  // post sends one body; it answers sent, refused (with an Error of the problem) or lost, when no answer came, or none within ms when given.
+  const post = async (body, trace, ms) => {
+    const ctrl = ms ? new AbortController() : null;
+    const timer = ms ? setTimeout(() => ctrl.abort(), ms) : null;
+    let res;
+    try {
+      res = await fetch(url, { method: "POST", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json", traceparent: trace }, body: JSON.stringify(body), signal: ctrl ? ctrl.signal : undefined });
+    } catch {
+      return { lost: true };
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!res.ok) return { refused: new Error(problemOf(res, await res.json().catch(() => null))) };
+    return {};
+  };
+  const settle = (trace, answer) => {
+    const a = asks.current.get(trace);
+    if (!a) return undefined;
+    asks.current.delete(trace);
+    clearTimeout(a.timer);
+    a.resolve(answer);
+    return a;
+  };
+  // dropAsks settles every question still in the queue as not asked, and takes them out of it.
+  const dropAsks = () => {
+    queue.current = queue.current.filter((w) => {
+      if (w.ask) settle(traceOf(w.trace), { asked: false });
+      return !w.ask;
+    });
+  };
+  // flush sends the queue one by one, in order, while the server answers. A message that does not reach the server stays first, the flush stops and is tried again on a timer;
+  // a question that does not reach it is not asked. A flush asked for while one runs runs again after it.
+  const flush = async () => {
+    if (flushing.current) { again.current = true; return; }
+    flushing.current = true;
+    do {
+      again.current = false;
+      while (queue.current.length && now.current && !gone.current) {
+        const w = queue.current[0];
+        // A question's POST that does not answer within askWait is lost, so ask() settles as not asked.
+        const r = await post(w.body, w.trace, w.ask ? askWait : 0);
+        if (r.lost && !w.ask) {
+          // A lost answer may mean the server got the POST, so the resend can show the message twice; accepted, as losing a message is worse.
+          // The questions behind it are not held over (D460): they settle as not asked.
+          // The flush stops, also when one was asked for meanwhile: the message waits for the next flush, not a loop of tries.
+          // While the server answers, the flush is tried again on a timer, 2, 4, 8, 16 s, then every 30 s; once it does not answer, the outage path takes over.
+          dropAsks();
+          redraw();
+          again.current = false;
+          if (now.current && !gone.current) {
+            stopRetry();
+            retry.current = setTimeout(() => { retry.current = null; flush(); }, wait.current);
+            wait.current = wait.current >= 16000 ? retryMost : wait.current * 2;
+          }
+          break;
+        }
+        if (!r.lost) { wait.current = retryFirst; stopRetry(); }
+        // By its own entry, not the first: a question may have been taken out while its POST ran.
+        queue.current = queue.current.filter((x) => x !== w);
+        if (w.ask) {
+          const trace = traceOf(w.trace);
+          // The notice.asked may come on the stream before the POST's answer: then it is drawn already and waits for the person, with no timer, also when its POST is then lost.
+          const shown = seen.current.some((e) => isAsked(e, trace));
+          if (r.refused || (r.lost && !shown)) settle(trace, { asked: false });
+          else if (asks.current.has(trace) && !shown) {
+            asks.current.get(trace).timer = setTimeout(() => {
+              if (seen.current.some((e) => isAsked(e, trace))) return;
+              settle(trace, { asked: false });
+              redraw();
+            }, askWait);
+          }
+        } else if (r.refused) w.reject(r.refused);
+        else w.resolve();
+        redraw();
+      }
+    } while (again.current && now.current && !gone.current);
+    flushing.current = false;
+  };
+  const isAsked = (e, trace) => /\.notice\.asked$/.test(e.type || "") && traceOf(e.traceparent) === trace;
+
+  useEffect(() => {
+    now.current = answers;
+    if (!answers) {
+      stopRetry();
+      wait.current = retryFirst;
+      if (!down.current) down.current = new Date();
+      dropAsks();
+      // A question sent but not yet drawn is not asked: it settles now, so the page keeps its draft.
+      for (const trace of [...asks.current.keys()]) if (!events.some((e) => isAsked(e, trace))) settle(trace, { asked: false });
+      redraw();
+      return;
+    }
+    if (down.current) {
+      const from = down.current, to = new Date(), long = lasted(to - from);
+      down.current = null;
+      queue.current.push({ quiet: true, trace: newTrace(), resolve() {}, reject() {}, body: { text: "The " + name + "'s server was not answering for " + long + ".", meaning: "info",
+        details: { type: "not_answering", detail: "From " + from.toISOString() + " to " + to.toISOString() + ", " + long + "." } } });
+      redraw();
+    }
+    flush();
+  }, [answers]);
+  // A question the module asked waits for the person, with no time limit.
+  useEffect(() => {
+    for (const [trace, a] of asks.current) if (events.some((e) => isAsked(e, trace))) clearTimeout(a.timer);
+  }, [events]);
+  // A page that goes away settles every question it still waits on as not asked, and every message still queued, sent or not.
+  // It also stops retrying and sending.
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      stopRetry();
+      for (const trace of [...asks.current.keys()]) settle(trace, { asked: false });
+      for (const w of queue.current) if (!w.ask) w.resolve();
+      queue.current = [];
+    };
+  }, []);
+
+  const notify = (notice) => new Promise((resolve, reject) => {
+    queue.current.push({ body: { text: notice.text, meaning: notice.meaning, details: notice.details }, trace: newTrace(), time: new Date().toISOString(), resolve, reject });
+    redraw();
+    if (now.current) flush();
+  });
+  const ask = (question) => {
+    if (!now.current) return Promise.resolve({ asked: false });
+    const trace = newTrace();
+    return new Promise((resolve) => {
+      asks.current.set(traceOf(trace), { resolve });
+      queue.current.push({ ask: true, quiet: true, trace, body: { text: question.text, meaning: "question", details: question.details, choices: question.choices } });
+      flush();
+    });
+  };
+
+  // waiting is the messages not sent yet, as notice entries for the bell, newest first; each keeps the trace it is sent with.
+  const waiting = queue.current.filter((w) => !w.quiet).map((w) => ({ id: "waiting-" + traceOf(w.trace), time: w.time, traceparent: w.trace, type: "page.notice.waiting", subject: "notice",
+    data: { text: w.body.text, meaning: w.body.meaning, details: w.body.details } })).reverse();
+  // The outage error has no Close: it stays until the server answers (D460).
+  const outage = down.current ? [{ id: "outage-" + down.current.getTime(), time: down.current.toISOString(), traceparent: "", type: "page.notice.outage", subject: "notice", [noClose]: true,
+    data: { text: "The " + name + "'s server is not answering. Changes wait until it's back.", meaning: "error", kind: "standard", place: "bottom-right" } }] : [];
+  const question = [...asks.current.keys()].map((trace) => [trace, events.find((e) => isAsked(e, trace))]).find(([, e]) => e);
+  const pick = (value) => {
+    if (!settle(question[0], { asked: true, value })) return;
+    redraw();
+    if (leaveNow.current) leaveNow.current(question[1]);
+  };
+  const id = useId();
+  const toasts = h(Fragment, null, h(Toasts, { events: [...events, ...outage], onLeave, label }),
+    question ? h(Asked, { key: question[0], id: id + "ask", event: question[1], onPick: pick }) : null);
+  return { notify, ask, waiting, toasts };
 }
 
 export function Empty({ title, text, command, action, small }) {
