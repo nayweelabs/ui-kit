@@ -200,7 +200,8 @@ const lasted = (ms) => {
 // page is ask()'s page-side options: name puts "Type <name> to go ahead" above the choices, where it takes the focus, and keeps every choice but cancel off until it matches
 // (with no cancel among the choices, only Escape closes it before then);
 // remember puts a box with that label under the choices, and onPick gets whether it was ticked; what is the exact change, a line under the question.
-function Asked({ id, event, page = {}, onPick }) {
+// variants is each choice's page-side variant by value: a danger choice is drawn red, and the last choice, primary unless it is danger, stays the one Enter in the name box picks.
+function Asked({ id, event, page = {}, variants = {}, onPick }) {
   const d = event.data;
   const choices = d.choices || [];
   const [typed, setTyped] = useState("");
@@ -240,7 +241,7 @@ function Asked({ id, event, page = {}, onPick }) {
       page.what ? h("p", { className: "ui-dialog-text", id: id + "-what" }, page.what) : null,
       page.name ? h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-name" }, "Type ", h("code", null, page.name), " to go ahead"),
         h("div", { className: "ui-input" }, h("input", { id: id + "-name", value: typed, onChange: (e) => setTyped(e.target.value), onKeyDown: enter, autoComplete: "off", spellCheck: false, autoCapitalize: "off" }))) : null,
-      h("div", { className: "ui-dialog-acts" }, choices.map((c, i) => h(Button, { key: c.value, label: c.label, value: c.value, variant: i === choices.length - 1 ? "primary" : undefined,
+      h("div", { className: "ui-dialog-acts" }, choices.map((c, i) => h(Button, { key: c.value, label: c.label, value: c.value, variant: variants[c.value] || (i === choices.length - 1 ? "primary" : undefined),
         disabled: !named && c.value !== page.cancel, onClick: () => onPick(c.value, ticked) }))),
       page.remember ? h("label", { className: "ui-check" }, h("input", { type: "checkbox", checked: ticked, onChange: (e) => setTicked(e.target.checked) }), h("span", null, page.remember)) : null,
       technicalDetails(noticeFacts({ details: d.details, traceparent: event.traceparent }))));
@@ -409,13 +410,15 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
     redraw();
     if (now.current) flush();
   });
-  // page is the dialog's own options (remember, name, cancel, what); they stay in the page and are never sent.
+  // page is the dialog's own options (remember, name, cancel, what), and variants each choice's variant; they stay in the page and are never sent.
   const ask = (question, page = {}) => {
     if (!now.current) return Promise.resolve({ asked: false });
     const trace = newTrace();
     return new Promise((resolve) => {
-      asks.current.set(traceOf(trace), { resolve, page });
-      queue.current.push({ ask: true, quiet: true, trace, body: { text: question.text, meaning: "question", details: question.details, choices: question.choices } });
+      // A map with no prototype, so a value such as "toString" finds no variant it was not given.
+      const variants = Object.assign(Object.create(null), Object.fromEntries((question.choices || []).filter((c) => c.variant === "danger").map((c) => [c.value, c.variant])));
+      asks.current.set(traceOf(trace), { resolve, page, variants });
+      queue.current.push({ ask: true, quiet: true, trace, body: { text: question.text, meaning: "question", details: question.details, choices: question.choices && question.choices.map(({ value, label }) => ({ value, label })) } });
       flush();
     });
   };
@@ -427,7 +430,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   const outage = down.current ? [{ id: "outage-" + down.current.getTime(), time: down.current.toISOString(), traceparent: "", type: "page.notice.outage", subject: "notice", [noClose]: true,
     data: { text: "The " + name + "'s server is not answering. Changes wait until it's back.", meaning: "error", kind: "standard", place: "bottom-right" } }] : [];
   const question = [...asks.current.keys()].map((trace) => [trace, events.find((e) => isAsked(e, trace))]).find(([, e]) => e);
-  const page = question ? asks.current.get(question[0]).page : undefined;
+  const { page, variants } = question ? asks.current.get(question[0]) : {};
   // The remember box's state comes back only when the page offered it; Escape (value null) never remembers.
   const pick = (value, ticked) => {
     if (!settle(question[0], page.remember ? { asked: true, value, remember: value !== null && ticked } : { asked: true, value })) return;
@@ -444,7 +447,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
     if (a.onClick) a.onClick(ev);
   } }))]));
   const toasts = h(Fragment, null, h(Toasts, { events: [...events, ...outage], actions, onLeave: leaveToast, label }),
-    question ? h(Asked, { key: question[0], id: id + "ask", event: question[1], page, onPick: pick }) : null);
+    question ? h(Asked, { key: question[0], id: id + "ask", event: question[1], page, variants, onPick: pick }) : null);
   return { notify, ask, waiting, toasts };
 }
 
