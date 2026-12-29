@@ -63,6 +63,61 @@ test("notify() sends the notice to the module with a traceparent and draws the n
   m.done();
 });
 
+// buttons is the labels of the action buttons on the toasts.
+const buttons = (el) => [...el.querySelectorAll(".ui-notice-acts button")].map((b) => b.textContent);
+
+test("notify() with actions draws them on the toast of the notice.shown on its trace, never sends them, and a click runs the action and closes the toast", async () => {
+  const s = server();
+  const left = [];
+  const m = await mount({ answers: true, events: [] }, left);
+  const undone = [];
+  await act(async () => m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo", onClick: () => undone.push("undo") }, { label: "Keep" }] }));
+  assert.deepEqual(s.sent[0].body, { text: "Arranged 6 boxes", meaning: "success" }, "the actions are page-side only");
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual(buttons(toasts(m.box)), ["Undo", "Keep"]);
+  await act(async () => toasts(m.box).querySelector(".ui-notice-acts button").click());
+  assert.deepEqual(undone, ["undo"]);
+  assert.deepEqual(left, ["ev1"], "the toast leaves as Close makes it");
+  m.done();
+});
+
+test("an action with no onClick still closes its toast", async () => {
+  const s = server();
+  const left = [];
+  const m = await mount({ answers: true, events: [] }, left);
+  await act(async () => m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Keep" }] }));
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await act(async () => toasts(m.box).querySelector(".ui-notice-acts button").click());
+  assert.deepEqual(left, ["ev1"]);
+  m.done();
+});
+
+test("a notice.shown on a trace with no actions draws as before, with no buttons", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo" }] }));
+  await act(async () => m.page.api.notify({ text: "Saved the board", meaning: "success" }));
+  const other = { ...told(s.sent[0], 3), traceparent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01" };
+  await m.draw({ answers: true, events: [told(s.sent[1], 2), other] });
+  assert.deepEqual(titles(toasts(m.box)), ["Success Saved the board", "Success Arranged 6 boxes"]);
+  assert.equal(toasts(m.box).querySelector(".ui-notice-acts"), null);
+  m.done();
+});
+
+test("a message waiting in the bell keeps its actions until it is sent, and its toast draws them", async () => {
+  const s = server();
+  const m = await mount({ answers: false, events: [] });
+  await act(async () => { m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo" }] }); });
+  assert.deepEqual(titles(bell(m.box)), ["Success Arranged 6 boxes"]);
+  assert.equal(s.sent.length, 0);
+  await m.draw({ answers: true, events: [] });
+  await act(async () => {});
+  assert.deepEqual(s.sent[0].body, { text: "Arranged 6 boxes", meaning: "success" });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual(buttons(toasts(m.box)), ["Undo"]);
+  m.done();
+});
+
 test("ask() sends a page question, draws the notice.asked that comes back as a dialog with one button per choice, settles with the chosen value and hands the notice.asked to onLeave", async () => {
   const s = server();
   const left = [];
