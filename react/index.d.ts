@@ -31,14 +31,16 @@ export interface NoticeShown {
 }
 export interface ToastsProps {
   events?: NoticeShown[]; onLeave?: (event: NoticeShown) => void; label?: string;
-  /** The page's own buttons by trace id (a traceparent's 32 hex digits), drawn on the toast with that trace; a click runs onClick, then the toast leaves as Close does. */
+  /** The page's own buttons by trace id (a traceparent's 32 hex digits), drawn on the toast with that trace; a click runs onClick, then the toast leaves as Close does, also when onClick throws. */
   actions?: Record<string, ButtonProps[]>;
 }
 /** A message useNotices has not sent yet, for the bell: a notice.shown with no kind or place, as none is given until the module shows it. */
 export interface NoticeWaiting { id: string; time: string; traceparent: string; type: string; subject: string; data: { text: string; meaning: string; details?: NoticeDetails } }
 /** contracts mankit/v5 notice-send: a notice a page tells, any meaning but question. */
 export interface PageNotice { text: string; meaning: string; details?: NoticeDetails }
-/** Page-side only, never sent: the buttons drawn on the toast of the notice.shown that comes back with the notice's trace; a click runs onClick, then the toast leaves. */
+/** Page-side only, never sent: the buttons drawn on the toast of the notice.shown that comes back with the notice's trace; a click runs onClick, then the toast leaves.
+ * They are kept, also while the message waits, and dropped when its toast leaves (onLeave), on the first click of one of them (so it runs once), when the module refuses the message,
+ * or past the 50 newest messages with actions, oldest first. */
 export interface NotifyOptions { actions?: ButtonProps[] }
 /** contracts mankit/v5 notice-send: a page question with its own choices. */
 export interface PageQuestion { text: string; details?: NoticeDetails; choices: { value: string; label: string }[] }

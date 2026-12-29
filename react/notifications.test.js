@@ -180,3 +180,18 @@ test("Toasts draws the actions given for a toast's trace id; a click runs the ac
   assert.equal(t.box.querySelector(".ui-notice-acts"), null, "actions of another trace are not drawn");
   t.done();
 });
+
+test("an action whose onClick throws still makes its toast leave", async () => {
+  const left = [], thrown = [];
+  const events = [shown("e1", { text: "Arranged 6 boxes", meaning: "success", kind: "toast", place: "bottom-right", time: "10s" })];
+  const t = await mount(Toasts, { events, onLeave: (e) => left.push(e.id), actions: { "4bf92f3577b34da6a3ce929d0e0e4736": [{ label: "Undo", onClick: () => { throw new Error("undo failed"); } }] } });
+  const caught = (ev) => { thrown.push(ev.error && ev.error.message); ev.preventDefault(); };
+  window.addEventListener("error", caught);
+  try {
+    await act(async () => t.box.querySelector(".ui-toast .ui-notice-acts button").click());
+  } finally {
+    window.removeEventListener("error", caught);
+  }
+  assert.deepEqual([thrown, left], [["undo failed"], ["e1"]]);
+  t.done();
+});

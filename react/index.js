@@ -131,7 +131,7 @@ const placeNames = { center: "center", "top-center": "top center", "top-right": 
 // noClose marks the kit's own outage error, which has no Close; a Symbol, so no page can set it.
 const noClose = Symbol("no close");
 
-// actions are the page's own buttons for this toast; a click runs the button's onClick and then closes the toast, as Close does.
+// actions are the page's own buttons for this toast; a click runs the button's onClick and then closes the toast, as Close does, also when onClick throws.
 function Toast({ event, actions = [], onLeave }) {
   // The timer calls the onLeave of the latest render, so an app's onLeave over its own state sees the state as it is now.
   const onLeaveNow = useRef(onLeave);
@@ -149,7 +149,7 @@ function Toast({ event, actions = [], onLeave }) {
   }, [event.id, s, held]);
   return h("div", { className: "ui-toast", onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false),
     onFocus: () => setFocus(true), onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocus(false); } },
-  h(Notice, shownNotice(event, { actions: actions.map((a) => ({ ...a, onClick: (ev) => { if (a.onClick) a.onClick(ev); leave(); } })),
+  h(Notice, shownNotice(event, { actions: actions.map((a) => ({ ...a, onClick: (ev) => { try { if (a.onClick) a.onClick(ev); } finally { leave(); } } })),
     onClose: event[noClose] ? undefined : leave, live: noticeLook(event.data.meaning) === "error" })));
 }
 
@@ -207,6 +207,8 @@ function Asked({ id, event, onPick }) {
       technicalDetails(noticeFacts({ details: d.details, traceparent: event.traceparent }))));
 }
 
+// keptMost bounds kept: past it the oldest message's actions are dropped, for messages whose toast never leaves (one never shown, or a page with no onLeave).
+const keptMost = 50;
 // askWait is how long ask() waits, once the module took the question, for the notice.asked that draws it; past it the question settles as not asked.
 const askWait = 10000;
 // retryFirst and retryMost are the waits of the retry of a lost message while the server answers: 2 s, doubling to 16 s, then 30 s (D69).
@@ -224,7 +226,8 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   const down = useRef(answers ? null : new Date());
   const queue = useRef([]);
   const asks = useRef(new Map());
-  // kept is notify()'s actions by trace id, held in the page until the toast with that trace leaves.
+  // kept is notify()'s actions by trace id, held in the page until the toast with that trace leaves, one of them is clicked, the module refuses the message,
+  // or keptMost newer messages with actions push it out.
   const kept = useRef(new Map());
   const flushing = useRef(false);
   const again = useRef(false);
@@ -358,7 +361,11 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
 
   const notify = (notice, { actions } = {}) => new Promise((resolve, reject) => {
     const trace = newTrace();
-    if (actions && actions.length) kept.current.set(traceOf(trace), actions);
+    if (actions && actions.length) {
+      kept.current.set(traceOf(trace), actions);
+      // A Map keeps its insertion order, so its first key is the oldest.
+      if (kept.current.size > keptMost) kept.current.delete(kept.current.keys().next().value);
+    }
     queue.current.push({ body: { text: notice.text, meaning: notice.meaning, details: notice.details }, trace, time: new Date().toISOString(), resolve, reject });
     redraw();
     if (now.current) flush();
@@ -386,9 +393,15 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
     if (leaveNow.current) leaveNow.current(question[1]);
   };
   const id = useId();
-  // A toast that leaves drops its kept actions; with no onLeave a toast never leaves, so they stay.
-  const leaveToast = onLeave ? (e) => { kept.current.delete(traceOf(e.traceparent)); if (leaveNow.current) leaveNow.current(e); } : undefined;
-  const toasts = h(Fragment, null, h(Toasts, { events: [...events, ...outage], actions: Object.fromEntries(kept.current), onLeave: leaveToast, label }),
+  // A toast that leaves drops its kept actions; with no onLeave a toast never leaves, so they stay until a click or keptMost drops them.
+  const leaveToast = onLeave ? (e) => { kept.current.delete(traceOf(e.traceparent)); redraw(); if (leaveNow.current) leaveNow.current(e); } : undefined;
+  // The first click on one of a trace's actions drops them all before it runs, so it runs once: a twin toast on the same trace loses them, and a second click does nothing.
+  const actions = Object.fromEntries([...kept.current].map(([trace, list]) => [trace, list.map((a) => ({ ...a, onClick: (ev) => {
+    if (!kept.current.delete(trace)) return;
+    redraw();
+    if (a.onClick) a.onClick(ev);
+  } }))]));
+  const toasts = h(Fragment, null, h(Toasts, { events: [...events, ...outage], actions, onLeave: leaveToast, label }),
     question ? h(Asked, { key: question[0], id: id + "ask", event: question[1], onPick: pick }) : null);
   return { notify, ask, waiting, toasts };
 }
