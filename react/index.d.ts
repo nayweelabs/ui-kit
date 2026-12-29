@@ -45,7 +45,7 @@ export interface NotifyOptions { actions?: ButtonProps[] }
 /** contracts mankit/v5 notice-send: a page question with its own choices. A choice's variant is page-side, never sent: danger draws its button red wherever it sits, and the last choice is primary unless it is the danger one;
  * the last choice stays the one Enter in the name box picks. Choice values must be unique: one value has one variant. */
 export interface PageQuestion { text: string; details?: NoticeDetails; choices: { value: string; label: string; variant?: "danger" }[] }
-/** What ask() settles with: the chosen value (null when closed with Escape), or asked false when it was not asked: the server did not answer, refused, sent no notice.asked within 10 seconds, or the page went away; so a changed draft stays. */
+/** What ask() settles with: the chosen value (null when closed with Escape), or asked false when it was not asked: the server did not answer, refused, sent no notice.asked in time (up to about 20 s: 10 s for the POST and its answer, then 10 s for the notice.asked), or the page went away; so a changed draft stays. */
 export type PageAnswer = { asked: true; value: string | null; remember?: boolean } | { asked: false };
 /** ask()'s page-side options, never sent: remember is the label of a box under the choices, whose state comes back as the answer's remember (false on Escape);
  * name is the text to type before any choice but cancel, the value of the choice that cancels, goes on; the name box takes the dialog's focus.
@@ -62,15 +62,19 @@ export interface UseNoticesProps {
   events?: NoticeShown[]; onLeave?: (event: NoticeShown) => void; label?: string;
   /** The product's word in the outage message, "The <name>'s server is not answering."; default app. */
   name?: string;
-  /** The notice module's route; default /api/notices. */
-  url?: string;
+  /** The notice module's route; left out or undefined, it is the default /api/notices. Each message and question is posted to the url it was queued with, also when the page has moved on since.
+   * Only null or "" is none: nothing is POSTed, notify() resolves with undefined, ask() settles asked false, and the kit's info after an outage is shown only in the page,
+   * as a toast and in waiting, the newest only, until a url is given. */
+  url?: string | null;
 }
 export interface Notices {
-  /** Sends the notice to the module; it shows as the notice.shown that comes back. Waits in the bell while the server does not answer; settles, sent or not, when the page goes away. */
-  notify(notice: PageNotice, options?: NotifyOptions): Promise<void>;
+  /** Sends the notice to the module; it shows as the notice.shown that comes back. Waits in the bell while the server does not answer.
+   * Resolves with the notice.shown the module answers (its trace and id), or undefined when nothing was sent: no url, the page went away (also before the call), or an answer with no notice.shown, or one whose body is not read within 10 s (it counts as sent).
+   * Rejects only when the module refuses it. */
+  notify(notice: PageNotice, options?: NotifyOptions): Promise<NoticeShown | undefined>;
   /** Sends the question after the messages already waiting; once picked, onLeave gets its notice.asked. */
   ask(question: PageQuestion, page?: AskOptions): Promise<PageAnswer>;
-  /** The messages not sent yet, newest first, for the bell's NotificationCenter; each keeps the traceparent it is sent with. */
+  /** The messages not sent yet, newest first, for the bell's NotificationCenter; each keeps the traceparent it is sent with. After them, newest first, the kit's outage info shown with no url, never sent. */
   waiting: NoticeWaiting[];
   /** Put once in the page in place of Toasts: the events' toasts, the outage error and the question dialog. */
   toasts: ReactElement;

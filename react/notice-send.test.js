@@ -12,6 +12,7 @@ const { createRoot } = await import("react-dom/client");
 const { NotificationCenter, useNotices } = await import("./index.js");
 
 // server is a fake notice module: it keeps every request it gets and answers 202, or refuses with a problem when refuse is set.
+// With answer set, it answers 200 with answer(request) as its JSON, as mankit's module answers the notice.shown it told.
 // Each entry of lost is a promise the next request waits on before it is lost on the network (fetch throws, no answer): a request that never got through is not kept.
 // Each entry of slow is a promise the next request, kept as it comes, waits on before it is answered.
 function server() {
@@ -22,6 +23,7 @@ function server() {
     s.sent.push({ url, method: init.method, traceparent: init.headers.traceparent, body: JSON.parse(init.body) });
     if (s.slow.length) await s.slow.shift();
     if (s.refuse) return { ok: false, status: 400, statusText: "Bad Request", json: async () => ({ errors: [{ detail: "choices: a value is given twice" }] }) };
+    if (s.answer) { const req = s.sent[s.sent.length - 1]; return { ok: true, status: 200, json: async () => s.answer(req) }; }
     return { ok: true, status: 202, json: async () => null };
   };
   return s;
@@ -900,5 +902,186 @@ test("a page that starts while its server does not answer shows the outage error
   server();
   const m = await mount({ answers: false, events: [] });
   assert.deepEqual(titles(toasts(m.box)), ["Error The board's server is not answering. Changes wait until it's back."]);
+  m.done();
+});
+
+test("notify() resolves with the notice.shown the module answers, so the page has its trace and id at once", async () => {
+  const s = server();
+  s.answer = (req) => ({ apiVersion: "shop/v5", kind: "NoticeShown", data: told(req, 1) });
+  const m = await mount({ answers: true, events: [] });
+  const shown = await act(async () => m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }));
+  assert.deepEqual(shown, told(s.sent[0], 1));
+  assert.equal(shown.traceparent, s.sent[0].traceparent);
+  m.done();
+});
+
+test("notify() resolves with undefined when the answer holds no notice.shown, and when the page goes away before it is sent", async () => {
+  server();
+  const m = await mount({ answers: true, events: [] });
+  const shown = await act(async () => m.page.api.notify({ text: "Saved the board", meaning: "success" }));
+  assert.equal(shown, undefined);
+  m.done();
+  hanging();
+  const n = await mount({ answers: true, events: [] });
+  let unsent = "pending";
+  await act(async () => { n.page.api.notify({ text: "Moved a card", meaning: "info" }).then((r) => (unsent = r)); });
+  n.done();
+  await Promise.resolve();
+  assert.equal(unsent, undefined);
+});
+
+test("the kit's info after an outage goes to the url the page gives when it is back, and to none when it gives none then", async (c) => {
+  c.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-25T09:14:05Z") });
+  const s = server();
+  const m = await mount({ answers: false, events: [], url: "/api/projects/garden/notices" });
+  await m.draw({ answers: false, events: [], url: "/api/projects/orchard/notices" });
+  await m.draw({ answers: true, events: [], url: "/api/projects/orchard/notices" });
+  await act(async () => {});
+  assert.deepEqual(s.sent.map((r) => [r.url, r.body.details.type]), [["/api/projects/orchard/notices", "not_answering"]]);
+  await m.draw({ answers: false, events: [], url: "/api/projects/orchard/notices" });
+  await m.draw({ answers: false, events: [], url: null });
+  await m.draw({ answers: true, events: [], url: null });
+  await act(async () => {});
+  assert.equal(s.sent.length, 1, "the page that gave up its url gets its info shown, never POSTed");
+  assert.deepEqual(titles(bell(m.box)), ["Info The board's server was not answering for 0s."]);
+  m.done();
+});
+
+test("with no url nothing is POSTed: notify() resolves with undefined, ask() is not asked, and the outage info is shown as a toast and in the bell", async (c) => {
+  c.mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date("2026-12-25T09:14:05Z") });
+  const s = server();
+  const left = [];
+  const m = await mount({ answers: false, events: [], url: null }, left);
+  await act(async () => c.mock.timers.tick(60 * 1000));
+  await m.draw({ answers: true, events: [], url: null });
+  await act(async () => {});
+  assert.equal(s.calls, 0, "nothing is POSTed");
+  assert.deepEqual(titles(toasts(m.box)), ["Info The board's server was not answering for 1m."]);
+  assert.deepEqual(titles(bell(m.box)), ["Info The board's server was not answering for 1m."]);
+  assert.equal(m.page.api.waiting[0].data.details.detail, "From 2026-12-25T09:14:05.000Z to 2026-12-25T09:15:05.000Z, 1m.");
+  const shown = await act(async () => m.page.api.notify({ text: "Saved the board", meaning: "success" }));
+  assert.equal(shown, undefined);
+  const answer = await act(async () => m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }));
+  assert.deepEqual(answer, { asked: false });
+  assert.equal(s.calls, 0, "still nothing is POSTed");
+  await act(async () => c.mock.timers.tick(10 * 1000));
+  assert.deepEqual(titles(toasts(m.box)), [], "the toast leaves after its time");
+  assert.deepEqual(titles(bell(m.box)), ["Info The board's server was not answering for 1m."], "the bell keeps it");
+  assert.deepEqual(left, [], "the page's onLeave never gets the kit's own info");
+  m.done();
+});
+
+test("a message queued while the server is down is posted to the url it was queued with, also when the page has moved to another url", async (c) => {
+  c.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-25T09:14:05Z") });
+  const s = server();
+  const m = await mount({ answers: false, events: [], url: "/api/projects/garden/notices" });
+  s.answer = (req) => ({ apiVersion: "shop/v5", kind: "NoticeShown", data: told(req, 1) });
+  let first = "pending";
+  await act(async () => { m.page.api.notify({ text: "Saved the garden", meaning: "success" }).then((r) => (first = r)); });
+  await m.draw({ answers: false, events: [], url: "/api/projects/orchard/notices" });
+  await m.draw({ answers: true, events: [], url: "/api/projects/orchard/notices" });
+  await act(async () => {});
+  assert.deepEqual(first, told(s.sent[0], 1), "it resolves with the notice.shown its own url answered");
+  assert.deepEqual(s.sent.map((r) => [r.url, r.body.text]), [["/api/projects/garden/notices", "Saved the garden"],
+    ["/api/projects/orchard/notices", "The board's server was not answering for 0s."]], "the info goes to the url of the moment it is queued, once the server answers");
+  m.done();
+});
+
+test("a notice whose POST is lost resolves with the notice.shown its resend gets", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const s = server();
+  s.answer = (req) => ({ apiVersion: "shop/v5", kind: "NoticeShown", data: told(req, 7) });
+  s.lost.push(Promise.resolve());
+  const m = await mount({ answers: true, events: [] });
+  let shown = "pending";
+  await act(async () => { m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }).then((r) => (shown = r)); });
+  assert.equal(shown, "pending");
+  await act(async () => c.mock.timers.tick(2000));
+  assert.equal(s.sent.length, 1, "resent on the timer");
+  assert.deepEqual(shown, told(s.sent[0], 7));
+  m.done();
+});
+
+test("a question whose answer body stalls is cut off after 10 seconds, so the messages behind it are still sent", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push(body.text);
+    if (body.meaning !== "question") return { ok: true, status: 200, json: async () => null };
+    return { ok: true, status: 200, json: () => new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))) };
+  };
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }).then((a) => (answer = a)); });
+  await act(async () => { m.page.api.notify({ text: "Saved the board", meaning: "success" }); });
+  assert.deepEqual(sent, ["Leave with unsaved changes?"], "the body is still being read");
+  await act(async () => c.mock.timers.tick(10000));
+  assert.deepEqual(sent, ["Leave with unsaved changes?", "Saved the board"], "the flush goes on once the body is cut off");
+  await act(async () => c.mock.timers.tick(10000));
+  assert.deepEqual(answer, { asked: false }, "with no notice.asked it settles as not asked");
+  m.done();
+});
+
+test("with no url only the newest outage info is kept, and it is dropped once a url is given", async (c) => {
+  c.mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date("2026-12-25T09:14:05Z") });
+  const s = server();
+  const m = await mount({ answers: false, events: [], url: null });
+  await act(async () => c.mock.timers.tick(60 * 1000));
+  await m.draw({ answers: true, events: [], url: null });
+  await m.draw({ answers: false, events: [], url: null });
+  await act(async () => c.mock.timers.tick(2 * 60 * 1000));
+  await m.draw({ answers: true, events: [], url: null });
+  await act(async () => {});
+  assert.deepEqual(titles(bell(m.box)), ["Info The board's server was not answering for 2m."], "the newest only");
+  assert.deepEqual(titles(toasts(m.box)), ["Info The board's server was not answering for 2m."]);
+  await m.draw({ answers: true, events: [], url: "/api/projects/garden/notices" });
+  assert.deepEqual(m.page.api.waiting, [], "dropped once a url is given");
+  assert.deepEqual(titles(toasts(m.box)), []);
+  assert.equal(s.calls, 0, "and never POSTed");
+  m.done();
+});
+
+test("notify() and ask() called after the page went away settle at once and send nothing", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  const api = m.page.api;
+  m.done();
+  assert.equal(await api.notify({ text: "Saved the board", meaning: "success" }), undefined);
+  assert.deepEqual(await api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }), { asked: false });
+  assert.equal(s.calls, 0);
+});
+
+test("a notice whose answer body stalls resolves with undefined after 10 seconds, counts as sent, and the next notice is still sent", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push(body.text);
+    if (sent.length === 1) return { ok: true, status: 200, json: () => new Promise(() => {}) };
+    return { ok: true, status: 200, json: async () => null };
+  };
+  const m = await mount({ answers: true, events: [] });
+  let first = "pending", second = "pending";
+  await act(async () => {
+    m.page.api.notify({ text: "Saved the board", meaning: "success" }).then((r) => (first = r));
+    m.page.api.notify({ text: "Moved a card", meaning: "info" }).then((r) => (second = r));
+  });
+  assert.deepEqual(sent, ["Saved the board"], "the body is still being read");
+  assert.equal(first, "pending");
+  await act(async () => c.mock.timers.tick(10000));
+  assert.equal(first, undefined, "sent, with no notice.shown");
+  assert.deepEqual(sent, ["Saved the board", "Moved a card"], "not sent again, and the queue goes on");
+  assert.equal(second, undefined);
+  m.done();
+});
+
+test("ask() with url \"\" settles as not asked and sends nothing", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [], url: "" });
+  const answer = await act(async () => m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }));
+  assert.deepEqual(answer, { asked: false });
+  assert.equal(s.calls, 0);
+  assert.equal(m.box.querySelector("dialog"), null);
   m.done();
 });
