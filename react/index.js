@@ -131,7 +131,8 @@ const placeNames = { center: "center", "top-center": "top center", "top-right": 
 // noClose marks the kit's own outage error, which has no Close; a Symbol, so no page can set it.
 const noClose = Symbol("no close");
 
-function Toast({ event, onLeave }) {
+// actions are the page's own buttons for this toast; a click runs the button's onClick and then closes the toast, as Close does, also when onClick throws.
+function Toast({ event, actions = [], onLeave }) {
   // The timer calls the onLeave of the latest render, so an app's onLeave over its own state sees the state as it is now.
   const onLeaveNow = useRef(onLeave);
   onLeaveNow.current = onLeave;
@@ -148,14 +149,16 @@ function Toast({ event, onLeave }) {
   }, [event.id, s, held]);
   return h("div", { className: "ui-toast", onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false),
     onFocus: () => setFocus(true), onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocus(false); } },
-  h(Notice, shownNotice(event, { onClose: event[noClose] ? undefined : leave, live: noticeLook(event.data.meaning) === "error" })));
+  h(Notice, shownNotice(event, { actions: actions.map((a) => ({ ...a, onClick: (ev) => { try { if (a.onClick) a.onClick(ev); } finally { leave(); } } })),
+    onClose: event[noClose] ? undefined : leave, live: noticeLook(event.data.meaning) === "error" })));
 }
 
 // Toasts draws the messages the server showed, as mankit/v5 notice.shown events, one stack per place word, in the order given.
 // Every place's stack is in the page from the start, empty, so a screen reader hears a toast as it arrives (polite; an error is an alert).
 // A toast leaves after its time; a standard stays until closed, and the kit's own outage error has no Close. Kind question is the Confirm dialog's and is not drawn here,
 // whatever its meaning: settings that give a question's kind to a message without a question payload lose it (mankit refuses such settings).
-export function Toasts({ events = [], onLeave, label = "Messages" }) {
+// actions are the page's buttons by trace id (a traceparent's 32 hex digits), drawn on the toast of the event with that trace; they never go over the wire.
+export function Toasts({ events = [], actions = {}, onLeave, label = "Messages" }) {
   const places = new Map(toastPlaces.map((p) => [p, []]));
   for (const e of events) {
     if (e.data.kind === "question") continue;
@@ -163,7 +166,10 @@ export function Toasts({ events = [], onLeave, label = "Messages" }) {
   }
   return h(Fragment, null, [...places].map(([place, list]) =>
     h("div", { key: place, className: "ui-toasts", "data-place": place, role: "region", "aria-live": "polite", "aria-label": label + ", " + placeNames[place] },
-      list.map((e) => h(Toast, { key: e.id, event: e, onLeave })))));
+      list.map((e) => {
+        const trace = traceOf(e.traceparent);
+        return h(Toast, { key: e.id, event: e, actions: trace && Object.hasOwn(actions, trace) ? actions[trace] : undefined, onLeave });
+      }))));
 }
 
 // NotificationCenter is the bell's one list of the messages the server showed (mankit/v5 notice-list's data), in the order given, which the contract makes newest first; no tabs.
@@ -191,7 +197,8 @@ const lasted = (ms) => {
 
 // Asked draws a page question the server asked (mankit/v5 notice.asked) as the kit's dialog at its place, one button per choice in the order given, and under them its details,
 // type, reason, detail, places and trace id, in the closed Technical details a Notice has, so the dialog's focus lands on a choice; Escape closes it with no choice.
-// page is ask()'s page-side options: name puts "Type <name> to go ahead" above the choices, where it takes the focus, and keeps every choice but cancel off until it matches;
+// page is ask()'s page-side options: name puts "Type <name> to go ahead" above the choices, where it takes the focus, and keeps every choice but cancel off until it matches
+// (with no cancel among the choices, only Escape closes it before then);
 // remember puts a box with that label under the choices, and onPick gets whether it was ticked.
 function Asked({ id, event, page = {}, onPick }) {
   const d = event.data;
@@ -217,6 +224,8 @@ function Asked({ id, event, page = {}, onPick }) {
       technicalDetails(noticeFacts({ details: d.details, traceparent: event.traceparent }))));
 }
 
+// keptMost bounds kept: past it the oldest message's actions are dropped, for messages whose toast never leaves (one never shown, or a page with no onLeave).
+const keptMost = 50;
 // askWait is how long ask() waits, once the module took the question, for the notice.asked that draws it; past it the question settles as not asked.
 const askWait = 10000;
 // retryFirst and retryMost are the waits of the retry of a lost message while the server answers: 2 s, doubling to 16 s, then 30 s (D69).
@@ -234,6 +243,9 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   const down = useRef(answers ? null : new Date());
   const queue = useRef([]);
   const asks = useRef(new Map());
+  // kept is notify()'s actions by trace id, held in the page until the toast with that trace leaves, one of them is clicked, the module refuses the message,
+  // or keptMost newer messages with actions push it out.
+  const kept = useRef(new Map());
   const flushing = useRef(false);
   const again = useRef(false);
   const retry = useRef(null);
@@ -317,7 +329,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
               redraw();
             }, askWait);
           }
-        } else if (r.refused) w.reject(r.refused);
+        } else if (r.refused) { kept.current.delete(traceOf(w.trace)); w.reject(r.refused); }
         else w.resolve();
         redraw();
       }
@@ -364,8 +376,14 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
     };
   }, []);
 
-  const notify = (notice) => new Promise((resolve, reject) => {
-    queue.current.push({ body: { text: notice.text, meaning: notice.meaning, details: notice.details }, trace: newTrace(), time: new Date().toISOString(), resolve, reject });
+  const notify = (notice, { actions } = {}) => new Promise((resolve, reject) => {
+    const trace = newTrace();
+    if (actions && actions.length) {
+      kept.current.set(traceOf(trace), actions);
+      // A Map keeps its insertion order, so its first key is the oldest.
+      if (kept.current.size > keptMost) kept.current.delete(kept.current.keys().next().value);
+    }
+    queue.current.push({ body: { text: notice.text, meaning: notice.meaning, details: notice.details }, trace, time: new Date().toISOString(), resolve, reject });
     redraw();
     if (now.current) flush();
   });
@@ -395,7 +413,15 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
     if (leaveNow.current) leaveNow.current(question[1]);
   };
   const id = useId();
-  const toasts = h(Fragment, null, h(Toasts, { events: [...events, ...outage], onLeave, label }),
+  // A toast that leaves drops its kept actions; with no onLeave a toast never leaves, so they stay until a click or keptMost drops them.
+  const leaveToast = onLeave ? (e) => { kept.current.delete(traceOf(e.traceparent)); redraw(); if (leaveNow.current) leaveNow.current(e); } : undefined;
+  // The first click on one of a trace's actions drops them all before it runs, so it runs once: a twin toast on the same trace loses them, and a second click does nothing.
+  const actions = Object.fromEntries([...kept.current].map(([trace, list]) => [trace, list.map((a) => ({ ...a, onClick: (ev) => {
+    if (!kept.current.delete(trace)) return;
+    redraw();
+    if (a.onClick) a.onClick(ev);
+  } }))]));
+  const toasts = h(Fragment, null, h(Toasts, { events: [...events, ...outage], actions, onLeave: leaveToast, label }),
     question ? h(Asked, { key: question[0], id: id + "ask", event: question[1], page, onPick: pick }) : null);
   return { notify, ask, waiting, toasts };
 }
