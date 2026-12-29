@@ -260,7 +260,9 @@ const retryFirst = 2000, retryMost = 30000;
 // While the server does not answer, notify() waits in the bell (waiting) and is sent once it answers;
 // a message whose POST does not reach the server goes back to wait, and only a refusal rejects it. ask() is not asked then; toasts shows the kit's outage error, which stays until the server answers.
 // Once it answers again, one info message is sent with from, to and how long in its Technical details, so the server logs the outage.
-// url null or "" is none: nothing is POSTed, so notify() resolves with nothing and ask() is not asked, and the outage info is shown only here, as a toast and in waiting.
+// url left out (or undefined) is the default, /api/notices; only null or "" is none: nothing is POSTed, so notify() resolves with nothing and ask() is not asked,
+// and the outage info is shown only here, as a toast and in waiting, the newest only, until a url is given.
+// notify() and ask() after the page went away settle at once, as nothing is sent then.
 export function useNotices({ answers, events = [], onLeave, name = "app", url = "/api/notices", label }) {
   const [, setTick] = useState(0);
   const redraw = () => setTick((n) => n + 1);
@@ -271,7 +273,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   // kept is notify()'s actions by trace id, held in the page until the toast with that trace leaves, one of them is clicked, the module refuses the message,
   // or keptMost newer messages with actions push it out.
   const kept = useRef(new Map());
-  // local is the kit's own outage info shown with no url, never sent: each as a notice.shown, with whether its toast is still up.
+  // local is the kit's own outage info shown with no url, never sent: the newest only, as a notice.shown, with whether its toast is still up; dropped once a url is given.
   const local = useRef([]);
   const flushing = useRef(false);
   const again = useRef(false);
@@ -286,18 +288,19 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   seen.current = events;
 
   // post sends one body to to; it answers sent, with the notice.shown the module answers, refused (with an Error of the problem) or lost, when no answer came, or none within ms when given.
+  // ms covers the answer's body too, so a body that stalls is cut off and read as none.
   const post = async (to, body, trace, ms) => {
     const ctrl = ms ? new AbortController() : null;
     const timer = ms ? setTimeout(() => ctrl.abort(), ms) : null;
-    let res;
+    let res, answer;
     try {
       res = await fetch(to, { method: "POST", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json", traceparent: trace }, body: JSON.stringify(body), signal: ctrl ? ctrl.signal : undefined });
+      answer = await res.json().catch(() => null);
     } catch {
       return { lost: true };
     } finally {
       clearTimeout(timer);
     }
-    const answer = await res.json().catch(() => null);
     if (!res.ok) return { refused: new Error(problemOf(res, answer)) };
     return { shown: answer && answer.kind === "NoticeShown" ? answer.data : undefined };
   };
@@ -384,12 +387,15 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
       const body = { text: "The " + name + "'s server was not answering for " + long + ".", meaning: "info",
         details: { type: "not_answering", detail: "From " + from.toISOString() + " to " + to.toISOString() + ", " + long + "." } };
       if (url) queue.current.push({ quiet: true, url, trace: newTrace(), resolve() {}, reject() {}, body });
-      else local.current.push({ up: true, event: { id: "outage-info-" + to.getTime(), time: to.toISOString(), traceparent: "", type: "page.notice.local", subject: "notice",
-        data: { ...body, kind: "toast", place: "bottom-right", time: "10s" } } });
+      else local.current = [{ up: true, event: { id: "outage-info-" + to.getTime(), time: to.toISOString(), traceparent: "", type: "page.notice.local", subject: "notice",
+        data: { ...body, kind: "toast", place: "bottom-right", time: "10s" } } }];
       redraw();
     }
     flush();
   }, [answers]);
+  useEffect(() => {
+    if (url && local.current.length) { local.current = []; redraw(); }
+  }, [url]);
   // A question the module asked waits for the person, with no time limit.
   useEffect(() => {
     for (const [trace, a] of asks.current) if (events.some((e) => isAsked(e, trace))) clearTimeout(a.timer);
@@ -407,9 +413,9 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
     };
   }, []);
 
-  // notify resolves with the notice.shown the module answers, or with nothing when nothing was sent: no url, the page went away, or an answer with none.
+  // notify resolves with the notice.shown the module answers, or with nothing when nothing was sent: no url, the page went away (before or since the call), or an answer with none.
   const notify = (notice, { actions } = {}) => new Promise((resolve, reject) => {
-    if (!url) { resolve(undefined); return; }
+    if (!url || gone.current) { resolve(undefined); return; }
     const trace = newTrace();
     if (actions && actions.length) {
       kept.current.set(traceOf(trace), actions);
@@ -422,7 +428,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   });
   // page is the dialog's own options (remember, name, cancel, what), and variants each choice's variant; they stay in the page and are never sent.
   const ask = (question, page = {}) => {
-    if (!now.current || !url) return Promise.resolve({ asked: false });
+    if (!now.current || !url || gone.current) return Promise.resolve({ asked: false });
     const trace = newTrace();
     return new Promise((resolve) => {
       // A map with no prototype, so a value such as "toString" finds no variant it was not given.

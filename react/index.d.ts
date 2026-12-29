@@ -62,14 +62,14 @@ export interface UseNoticesProps {
   events?: NoticeShown[]; onLeave?: (event: NoticeShown) => void; label?: string;
   /** The product's word in the outage message, "The <name>'s server is not answering."; default app. */
   name?: string;
-  /** The notice module's route; default /api/notices. Each message and question is posted to the url it was queued with, also when the page has moved on since.
-   * null or "" is none: nothing is POSTed, notify() resolves with undefined, ask() settles asked false, and the kit's info after an outage is shown only in the page,
-   * as a toast and in waiting. */
+  /** The notice module's route; left out or undefined, it is the default /api/notices. Each message and question is posted to the url it was queued with, also when the page has moved on since.
+   * Only null or "" is none: nothing is POSTed, notify() resolves with undefined, ask() settles asked false, and the kit's info after an outage is shown only in the page,
+   * as a toast and in waiting, the newest only, until a url is given. */
   url?: string | null;
 }
 export interface Notices {
   /** Sends the notice to the module; it shows as the notice.shown that comes back. Waits in the bell while the server does not answer.
-   * Resolves with the notice.shown the module answers (its trace and id), or undefined when nothing was sent: no url, the page went away first, or an answer with no notice.shown.
+   * Resolves with the notice.shown the module answers (its trace and id), or undefined when nothing was sent: no url, the page went away (also before the call), or an answer with no notice.shown.
    * Rejects only when the module refuses it. */
   notify(notice: PageNotice, options?: NotifyOptions): Promise<NoticeShown | undefined>;
   /** Sends the question after the messages already waiting; once picked, onLeave gets its notice.asked. */
