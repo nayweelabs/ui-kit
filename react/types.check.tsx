@@ -1,5 +1,5 @@
 // Compiles only if the types in index.d.ts fit the way an app uses the wrappers.
-import { Shell, Section, PrList, Products, Pill, Count, Field, Dialog, ConfirmForm, ConfirmSettings, resolveConfirm, Locations, License, LicenseAdd, ConfigEditor, YamlEditor, EventsConsole, LicenseFeatures, Light, RulesPanel, RuleForm, type Rule, type RuleSaved, type RuleDeleted, type PR, type Product } from "./index";
+import { Shell, Section, PrList, Products, Pill, Count, Field, Dialog, ConfirmForm, ConfirmSettings, resolveConfirm, Locations, License, LicenseAdd, ConfigEditor, YamlEditor, EventsConsole, Notice, Toasts, NotificationCenter, useNotices, LicenseFeatures, Light, RulesPanel, RuleForm, type Rule, type RuleSaved, type RuleDeleted, type PR, type Product } from "./index";
 
 const prs: PR[] = [{ repo: "checkman", number: "5", title: "chore: close the accepted review cards", review: { tone: "accent", label: "your review" }, ci: { tone: "good", label: "CI passing" } }];
 const products: Product[] = [{ name: "hubman", href: "/p/hubman", focus: true, facts: [{ label: "Installed", tone: "good", num: { text: "v0.7.0" }, text: "current" }] }];
@@ -24,6 +24,9 @@ export const page = (
     <ConfigEditor problem="config.yaml line 4: the key port is written twice" />
     <YamlEditor title="Bed" name="bed.yaml" text="plant: fern\n" readOnly note="Shown read only." />
     <YamlEditor title="Bed" name="bed.yaml" text="plant: fern\n" kind="example/garden/v1:Bed" form={false} values={(path) => (path[0] === "colour" ? [{ value: "moss", label: "Moss", swatch: "#4a7a3a", doc: "A soft green" }] : undefined)} onDirty={(dirty: boolean) => void dirty} onSave={async (text, replaces) => (text === replaces ? undefined : { errors: [{ detail: "plant must be fern or moss", at: [{ line: 1 }] }] })} onReload={() => ({ text: "plant: moss\n" })} />
+    <Notice meaning="error" title="Could not save the board" details={{ detail: "column Review has no name", at: [{ file: "manifest.json", line: 12 }] }} traceparent="00-aa-bb-01" actions={[{ label: "Try again", size: "sm" }]} onClose={() => {}} />
+    <Toasts events={[{ id: "e1", time: "2026-12-18T09:14:05Z", traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", type: "shop.notice.shown", subject: "notice", data: { text: "Arranged 6 boxes", meaning: "success", kind: "toast" as const, place: "bottom-right", time: "10s" } }]} onLeave={(e) => void e.id} />
+    <NotificationCenter events={[{ id: "e1", time: "2026-12-18T09:14:05Z", traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", type: "shop.notice.shown", subject: "notice", data: { text: "Arranged 6 boxes", meaning: "success", kind: "toast" as const, place: "bottom-right", time: "10s" } }]} empty={{ title: "Nothing yet." }} />
     <EventsConsole />
     <RulesPanel />
     <RuleForm />
@@ -32,6 +35,8 @@ export const page = (
     <EventsConsole subjectAction={(row) => (row.subject === "garden" ? () => void row.raw : undefined)} />
     <EventsConsole subjectAction={(row) => ({ run: () => void row.raw, label: `Select ${row.subject} on the board` })} />
     <EventsConsole subjectAction={() => ({ run: () => {}, label: "Select Payments on the board", text: "Payments", title: "garden" })} sources={{ events: (on) => { on.open(); return () => {}; } }} />
+    <EventsConsole eventsHistoryUrl="/api/events/history" logsHistoryUrl="" fetchPage={(url) => fetch(url)} />
+    <EventsConsole fetchPage={(url, init) => fetch(url, { signal: init?.signal })} />
     <EventsConsole eventsUrl="/api/events?replay=50" logsUrl="/api/logs?level=info" tab="logs" locked={{ events: true, logs: "Logs in the page come with Pro and Enterprise." }} keep={200} countEvery={1000} names={["log"]} open={(url) => new EventSource(url)} />
     <LicenseFeatures switches />
     <LicenseFeatures switches={{ onSwitched: () => {} }} />
@@ -41,3 +46,9 @@ export const page = (
     <Light id="gh" tone="good" icon="github" label="GitHub" details={[{ label: "Account", value: "bot" }]} actions={[{ label: "Enter a new token…", opens: "d" }, { label: "Disconnect", variant: "danger", confirm: { text: "Removes it.", label: "Disconnect now", onConfirm: () => {} } }]} />
   </Shell>
 );
+
+export function NoticePage() {
+  const n = useNotices({ answers: false, events: [], name: "board" });
+  const leave = async () => { const a = await n.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }); if (a.asked) return a.value; void n.notify({ text: "Saved", meaning: "success" }); return null; };
+  return <div onClick={leave}>{n.toasts}<NotificationCenter events={n.waiting} /></div>;
+}

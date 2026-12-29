@@ -8,6 +8,8 @@
 {{- else if eq . "alert"}}<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8l6.6 11.6H1.4z" stroke-width="1.4"/><path d="M8 6.2v3.4M8 11.4v.2" stroke-width="1.6"/></svg>
 {{- else if eq . "check"}}<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.3" stroke-width="1.4"/><path d="M5.2 8.2l1.9 1.9 3.8-4" stroke-width="1.5"/></svg>
 {{- else if eq . "info"}}<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="8" cy="8" r="6.3" stroke-width="1.4"/><path d="M8 7.2v4M8 4.8v.2" stroke-width="1.6"/></svg>
+{{- else if eq . "question"}}<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.3" stroke-width="1.4"/><path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.3M8 11.4v.2" stroke-width="1.5"/></svg>
+{{- else if eq . "error"}}<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="8" cy="8" r="6.3" stroke-width="1.4"/><path d="M8 4.6v4M8 11.2v.2" stroke-width="1.6"/></svg>
 {{- else if eq . "theme"}}<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 2.4a5.6 5.6 0 0 1 0 11.2z" fill="currentColor"/></svg>
 {{- else if eq . "chevron"}}<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>
 {{- else if eq . "refresh"}}<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1"/><path d="M13.5 2.5v3h-3"/></svg>
@@ -62,7 +64,16 @@
 {{- end}}
 
 {{define "ui/notice" -}}
-<div class="ui-box" data-tone="{{orDefault "info" .Tone}}" role="status">{{if eq .Tone "good"}}{{template "ui/icon" "check"}}{{else if eq .Tone "warn"}}{{template "ui/icon" "alert"}}{{else}}{{template "ui/icon" "info"}}{{end}}<b class="ui-box-title">{{.Title}}</b>{{if or .Text .Link}}<p>{{.Text}}{{with .Link}} <a href="{{.Href}}"{{ext .Href}}>{{.Label}}</a>{{end}}</p>{{end}}</div>
+{{- if .Meaning -}}
+<div class="ui-box ui-notice" data-meaning="{{.Look}}" role="{{if eq .Look "error"}}alert{{else}}status{{end}}">{{if eq .Look "question"}}{{template "ui/icon" "question"}}{{else if eq .Look "success"}}{{template "ui/icon" "check"}}{{else if eq .Look "info"}}{{template "ui/icon" "info"}}{{else if eq .Look "error"}}{{template "ui/icon" "error"}}{{else}}{{template "ui/icon" "alert"}}{{end}}<b class="ui-box-title"><span class="ui-notice-word">{{.Word}}</span> {{.Title}}</b>
+{{- else -}}
+<div class="ui-box" data-tone="{{orDefault "info" .Tone}}" role="status">{{if eq .Tone "good"}}{{template "ui/icon" "check"}}{{else if eq .Tone "warn"}}{{template "ui/icon" "alert"}}{{else}}{{template "ui/icon" "info"}}{{end}}<b class="ui-box-title">{{.Title}}</b>
+{{- end -}}
+{{if or .Text .Link}}<p>{{.Text}}{{with .Link}} <a href="{{.Href}}"{{ext .Href}}>{{.Label}}</a>{{end}}</p>{{end}}
+{{- with .Actions}}<div class="ui-notice-acts">{{range .}}{{template "ui/button" .}}{{end}}</div>{{end}}
+{{- with .Facts}}<details class="ui-notice-details"><summary>Technical details</summary><dl class="ui-notice-facts">{{range .}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>{{end}}</dl><button class="ui-btn" type="button" data-size="sm" data-ui-copy="{{$.Copy}}">Copy</button></details>{{end}}
+{{- if .Close}}<button class="ui-notice-close" type="button" aria-label="Close" data-ui-close>{{template "ui/icon" "close"}}</button>{{end -}}
+</div>
 {{- end}}
 
 {{define "ui/empty" -}}
