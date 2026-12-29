@@ -61,4 +61,20 @@ test("a toast and the bell list draw the shownAs of a notice.shown", () => {
   const bell = render(h(NotificationCenter, { events: [e] }));
   assert.equal(bell.includes('data-meaning="error"'), true);
   assert.equal(bell.includes("<dt>Meaning</dt><dd>celebration</dd>"), true);
+  assert.equal(/class="ui-count"[^>]*data-tone="bad"|data-tone="bad"[^>]*class="ui-count"/.test(bell), true, "the bell count is bad for an error shown as");
+  const plain = render(h(NotificationCenter, { events: [{ ...e, data: { ...e.data, shownAs: undefined } }] }));
+  assert.equal(plain.includes('data-tone="bad"'), false, "no shownAs: a warning, so the bell count is not bad");
+});
+
+test("a word that is a property of every object is an unknown word, drawn as a warning", () => {
+  const html = render(h(Notice, { meaning: "constructor", title: "Board saved" }));
+  assert.equal(html.includes('data-meaning="warning"'), true);
+  assert.equal(html.includes("<dt>Meaning</dt><dd>constructor</dd>"), true);
+  assert.equal(render(h(Notice, { meaning: "celebration", shownAs: "toString", title: "Board saved" })).includes('data-meaning="warning"'), true);
+});
+
+test("a known meaning with a different shownAs is drawn as its own, with no Meaning line", () => {
+  const html = render(h(Notice, { meaning: "success", shownAs: "error", title: "Board saved", details: { detail: "3 cards written" } }));
+  assert.equal(html.includes('data-meaning="success"'), true);
+  assert.equal(html.includes("<dt>Meaning</dt>"), false);
 });
