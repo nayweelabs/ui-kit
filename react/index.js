@@ -364,7 +364,9 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
           const trace = traceOf(w.trace);
           // The notice.asked may come on the stream before the POST's answer: then it is drawn already and waits for the person, with no timer, also when its POST is then lost.
           const shown = seen.current.some((e) => isAsked(e, trace));
-          if (r.refused || (r.lost && !shown)) settle(trace, { asked: false });
+          // A refusal hands on its code and status; a lost or timed-out POST has neither.
+          if (r.refused) settle(trace, r.refused.code === undefined ? { asked: false, status: r.refused.status } : { asked: false, code: r.refused.code, status: r.refused.status });
+          else if (r.lost && !shown) settle(trace, { asked: false });
           else if (asks.current.has(trace) && !shown) {
             asks.current.get(trace).timer = setTimeout(() => {
               if (seen.current.some((e) => isAsked(e, trace))) return;

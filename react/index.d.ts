@@ -45,8 +45,9 @@ export interface NotifyOptions { actions?: ButtonProps[] }
 /** contracts mankit/v5 notice-send: a page question with its own choices. A choice's variant is page-side, never sent: danger draws its button red wherever it sits, and the last choice is primary unless it is the danger one;
  * the last choice stays the one Enter in the name box picks. Choice values must be unique: one value has one variant. */
 export interface PageQuestion { text: string; details?: NoticeDetails; choices: { value: string; label: string; variant?: "danger" }[] }
-/** What ask() settles with: the chosen value (null when closed with Escape), or asked false when it was not asked: the server did not answer, refused, sent no notice.asked in time (up to about 20 s: 10 s for the POST and its answer, then 10 s for the notice.asked), or the page went away; so a changed draft stays. */
-export type PageAnswer = { asked: true; value: string | null; remember?: boolean } | { asked: false };
+/** What ask() settles with: the chosen value (null when closed with Escape), or asked false when it was not asked: the server did not answer, refused, sent no notice.asked in time (up to about 20 s: 10 s for the POST and its answer, then 10 s for the notice.asked), or the page went away; so a changed draft stays.
+ * code (the problem's type, left out with no problem body) and status (the HTTP status) are set only when the module refused the question. */
+export type PageAnswer = { asked: true; value: string | null; remember?: boolean } | { asked: false; code?: string; status?: number };
 /** ask()'s page-side options, never sent: remember is the label of a box under the choices, whose state comes back as the answer's remember (false on Escape);
  * name is the text to type before any choice but cancel, the value of the choice that cancels, goes on; the name box takes the dialog's focus.
  * A name with no cancel, or a cancel that is none of the choices' values, keeps every choice off until the name matches, so only Escape closes it before then.

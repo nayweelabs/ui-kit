@@ -882,6 +882,32 @@ test("a question the module refuses is not asked", async () => {
   s.refuse = true;
   const m = await mount({ answers: true, events: [] });
   const answer = await act(async () => m.page.api.ask({ text: "Pick one", choices: [{ value: "a", label: "A" }, { value: "a", label: "A again" }] }));
+  assert.equal(answer.asked, false);
+  m.done();
+});
+
+test("a refused ask() settles not asked with the problem's type as its code, and the HTTP status", async () => {
+  const s = server();
+  s.refuse = true;
+  const m = await mount({ answers: true, events: [] });
+  const answer = await act(async () => m.page.api.ask({ text: "Pick one", choices: [{ value: "a", label: "A" }, { value: "a", label: "A again" }] }));
+  assert.deepEqual(answer, { asked: false, code: "refused", status: 400 });
+  m.done();
+});
+
+test("a refused ask() with no problem body settles not asked with the status only", async () => {
+  globalThis.fetch = async () => ({ ok: false, status: 404, statusText: "Not Found", json: async () => { throw new SyntaxError("Unexpected token <"); } });
+  const m = await mount({ answers: true, events: [] });
+  const answer = await act(async () => m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }));
+  assert.deepEqual(answer, { asked: false, status: 404 });
+  m.done();
+});
+
+test("a lost ask() settles not asked with no code and no status", async () => {
+  const s = server();
+  s.lost.push(Promise.resolve());
+  const m = await mount({ answers: true, events: [] });
+  const answer = await act(async () => m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }));
   assert.deepEqual(answer, { asked: false });
   m.done();
 });
