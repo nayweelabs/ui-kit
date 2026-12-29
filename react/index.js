@@ -201,7 +201,7 @@ const lasted = (ms) => {
 // (with no cancel among the choices, only Escape closes it before then);
 // remember puts a box with that label under the choices, and onPick gets whether it was ticked; what is the exact change, a line under the question.
 // variants is each choice's page-side variant by value: a danger choice is drawn red, and the last choice, primary unless it is danger, stays the one Enter in the name box picks.
-function Asked({ id, event, page = {}, variants = {}, onPick }) {
+function Asked({ id, event, page = {}, variants = Object.create(null), onPick }) {
   const d = event.data;
   const choices = d.choices || [];
   const [typed, setTyped] = useState("");
@@ -227,7 +227,7 @@ function Asked({ id, event, page = {}, variants = {}, onPick }) {
     // Enter on a choice presses it here, so every browser presses it once and only when the guard let it through.
     if (e.key === "Enter" && e.target.tagName === "BUTTON") { e.preventDefault(); e.target.click(); }
   };
-  // Enter in the name box picks the primary choice, as a form's confirm button would, once the name matches.
+  // Enter in the name box picks the last choice, as a form's confirm button would, once the name matches; it is primary unless it is danger.
   const enter = (e) => {
     if (e.key !== "Enter") return;
     e.preventDefault();
@@ -256,9 +256,11 @@ const retryFirst = 2000, retryMost = 30000;
 
 // useNotices lets a page tell its own messages through mankit's notice module (POST url, mankit/v5 notice-send), so the page holds no map or defaults (D458-D460).
 // answers is the product's own word on whether its server answers, as its status dot shows it. events are the product's notice.shown and notice.asked events, as given to Toasts.
-// Every message and question goes through one queue, sent in order. While the server does not answer, notify() waits in the bell (waiting) and is sent once it answers;
+// Every message and question goes through one queue, sent in order, each to the url it was queued with, so a message queued before the page moved on never goes to its new url.
+// While the server does not answer, notify() waits in the bell (waiting) and is sent once it answers;
 // a message whose POST does not reach the server goes back to wait, and only a refusal rejects it. ask() is not asked then; toasts shows the kit's outage error, which stays until the server answers.
 // Once it answers again, one info message is sent with from, to and how long in its Technical details, so the server logs the outage.
+// url null or "" is none: nothing is POSTed, so notify() resolves with nothing and ask() is not asked, and the outage info is shown only here, as a toast and in waiting.
 export function useNotices({ answers, events = [], onLeave, name = "app", url = "/api/notices", label }) {
   const [, setTick] = useState(0);
   const redraw = () => setTick((n) => n + 1);
@@ -269,6 +271,8 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   // kept is notify()'s actions by trace id, held in the page until the toast with that trace leaves, one of them is clicked, the module refuses the message,
   // or keptMost newer messages with actions push it out.
   const kept = useRef(new Map());
+  // local is the kit's own outage info shown with no url, never sent: each as a notice.shown, with whether its toast is still up.
+  const local = useRef([]);
   const flushing = useRef(false);
   const again = useRef(false);
   const retry = useRef(null);
@@ -281,20 +285,21 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   const seen = useRef(events);
   seen.current = events;
 
-  // post sends one body; it answers sent, refused (with an Error of the problem) or lost, when no answer came, or none within ms when given.
-  const post = async (body, trace, ms) => {
+  // post sends one body to to; it answers sent, with the notice.shown the module answers, refused (with an Error of the problem) or lost, when no answer came, or none within ms when given.
+  const post = async (to, body, trace, ms) => {
     const ctrl = ms ? new AbortController() : null;
     const timer = ms ? setTimeout(() => ctrl.abort(), ms) : null;
     let res;
     try {
-      res = await fetch(url, { method: "POST", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json", traceparent: trace }, body: JSON.stringify(body), signal: ctrl ? ctrl.signal : undefined });
+      res = await fetch(to, { method: "POST", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json", traceparent: trace }, body: JSON.stringify(body), signal: ctrl ? ctrl.signal : undefined });
     } catch {
       return { lost: true };
     } finally {
       clearTimeout(timer);
     }
-    if (!res.ok) return { refused: new Error(problemOf(res, await res.json().catch(() => null))) };
-    return {};
+    const answer = await res.json().catch(() => null);
+    if (!res.ok) return { refused: new Error(problemOf(res, answer)) };
+    return { shown: answer && answer.kind === "NoticeShown" ? answer.data : undefined };
   };
   const settle = (trace, answer) => {
     const a = asks.current.get(trace);
@@ -321,7 +326,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
       while (queue.current.length && now.current && !gone.current) {
         const w = queue.current[0];
         // A question's POST that does not answer within askWait is lost, so ask() settles as not asked.
-        const r = await post(w.body, w.trace, w.ask ? askWait : 0);
+        const r = await post(w.url, w.body, w.trace, w.ask ? askWait : 0);
         if (r.lost && !w.ask) {
           // A lost answer may mean the server got the POST, so the resend can show the message twice; accepted, as losing a message is worse.
           // The questions behind it are not held over (D460): they settle as not asked.
@@ -353,7 +358,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
             }, askWait);
           }
         } else if (r.refused) { kept.current.delete(traceOf(w.trace)); w.reject(r.refused); }
-        else w.resolve();
+        else w.resolve(r.shown);
         redraw();
       }
     } while (again.current && now.current && !gone.current);
@@ -376,8 +381,11 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
     if (down.current) {
       const from = down.current, to = new Date(), long = lasted(to - from);
       down.current = null;
-      queue.current.push({ quiet: true, trace: newTrace(), resolve() {}, reject() {}, body: { text: "The " + name + "'s server was not answering for " + long + ".", meaning: "info",
-        details: { type: "not_answering", detail: "From " + from.toISOString() + " to " + to.toISOString() + ", " + long + "." } } });
+      const body = { text: "The " + name + "'s server was not answering for " + long + ".", meaning: "info",
+        details: { type: "not_answering", detail: "From " + from.toISOString() + " to " + to.toISOString() + ", " + long + "." } };
+      if (url) queue.current.push({ quiet: true, url, trace: newTrace(), resolve() {}, reject() {}, body });
+      else local.current.push({ up: true, event: { id: "outage-info-" + to.getTime(), time: to.toISOString(), traceparent: "", type: "page.notice.local", subject: "notice",
+        data: { ...body, kind: "toast", place: "bottom-right", time: "10s" } } });
       redraw();
     }
     flush();
@@ -399,33 +407,35 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
     };
   }, []);
 
+  // notify resolves with the notice.shown the module answers, or with nothing when nothing was sent: no url, the page went away, or an answer with none.
   const notify = (notice, { actions } = {}) => new Promise((resolve, reject) => {
+    if (!url) { resolve(undefined); return; }
     const trace = newTrace();
     if (actions && actions.length) {
       kept.current.set(traceOf(trace), actions);
       // A Map keeps its insertion order, so its first key is the oldest.
       if (kept.current.size > keptMost) kept.current.delete(kept.current.keys().next().value);
     }
-    queue.current.push({ body: { text: notice.text, meaning: notice.meaning, details: notice.details }, trace, time: new Date().toISOString(), resolve, reject });
+    queue.current.push({ url, body: { text: notice.text, meaning: notice.meaning, details: notice.details }, trace, time: new Date().toISOString(), resolve, reject });
     redraw();
     if (now.current) flush();
   });
   // page is the dialog's own options (remember, name, cancel, what), and variants each choice's variant; they stay in the page and are never sent.
   const ask = (question, page = {}) => {
-    if (!now.current) return Promise.resolve({ asked: false });
+    if (!now.current || !url) return Promise.resolve({ asked: false });
     const trace = newTrace();
     return new Promise((resolve) => {
       // A map with no prototype, so a value such as "toString" finds no variant it was not given.
       const variants = Object.assign(Object.create(null), Object.fromEntries((question.choices || []).filter((c) => c.variant === "danger").map((c) => [c.value, c.variant])));
       asks.current.set(traceOf(trace), { resolve, page, variants });
-      queue.current.push({ ask: true, quiet: true, trace, body: { text: question.text, meaning: "question", details: question.details, choices: question.choices && question.choices.map(({ value, label }) => ({ value, label })) } });
+      queue.current.push({ ask: true, quiet: true, url, trace, body: { text: question.text, meaning: "question", details: question.details, choices: question.choices && question.choices.map(({ value, label }) => ({ value, label })) } });
       flush();
     });
   };
 
-  // waiting is the messages not sent yet, as notice entries for the bell, newest first; each keeps the trace it is sent with.
-  const waiting = queue.current.filter((w) => !w.quiet).map((w) => ({ id: "waiting-" + traceOf(w.trace), time: w.time, traceparent: w.trace, type: "page.notice.waiting", subject: "notice",
-    data: { text: w.body.text, meaning: w.body.meaning, details: w.body.details } })).reverse();
+  // waiting is the messages not sent yet, as notice entries for the bell, newest first; each keeps the trace it is sent with. After them, newest first, the outage info shown with no url.
+  const waiting = [...queue.current.filter((w) => !w.quiet).map((w) => ({ id: "waiting-" + traceOf(w.trace), time: w.time, traceparent: w.trace, type: "page.notice.waiting", subject: "notice",
+    data: { text: w.body.text, meaning: w.body.meaning, details: w.body.details } })).reverse(), ...local.current.map((l) => l.event).reverse()];
   // The outage error has no Close: it stays until the server answers (D460).
   const outage = down.current ? [{ id: "outage-" + down.current.getTime(), time: down.current.toISOString(), traceparent: "", type: "page.notice.outage", subject: "notice", [noClose]: true,
     data: { text: "The " + name + "'s server is not answering. Changes wait until it's back.", meaning: "error", kind: "standard", place: "bottom-right" } }] : [];
@@ -440,13 +450,21 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   const id = useId();
   // A toast that leaves drops its kept actions; with no onLeave a toast never leaves, so they stay until a click or keptMost drops them.
   const leaveToast = onLeave ? (e) => { kept.current.delete(traceOf(e.traceparent)); redraw(); if (leaveNow.current) leaveNow.current(e); } : undefined;
+  // The outage info shown with no url leaves its toast by itself and stays in waiting; the page's onLeave never gets it, as it is none of the page's events.
+  const shownHere = local.current.filter((l) => l.up).map((l) => l.event);
+  const leaveHere = (e) => {
+    const l = local.current.find((x) => x.event === e);
+    if (!l) { if (leaveToast) leaveToast(e); return; }
+    l.up = false;
+    redraw();
+  };
   // The first click on one of a trace's actions drops them all before it runs, so it runs once: a twin toast on the same trace loses them, and a second click does nothing.
   const actions = Object.fromEntries([...kept.current].map(([trace, list]) => [trace, list.map((a) => ({ ...a, onClick: (ev) => {
     if (!kept.current.delete(trace)) return;
     redraw();
     if (a.onClick) a.onClick(ev);
   } }))]));
-  const toasts = h(Fragment, null, h(Toasts, { events: [...events, ...outage], actions, onLeave: leaveToast, label }),
+  const toasts = h(Fragment, null, h(Toasts, { events: [...events, ...shownHere, ...outage], actions, onLeave: shownHere.length ? leaveHere : leaveToast, label }),
     question ? h(Asked, { key: question[0], id: id + "ask", event: question[1], page, variants, onPick: pick }) : null);
   return { notify, ask, waiting, toasts };
 }

@@ -48,3 +48,9 @@ export function NoticePage() {
   const leave = async () => { const a = await n.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }); if (a.asked) return a.value; const d = await n.ask({ text: "Delete design garden?", choices: [{ value: "cancel", label: "Cancel" }, { value: "delete", label: "Delete" }] }, { remember: "Remember my answer", name: "garden", cancel: "cancel", what: "Deletes the design garden and its 12 views." }); if (d.asked && d.remember) return d.value; void n.notify({ text: "Saved", meaning: "success" }); void n.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo", onClick: () => {} }, { label: "Keep" }] }); return null; };
   return <div onClick={leave}>{n.toasts}<NotificationCenter events={n.waiting} /></div>;
 }
+
+export function NoticeAnswerPage() {
+  const n = useNotices({ answers: true, events: [], url: null });
+  const undo = async () => { const shown = await n.notify({ text: "Arranged 6 boxes", meaning: "success" }); const trace: string | undefined = shown?.traceparent; const id: string | undefined = shown && shown.id; return [trace, id]; };
+  return <div onClick={undo}>{n.toasts}</div>;
+}
