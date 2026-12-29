@@ -199,13 +199,33 @@ const lasted = (ms) => {
 // type, reason, detail, places and trace id, in the closed Technical details a Notice has, so the dialog's focus lands on a choice; Escape closes it with no choice.
 // page is ask()'s page-side options: name puts "Type <name> to go ahead" above the choices, where it takes the focus, and keeps every choice but cancel off until it matches
 // (with no cancel among the choices, only Escape closes it before then);
-// remember puts a box with that label under the choices, and onPick gets whether it was ticked.
+// remember puts a box with that label under the choices, and onPick gets whether it was ticked; what is the exact change, a line under the question.
 function Asked({ id, event, page = {}, onPick }) {
   const d = event.data;
   const choices = d.choices || [];
   const [typed, setTyped] = useState("");
   const [ticked, setTicked] = useState(false);
   const named = !page.name || typed.trim() === page.name;
+  // keyHere is whether a key went down fresh in the dialog. Until one does, Enter and Space pick nothing: a repeat (e.repeat) is the key held from before the dialog opened,
+  // so only one pressed again, or after any fresh key, answers. A browser presses a button on Space's keyup, so spaceHere is whether this Space went down fresh in the dialog,
+  // and the keyup of any other Space is stopped. Escape answers the question alone (null) and bubbles no further, so no bubbling page or window listener sees it.
+  const keyHere = useRef(false);
+  const spaceHere = useRef(false);
+  const guard = (e) => {
+    if (!e.repeat) keyHere.current = true;
+    if (e.key === " " && !e.repeat) spaceHere.current = true;
+    if ((e.key === "Enter" || e.key === " ") && !keyHere.current) { e.preventDefault(); e.stopPropagation(); }
+  };
+  const guardUp = (e) => {
+    if (e.key !== " ") return;
+    if (!spaceHere.current) { e.preventDefault(); e.stopPropagation(); }
+    spaceHere.current = false;
+  };
+  const keys = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onPick(null, false); return; }
+    // Enter on a choice presses it here, so every browser presses it once and only when the guard let it through.
+    if (e.key === "Enter" && e.target.tagName === "BUTTON") { e.preventDefault(); e.target.click(); }
+  };
   // Enter in the name box picks the primary choice, as a form's confirm button would, once the name matches.
   const enter = (e) => {
     if (e.key !== "Enter") return;
@@ -213,9 +233,11 @@ function Asked({ id, event, page = {}, onPick }) {
     const go = choices[choices.length - 1];
     if (named && go) onPick(go.value, ticked);
   };
-  return h("dialog", { className: "ui-dialog", id, "data-place": d.place, "aria-labelledby": id + "-title", ref: useModal(true, () => onPick(null, false)) },
+  return h("dialog", { className: "ui-dialog", id, "data-place": d.place, "aria-labelledby": id + "-title",
+    "aria-describedby": page.what ? id + "-what" : undefined, ref: useModal(true, () => onPick(null, false)), onKeyDownCapture: guard, onKeyUpCapture: guardUp, onKeyDown: keys },
     h("div", null,
       h("h2", { className: "ui-dialog-title", id: id + "-title" }, d.text),
+      page.what ? h("p", { className: "ui-dialog-text", id: id + "-what" }, page.what) : null,
       page.name ? h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-name" }, "Type ", h("code", null, page.name), " to go ahead"),
         h("div", { className: "ui-input" }, h("input", { id: id + "-name", value: typed, onChange: (e) => setTyped(e.target.value), onKeyDown: enter, autoComplete: "off", spellCheck: false, autoCapitalize: "off" }))) : null,
       h("div", { className: "ui-dialog-acts" }, choices.map((c, i) => h(Button, { key: c.value, label: c.label, value: c.value, variant: i === choices.length - 1 ? "primary" : undefined,
@@ -387,7 +409,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
     redraw();
     if (now.current) flush();
   });
-  // page is the dialog's own options (remember, name, cancel); they stay in the page and are never sent.
+  // page is the dialog's own options (remember, name, cancel, what); they stay in the page and are never sent.
   const ask = (question, page = {}) => {
     if (!now.current) return Promise.resolve({ asked: false });
     const trace = newTrace();

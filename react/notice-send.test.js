@@ -320,6 +320,107 @@ test("a question closed with Escape settles as null, and a ticked remember box i
   m.done();
 });
 
+// key presses a key on el as a browser sends it: a keydown that bubbles, is cancelable, and is a repeat when the key is held.
+const key = (el, k, repeat = false) => act(async () => el.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: k, repeat, bubbles: true, cancelable: true })));
+
+test("an Enter held from before the question opened picks no choice, and a fresh Enter does", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const [cancel] = choiceButtons(m.box);
+  await key(cancel, "Enter", true);
+  await key(cancel, "Enter", true);
+  assert.equal(answer, undefined, "the held Enter's repeats pick nothing");
+  assert.ok(m.box.querySelector("dialog"), "the question stays open");
+  await key(cancel, "Enter");
+  assert.deepEqual(answer, { asked: true, value: "cancel" }, "a fresh Enter presses the focused choice");
+  m.done();
+});
+
+// space presses and lets go of Space on el as a browser does, with repeat keydowns first when held: the browser presses the button on the keyup, unless that keyup's default is prevented.
+const space = (el, held = 0, fresh = true) => act(async () => {
+  for (let i = 0; i < held; i++) el.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", repeat: true, bubbles: true, cancelable: true }));
+  if (fresh) el.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+  if (el.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: " ", bubbles: true, cancelable: true }))) el.click();
+});
+
+test("a Space held from before the question opened picks no choice when let go, and a fresh Space does", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const [cancel] = choiceButtons(m.box);
+  await space(cancel, 2, false);
+  assert.equal(answer, undefined, "the held Space's repeats and keyup pick nothing");
+  assert.ok(m.box.querySelector("dialog"), "the question stays open");
+  await space(cancel);
+  assert.deepEqual(answer, { asked: true, value: "cancel" }, "a fresh Space presses the focused choice");
+  m.done();
+});
+
+test("a mouse click on a choice before any key picks it", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await act(async () => choiceButtons(m.box)[1].click());
+  assert.deepEqual(answer, { asked: true, value: "delete" });
+  m.done();
+});
+
+test("Escape settles the question as null and stops at the dialog: a page and window keydown listener see no Escape", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  const heard = [];
+  const listen = (e) => heard.push(e.key);
+  document.addEventListener("keydown", listen);
+  window.addEventListener("keydown", listen);
+  try {
+    let answer;
+    await act(async () => { m.page.api.ask(sure).then((a) => (answer = a)); });
+    await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+    await key(choiceButtons(m.box)[1], "Escape");
+    assert.deepEqual(answer, { asked: true, value: null });
+    assert.deepEqual(heard, [], "the page never sees the Escape");
+    assert.equal(m.box.querySelector("dialog"), null);
+  } finally {
+    document.removeEventListener("keydown", listen);
+    window.removeEventListener("keydown", listen);
+  }
+  m.done();
+});
+
+test("ask() with a what option draws it under the question and above the choices, and sends nothing of it", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.ask(sure, { what: "Deletes the design garden and its 12 views." }); });
+  assert.deepEqual(s.sent[0].body, { text: "Delete design garden?", meaning: "question", choices: sure.choices }, "what is never sent");
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const dlg = m.box.querySelector("dialog");
+  const what = dlg.querySelector(".ui-dialog-text");
+  assert.equal(what.textContent, "Deletes the design garden and its 12 views.");
+  assert.equal(what.previousElementSibling, dlg.querySelector(".ui-dialog-title"), "right under the question");
+  assert.ok(what.compareDocumentPosition(dlg.querySelector(".ui-dialog-acts")) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, "above the choices");
+  assert.ok(what.id, "the line has an id");
+  assert.equal(dlg.getAttribute("aria-describedby"), what.id, "a screen reader reads the exact change as the dialog's description");
+  m.done();
+});
+
+test("ask() without a what option draws no line under the question and gives the dialog no description", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.ask(sure); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const dlg = m.box.querySelector("dialog");
+  assert.equal(dlg.querySelector(".ui-dialog-text"), null);
+  assert.equal(dlg.hasAttribute("aria-describedby"), false);
+  m.done();
+});
+
 test("ask() with a typed name keeps every choice but the cancelling one off until the name matches", async () => {
   const s = server();
   const m = await mount({ answers: true, events: [] });
@@ -361,6 +462,34 @@ test("Enter in the name box picks nothing while the name does not match, and the
   await typeName(m.box, "garden");
   await enterName(m.box);
   assert.deepEqual(answer, { asked: true, value: "delete" }, "the right name picks the last choice");
+  m.done();
+});
+
+test("an Enter held from before the question opened picks nothing in the name box, even once the name matches, and a fresh Enter does", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure, { name: "garden", cancel: "cancel" }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await typeName(m.box, "garden");
+  const input = m.box.querySelector("dialog .ui-field input");
+  await key(input, "Enter", true);
+  await key(input, "Enter", true);
+  assert.equal(answer, undefined, "the held Enter's repeats pick nothing");
+  await key(input, "Enter");
+  assert.deepEqual(answer, { asked: true, value: "delete" }, "a fresh Enter picks the last choice");
+  m.done();
+});
+
+test("Escape with the focus in the name box settles the question as null", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure, { name: "garden", cancel: "cancel" }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await key(m.box.querySelector("dialog .ui-field input"), "Escape");
+  assert.deepEqual(answer, { asked: true, value: null });
+  assert.equal(m.box.querySelector("dialog"), null);
   m.done();
 });
 
