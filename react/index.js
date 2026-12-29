@@ -197,13 +197,29 @@ const lasted = (ms) => {
 
 // Asked draws a page question the server asked (mankit/v5 notice.asked) as the kit's dialog at its place, one button per choice in the order given, and under them its details,
 // type, reason, detail, places and trace id, in the closed Technical details a Notice has, so the dialog's focus lands on a choice; Escape closes it with no choice.
-function Asked({ id, event, onPick }) {
+// page is ask()'s page-side options: name puts "Type <name> to go ahead" above the choices, where it takes the focus, and keeps every choice but cancel off until it matches;
+// remember puts a box with that label under the choices, and onPick gets whether it was ticked.
+function Asked({ id, event, page = {}, onPick }) {
   const d = event.data;
   const choices = d.choices || [];
-  return h("dialog", { className: "ui-dialog", id, "data-place": d.place, "aria-labelledby": id + "-title", ref: useModal(true, () => onPick(null)) },
+  const [typed, setTyped] = useState("");
+  const [ticked, setTicked] = useState(false);
+  const named = !page.name || typed.trim() === page.name;
+  // Enter in the name box picks the primary choice, as a form's confirm button would, once the name matches.
+  const enter = (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const go = choices[choices.length - 1];
+    if (named && go) onPick(go.value, ticked);
+  };
+  return h("dialog", { className: "ui-dialog", id, "data-place": d.place, "aria-labelledby": id + "-title", ref: useModal(true, () => onPick(null, false)) },
     h("div", null,
       h("h2", { className: "ui-dialog-title", id: id + "-title" }, d.text),
-      h("div", { className: "ui-dialog-acts" }, choices.map((c, i) => h(Button, { key: c.value, label: c.label, value: c.value, variant: i === choices.length - 1 ? "primary" : undefined, onClick: () => onPick(c.value) }))),
+      page.name ? h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-name" }, "Type ", h("code", null, page.name), " to go ahead"),
+        h("div", { className: "ui-input" }, h("input", { id: id + "-name", value: typed, onChange: (e) => setTyped(e.target.value), onKeyDown: enter, autoComplete: "off", spellCheck: false, autoCapitalize: "off" }))) : null,
+      h("div", { className: "ui-dialog-acts" }, choices.map((c, i) => h(Button, { key: c.value, label: c.label, value: c.value, variant: i === choices.length - 1 ? "primary" : undefined,
+        disabled: !named && c.value !== page.cancel, onClick: () => onPick(c.value, ticked) }))),
+      page.remember ? h("label", { className: "ui-check" }, h("input", { type: "checkbox", checked: ticked, onChange: (e) => setTicked(e.target.checked) }), h("span", null, page.remember)) : null,
       technicalDetails(noticeFacts({ details: d.details, traceparent: event.traceparent }))));
 }
 
@@ -370,11 +386,12 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
     redraw();
     if (now.current) flush();
   });
-  const ask = (question) => {
+  // page is the dialog's own options (remember, name, cancel); they stay in the page and are never sent.
+  const ask = (question, page = {}) => {
     if (!now.current) return Promise.resolve({ asked: false });
     const trace = newTrace();
     return new Promise((resolve) => {
-      asks.current.set(traceOf(trace), { resolve });
+      asks.current.set(traceOf(trace), { resolve, page });
       queue.current.push({ ask: true, quiet: true, trace, body: { text: question.text, meaning: "question", details: question.details, choices: question.choices } });
       flush();
     });
@@ -387,8 +404,10 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   const outage = down.current ? [{ id: "outage-" + down.current.getTime(), time: down.current.toISOString(), traceparent: "", type: "page.notice.outage", subject: "notice", [noClose]: true,
     data: { text: "The " + name + "'s server is not answering. Changes wait until it's back.", meaning: "error", kind: "standard", place: "bottom-right" } }] : [];
   const question = [...asks.current.keys()].map((trace) => [trace, events.find((e) => isAsked(e, trace))]).find(([, e]) => e);
-  const pick = (value) => {
-    if (!settle(question[0], { asked: true, value })) return;
+  const page = question ? asks.current.get(question[0]).page : undefined;
+  // The remember box's state comes back only when the page offered it; Escape (value null) never remembers.
+  const pick = (value, ticked) => {
+    if (!settle(question[0], page.remember ? { asked: true, value, remember: value !== null && ticked } : { asked: true, value })) return;
     redraw();
     if (leaveNow.current) leaveNow.current(question[1]);
   };
@@ -402,7 +421,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
     if (a.onClick) a.onClick(ev);
   } }))]));
   const toasts = h(Fragment, null, h(Toasts, { events: [...events, ...outage], actions, onLeave: leaveToast, label }),
-    question ? h(Asked, { key: question[0], id: id + "ask", event: question[1], onPick: pick }) : null);
+    question ? h(Asked, { key: question[0], id: id + "ask", event: question[1], page, onPick: pick }) : null);
   return { notify, ask, waiting, toasts };
 }
 

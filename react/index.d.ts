@@ -45,7 +45,10 @@ export interface NotifyOptions { actions?: ButtonProps[] }
 /** contracts mankit/v5 notice-send: a page question with its own choices. */
 export interface PageQuestion { text: string; details?: NoticeDetails; choices: { value: string; label: string }[] }
 /** What ask() settles with: the chosen value (null when closed with Escape), or asked false when it was not asked: the server did not answer, refused, sent no notice.asked within 10 seconds, or the page went away; so a changed draft stays. */
-export type PageAnswer = { asked: true; value: string | null } | { asked: false };
+export type PageAnswer = { asked: true; value: string | null; remember?: boolean } | { asked: false };
+/** ask()'s page-side options, never sent: remember is the label of a box under the choices, whose state comes back as the answer's remember (false on Escape);
+ * name is the text to type before any choice but cancel, the value of the choice that cancels, goes on; the name box takes the dialog's focus. */
+export interface AskOptions { remember?: string; name?: string; cancel?: string }
 export interface UseNoticesProps {
   /** The product's own word on whether its server answers, as its status dot shows it. */
   answers: boolean;
@@ -60,7 +63,7 @@ export interface Notices {
   /** Sends the notice to the module; it shows as the notice.shown that comes back. Waits in the bell while the server does not answer; settles, sent or not, when the page goes away. */
   notify(notice: PageNotice, options?: NotifyOptions): Promise<void>;
   /** Sends the question after the messages already waiting; once picked, onLeave gets its notice.asked. */
-  ask(question: PageQuestion): Promise<PageAnswer>;
+  ask(question: PageQuestion, page?: AskOptions): Promise<PageAnswer>;
   /** The messages not sent yet, newest first, for the bell's NotificationCenter; each keeps the traceparent it is sent with. */
   waiting: NoticeWaiting[];
   /** Put once in the page in place of Toasts: the events' toasts, the outage error and the question dialog. */
