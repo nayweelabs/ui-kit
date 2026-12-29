@@ -72,15 +72,15 @@ export function ErrorBox({ title, cause, command }) {
 
 const noticeWords = { question: "Question", success: "Success", info: "Info", warning: "Warning", error: "Error" };
 const noticeIcons = { question: "question", success: "check", info: "info", warning: "alert", error: "error" };
-// noticeLook is the meaning a notice is drawn as: its own when the kit has a look for it, else warning.
-const noticeLook = (meaning) => (noticeWords[meaning] ? meaning : "warning");
+// noticeLook is the meaning a notice is drawn as: its own when the kit has a look for it, else the meaning the message was shown as (notice.shown's shownAs) when the kit has a look for that, else warning.
+const noticeLook = (meaning, shownAs) => (noticeWords[meaning] ? meaning : noticeWords[shownAs] ? shownAs : "warning");
 const placeText = (p) => [p.file, p.document ? "document " + p.document : "", p.line ? "line " + p.line : "", p.path].filter(Boolean).join(" · ");
 
 // noticeFacts is the lines of a notice's Technical details, as notice.go's Facts gives them.
-function noticeFacts({ meaning, details, traceparent }) {
+function noticeFacts({ meaning, shownAs, details, traceparent }) {
   const f = [];
   const add = (label, value) => { if (value) f.push({ label, value }); };
-  if (meaning && noticeLook(meaning) !== meaning) add("Meaning", meaning);
+  if (meaning && noticeLook(meaning, shownAs) !== meaning) add("Meaning", meaning);
   if (details) {
     add("Type", details.type);
     add("Reason", details.reason);
@@ -101,8 +101,8 @@ function technicalDetails(facts) {
 }
 
 // live false draws a notice with no live role, for a message already told, such as one in the notification center.
-export function Notice({ tone: t = "info", meaning, title, text, link, details, traceparent, actions = [], onClose, live = true }) {
-  const look = meaning ? noticeLook(meaning) : undefined;
+export function Notice({ tone: t = "info", meaning, shownAs, title, text, link, details, traceparent, actions = [], onClose, live = true }) {
+  const look = meaning ? noticeLook(meaning, shownAs) : undefined;
   const head = look
     ? [h(Icon, { key: "i", name: noticeIcons[look] }), h("b", { key: "t", className: "ui-box-title" }, h("span", { className: "ui-notice-word" }, noticeWords[look]), " ", title)]
     : [h(Icon, { key: "i", name: t === "good" ? "check" : t === "warn" ? "alert" : "info" }), h("b", { key: "t", className: "ui-box-title" }, title)];
@@ -111,7 +111,7 @@ export function Notice({ tone: t = "info", meaning, title, text, link, details, 
     ...head,
     text || link ? h("p", null, text, link ? h(Fragment, null, " ", h("a", { href: link.href }, link.label)) : null) : null,
     actions.length ? h("div", { className: "ui-notice-acts" }, actions.map((a, i) => h(Button, { key: i, ...a }))) : null,
-    technicalDetails(noticeFacts({ meaning, details, traceparent })),
+    technicalDetails(noticeFacts({ meaning, shownAs, details, traceparent })),
     onClose ? h("button", { className: "ui-notice-close", type: "button", "aria-label": "Close", onClick: onClose }, h(Icon, { name: "close" })) : null);
 }
 
@@ -122,7 +122,7 @@ const seconds = (d) => {
 };
 
 // shownNotice is a notice.shown event as a Notice's props: the contract's text is the notice's title.
-const shownNotice = (e, more) => ({ meaning: e.data.meaning, title: e.data.text, details: e.data.details, traceparent: e.traceparent, ...more });
+const shownNotice = (e, more) => ({ meaning: e.data.meaning, shownAs: e.data.shownAs, title: e.data.text, details: e.data.details, traceparent: e.traceparent, ...more });
 
 // toastPlaces are mankit/v5 app-config's place words; a word the kit does not know is drawn at bottom-right, the default place.
 const toastPlaces = ["center", "top-center", "top-right", "bottom-right", "bottom-left"];
@@ -150,7 +150,7 @@ function Toast({ event, actions = [], onLeave }) {
   return h("div", { className: "ui-toast", onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false),
     onFocus: () => setFocus(true), onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocus(false); } },
   h(Notice, shownNotice(event, { actions: actions.map((a) => ({ ...a, onClick: (ev) => { try { if (a.onClick) a.onClick(ev); } finally { leave(); } } })),
-    onClose: event[noClose] ? undefined : leave, live: noticeLook(event.data.meaning) === "error" })));
+    onClose: event[noClose] ? undefined : leave, live: noticeLook(event.data.meaning, event.data.shownAs) === "error" })));
 }
 
 // Toasts draws the messages the server showed, as mankit/v5 notice.shown events, one stack per place word, in the order given.
@@ -175,7 +175,7 @@ export function Toasts({ events = [], actions = {}, onLeave, label = "Messages" 
 // NotificationCenter is the bell's one list of the messages the server showed (mankit/v5 notice-list's data), in the order given, which the contract makes newest first; no tabs.
 // Its messages were told already, so none of them is a live region.
 export function NotificationCenter({ events = [], title = "Notifications", empty = { title: "No messages yet.", text: "Messages the board shows you are listed here." } }) {
-  const bad = events.some((e) => noticeLook(e.data.meaning) === "error");
+  const bad = events.some((e) => noticeLook(e.data.meaning, e.data.shownAs) === "error");
   return h("section", { className: "ui-notify-center", "aria-label": title },
     h("div", { className: "ui-notify-head" }, h("h2", null, title), h(Count, { n: events.length, tone: bad ? "bad" : undefined })),
     events.length

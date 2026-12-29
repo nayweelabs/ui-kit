@@ -17,8 +17,8 @@ export interface ButtonProps {
 export interface Problem { title: string; cause?: string; command?: string }
 export interface NoticeProps {
   tone?: "good" | "info" | "warn"; title: string; text?: string; link?: Link;
-  /** contracts mankit/v5 notice's meaning: question, success, info, warning and error have their own look; any other word is drawn as a warning. */
-  meaning?: string; details?: NoticeDetails; traceparent?: string; actions?: ButtonProps[]; onClose?: () => void;
+  /** contracts mankit/v5 notice's meaning: question, success, info, warning and error have their own look; any other word is drawn as shownAs when the kit has a look for it, else as a warning, and the word stays in Technical details. */
+  meaning?: string; /** the meaning the message was really shown as (notice.shown's shownAs). */ shownAs?: string; details?: NoticeDetails; traceparent?: string; actions?: ButtonProps[]; onClose?: () => void;
   /** false draws no live role, for a message already told; default true. */
   live?: boolean;
 }
@@ -27,7 +27,7 @@ export interface NoticeDetails { type?: string; reason?: string; detail?: string
 /** contracts mankit/v5 notice.shown: an event/v2 envelope whose data is the notice and how it is shown. */
 export interface NoticeShown {
   id: string; time: string; traceparent: string; type: string; subject: string; [field: string]: unknown;
-  data: { text: string; meaning: string; details?: NoticeDetails; question?: unknown; kind: "question" | "toast" | "standard"; place: string; time?: string };
+  data: { text: string; meaning: string; shownAs?: string; details?: NoticeDetails; question?: unknown; kind: "question" | "toast" | "standard"; place: string; time?: string };
 }
 export interface ToastsProps {
   events?: NoticeShown[]; onLeave?: (event: NoticeShown) => void; label?: string;
