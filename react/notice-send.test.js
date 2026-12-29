@@ -1023,7 +1023,7 @@ test("a question whose answer body stalls is cut off after 10 seconds, so the me
   m.done();
 });
 
-test("with no url only the newest outage info is kept, and all of it goes once a url is given", async (c) => {
+test("with no url only the newest outage info is kept, and it is dropped once a url is given", async (c) => {
   c.mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date("2026-12-25T09:14:05Z") });
   const s = server();
   const m = await mount({ answers: false, events: [], url: null });
@@ -1050,4 +1050,38 @@ test("notify() and ask() called after the page went away settle at once and send
   assert.equal(await api.notify({ text: "Saved the board", meaning: "success" }), undefined);
   assert.deepEqual(await api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }), { asked: false });
   assert.equal(s.calls, 0);
+});
+
+test("a notice whose answer body stalls resolves with undefined after 10 seconds, counts as sent, and the next notice is still sent", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push(body.text);
+    if (sent.length === 1) return { ok: true, status: 200, json: () => new Promise(() => {}) };
+    return { ok: true, status: 200, json: async () => null };
+  };
+  const m = await mount({ answers: true, events: [] });
+  let first = "pending", second = "pending";
+  await act(async () => {
+    m.page.api.notify({ text: "Saved the board", meaning: "success" }).then((r) => (first = r));
+    m.page.api.notify({ text: "Moved a card", meaning: "info" }).then((r) => (second = r));
+  });
+  assert.deepEqual(sent, ["Saved the board"], "the body is still being read");
+  assert.equal(first, "pending");
+  await act(async () => c.mock.timers.tick(10000));
+  assert.equal(first, undefined, "sent, with no notice.shown");
+  assert.deepEqual(sent, ["Saved the board", "Moved a card"], "not sent again, and the queue goes on");
+  assert.equal(second, undefined);
+  m.done();
+});
+
+test("ask() with url \"\" settles as not asked and sends nothing", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [], url: "" });
+  const answer = await act(async () => m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }));
+  assert.deepEqual(answer, { asked: false });
+  assert.equal(s.calls, 0);
+  assert.equal(m.box.querySelector("dialog"), null);
+  m.done();
 });

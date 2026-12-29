@@ -251,6 +251,8 @@ function Asked({ id, event, page = {}, variants = Object.create(null), onPick })
 const keptMost = 50;
 // askWait is how long ask() waits, once the module took the question, for the notice.asked that draws it; past it the question settles as not asked.
 const askWait = 10000;
+// bodyWait is how long a message's answer body is read, once its POST was taken; past it the message counts as sent, with no notice.shown.
+const bodyWait = 10000;
 // retryFirst and retryMost are the waits of the retry of a lost message while the server answers: 2 s, doubling to 16 s, then 30 s (D69).
 const retryFirst = 2000, retryMost = 30000;
 
@@ -288,19 +290,24 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   seen.current = events;
 
   // post sends one body to to; it answers sent, with the notice.shown the module answers, refused (with an Error of the problem) or lost, when no answer came, or none within ms when given.
-  // ms covers the answer's body too, so a body that stalls is cut off and read as none.
+  // ms covers the answer's body too; with no ms, the POST has no limit (a lost one is sent again), and its body has bodyWait.
   const post = async (to, body, trace, ms) => {
-    const ctrl = ms ? new AbortController() : null;
-    const timer = ms ? setTimeout(() => ctrl.abort(), ms) : null;
-    let res, answer;
+    const ctrl = new AbortController();
+    let timer = ms ? setTimeout(() => ctrl.abort(), ms) : null;
+    let res;
     try {
-      res = await fetch(to, { method: "POST", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json", traceparent: trace }, body: JSON.stringify(body), signal: ctrl ? ctrl.signal : undefined });
-      answer = await res.json().catch(() => null);
+      res = await fetch(to, { method: "POST", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json", traceparent: trace }, body: JSON.stringify(body), signal: ctrl.signal });
     } catch {
-      return { lost: true };
-    } finally {
       clearTimeout(timer);
+      return { lost: true };
     }
+    if (!ms) timer = setTimeout(() => ctrl.abort(), bodyWait);
+    // A body cut off by its time counts as sent, as the module took the POST: it reads as no answer, and the message is not sent again.
+    const answer = await new Promise((resolve) => {
+      ctrl.signal.addEventListener("abort", () => resolve(null));
+      res.json().then(resolve, () => resolve(null));
+    });
+    clearTimeout(timer);
     if (!res.ok) return { refused: new Error(problemOf(res, answer)) };
     return { shown: answer && answer.kind === "NoticeShown" ? answer.data : undefined };
   };
@@ -458,6 +465,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   const leaveToast = onLeave ? (e) => { kept.current.delete(traceOf(e.traceparent)); redraw(); if (leaveNow.current) leaveNow.current(e); } : undefined;
   // The outage info shown with no url leaves its toast by itself and stays in waiting; the page's onLeave never gets it, as it is none of the page's events.
   const shownHere = local.current.filter((l) => l.up).map((l) => l.event);
+  // Any other toast falls through to leaveToast, so with no onLeave it stays, as before.
   const leaveHere = (e) => {
     const l = local.current.find((x) => x.event === e);
     if (!l) { if (leaveToast) leaveToast(e); return; }
@@ -470,7 +478,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
     redraw();
     if (a.onClick) a.onClick(ev);
   } }))]));
-  const toasts = h(Fragment, null, h(Toasts, { events: [...events, ...shownHere, ...outage], actions, onLeave: shownHere.length ? leaveHere : leaveToast, label }),
+  const toasts = h(Fragment, null, h(Toasts, { events: [...events, ...shownHere, ...outage], actions, onLeave: leaveHere, label }),
     question ? h(Asked, { key: question[0], id: id + "ask", event: question[1], page, variants, onPick: pick }) : null);
   return { notify, ask, waiting, toasts };
 }
