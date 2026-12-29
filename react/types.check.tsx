@@ -1,5 +1,5 @@
 // Compiles only if the types in index.d.ts fit the way an app uses the wrappers.
-import { Shell, Section, PrList, Products, Pill, Count, Field, Dialog, ConfirmForm, ConfirmSettings, resolveConfirm, Locations, License, LicenseAdd, ConfigEditor, YamlEditor, EventsConsole, Notice, Toasts, NotificationCenter, useNotices, LicenseFeatures, Light, type PR, type Product } from "./index";
+import { Shell, Section, PrList, Products, Pill, Count, Field, Dialog, ConfirmForm, ConfirmSettings, resolveConfirm, Locations, License, LicenseAdd, ConfigEditor, YamlEditor, EventsConsole, Notice, Toasts, NotificationCenter, useNotices, LicenseFeatures, Light, type PR, type Product, type NoticeRefusal } from "./index";
 
 const prs: PR[] = [{ repo: "checkman", number: "5", title: "chore: close the accepted review cards", review: { tone: "accent", label: "your review" }, ci: { tone: "good", label: "CI passing" } }];
 const products: Product[] = [{ name: "hubman", href: "/p/hubman", focus: true, facts: [{ label: "Installed", tone: "good", num: { text: "v0.7.0" }, text: "current" }] }];
@@ -52,5 +52,6 @@ export function NoticePage() {
 export function NoticeAnswerPage() {
   const n = useNotices({ answers: true, events: [], url: null });
   const undo = async () => { const shown = await n.notify({ text: "Arranged 6 boxes", meaning: "success" }); const trace: string | undefined = shown?.traceparent; const id: string | undefined = shown && shown.id; return [trace, id]; };
-  return <div onClick={undo}>{n.toasts}</div>;
+  const refused = () => n.notify({ text: "Saved the board", meaning: "success" }).catch((err: NoticeRefusal) => { const code: string | undefined = err.code; const status: number = err.status; return [code, status, err.message]; });
+  return <div onClick={undo} onDoubleClick={refused}>{n.toasts}</div>;
 }

@@ -255,6 +255,11 @@ const askWait = 10000;
 const bodyWait = 10000;
 // retryFirst and retryMost are the waits of the retry of a lost message while the server answers: 2 s, doubling to 16 s, then 30 s (D69).
 const retryFirst = 2000, retryMost = 30000;
+// refusal is the Error a refused POST rejects with: the problem's words, its type as code (undefined with no problem body) and the HTTP status.
+const refusal = (res, answer) => {
+  const p = answer && answer.errors && answer.errors[0];
+  return Object.assign(new Error(problemOf(res, answer)), { code: (p && p.type) || undefined, status: res.status });
+};
 
 // useNotices lets a page tell its own messages through mankit's notice module (POST url, mankit/v5 notice-send), so the page holds no map or defaults (D458-D460).
 // answers is the product's own word on whether its server answers, as its status dot shows it. events are the product's notice.shown and notice.asked events, as given to Toasts.
@@ -289,7 +294,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   const seen = useRef(events);
   seen.current = events;
 
-  // post sends one body to to; it answers sent, with the notice.shown the module answers, refused (with an Error of the problem) or lost, when no answer came, or none within ms when given.
+  // post sends one body to to; it answers sent, with the notice.shown the module answers, refused (with its refusal) or lost, when no answer came, or none within ms when given.
   // ms covers the answer's body too; with no ms, the POST has no limit (a lost one is sent again), and its body has bodyWait.
   const post = async (to, body, trace, ms) => {
     const ctrl = new AbortController();
@@ -308,7 +313,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
       res.json().then(resolve, () => resolve(null));
     });
     clearTimeout(timer);
-    if (!res.ok) return { refused: new Error(problemOf(res, answer)) };
+    if (!res.ok) return { refused: refusal(res, answer) };
     return { shown: answer && answer.kind === "NoticeShown" ? answer.data : undefined };
   };
   const settle = (trace, answer) => {

@@ -67,10 +67,13 @@ export interface UseNoticesProps {
    * as a toast and in waiting, the newest only, until a url is given. */
   url?: string | null;
 }
+/** What notify() rejects with when the module refuses the message: its message is the problem's detail, or the status the server answered.
+ * code is the problem's type, undefined when the answer has no problem body; status is the HTTP status, always. */
+export interface NoticeRefusal extends Error { code?: string; status: number }
 export interface Notices {
   /** Sends the notice to the module; it shows as the notice.shown that comes back. Waits in the bell while the server does not answer.
    * Resolves with the notice.shown the module answers (its trace and id), or undefined when nothing was sent: no url, the page went away (also before the call), or an answer with no notice.shown, or one whose body is not read within 10 s (it counts as sent).
-   * Rejects only when the module refuses it. */
+   * Rejects only when the module refuses it, with a NoticeRefusal. */
   notify(notice: PageNotice, options?: NotifyOptions): Promise<NoticeShown | undefined>;
   /** Sends the question after the messages already waiting; once picked, onLeave gets its notice.asked. */
   ask(question: PageQuestion, page?: AskOptions): Promise<PageAnswer>;

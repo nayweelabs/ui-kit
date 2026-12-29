@@ -22,7 +22,7 @@ function server() {
     if (s.lost.length) { await s.lost.shift(); throw new TypeError("Failed to fetch"); }
     s.sent.push({ url, method: init.method, traceparent: init.headers.traceparent, body: JSON.parse(init.body) });
     if (s.slow.length) await s.slow.shift();
-    if (s.refuse) return { ok: false, status: 400, statusText: "Bad Request", json: async () => ({ errors: [{ detail: "choices: a value is given twice" }] }) };
+    if (s.refuse) return { ok: false, status: 400, statusText: "Bad Request", json: async () => ({ errors: [{ type: "refused", detail: "choices: a value is given twice" }] }) };
     if (s.answer) { const req = s.sent[s.sent.length - 1]; return { ok: true, status: 200, json: async () => s.answer(req) }; }
     return { ok: true, status: 202, json: async () => null };
   };
@@ -804,6 +804,25 @@ test("a message refused by the module rejects notify()", async () => {
   await act(async () => { await m.page.api.notify({ text: "Saved the board", meaning: "success" }).catch((err) => (refused = err)); });
   assert.match(refused.message, /a value is given twice/);
   assert.equal(bell(m.box).querySelector(".ui-notify-list"), null, "a refused message does not wait");
+  m.done();
+});
+
+test("a refused notify() names the problem's type as its code, and the HTTP status", async () => {
+  const s = server();
+  s.refuse = true;
+  const m = await mount({ answers: true, events: [] });
+  let refused;
+  await act(async () => { await m.page.api.notify({ text: "Saved the board", meaning: "success" }).catch((err) => (refused = err)); });
+  assert.deepEqual({ message: refused.message, code: refused.code, status: refused.status }, { message: "choices: a value is given twice", code: "refused", status: 400 });
+  m.done();
+});
+
+test("a refusal with no problem body gives the status and no code", async () => {
+  globalThis.fetch = async () => ({ ok: false, status: 404, statusText: "Not Found", json: async () => { throw new SyntaxError("Unexpected token <"); } });
+  const m = await mount({ answers: true, events: [] });
+  let refused;
+  await act(async () => { await m.page.api.notify({ text: "Saved the board", meaning: "success" }).catch((err) => (refused = err)); });
+  assert.deepEqual({ message: refused.message, code: refused.code, status: refused.status }, { message: "The server answered 404 Not Found", code: undefined, status: 404 });
   m.done();
 });
 
