@@ -344,6 +344,26 @@ test("an Enter held from before the question opened picks no choice, and a fresh
   m.done();
 });
 
+test("the keypress and keyup of the Enter that opened the question pick no choice, and a fresh Enter does", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  document.body.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await act(async () => { m.page.api.ask(sure).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const [cancel] = choiceButtons(m.box);
+  // A browser presses a focused button on Enter's keypress, unless that keypress's default is prevented.
+  await act(async () => {
+    if (cancel.dispatchEvent(new dom.window.KeyboardEvent("keypress", { key: "Enter", bubbles: true, cancelable: true }))) cancel.click();
+    cancel.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  assert.equal(answer, undefined, "the opening Enter picks nothing");
+  assert.ok(m.box.querySelector("dialog"), "the question stays open");
+  await key(cancel, "Enter");
+  assert.deepEqual(answer, { asked: true, value: "cancel" }, "a fresh Enter presses the focused choice");
+  m.done();
+});
+
 // space presses and lets go of Space on el as a browser does, with repeat keydowns first when held: the browser presses the button on the keyup, unless that keyup's default is prevented.
 const space = (el, held = 0, fresh = true) => act(async () => {
   for (let i = 0; i < held; i++) el.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", repeat: true, bubbles: true, cancelable: true }));

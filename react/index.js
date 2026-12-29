@@ -217,6 +217,13 @@ function Asked({ id, event, page = {}, variants = Object.create(null), onPick })
     if (e.key === " " && !e.repeat) spaceHere.current = true;
     if ((e.key === "Enter" || e.key === " ") && !keyHere.current) { e.preventDefault(); e.stopPropagation(); }
   };
+  // Until a key goes down fresh in the dialog, every keypress and keyup is stopped before the page sees it: the keypress of the Enter that opened the question would press the focused choice.
+  useEffect(() => {
+    const hold = (e) => { if (!keyHere.current) { e.preventDefault(); e.stopPropagation(); } };
+    window.addEventListener("keypress", hold, true);
+    window.addEventListener("keyup", hold, true);
+    return () => { window.removeEventListener("keypress", hold, true); window.removeEventListener("keyup", hold, true); };
+  }, []);
   const guardUp = (e) => {
     if (e.key !== " ") return;
     if (!spaceHere.current) { e.preventDefault(); e.stopPropagation(); }
