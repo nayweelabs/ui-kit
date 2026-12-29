@@ -902,7 +902,7 @@ test("a question the module refuses is not asked", async () => {
   s.refuse = true;
   const m = await mount({ answers: true, events: [] });
   const answer = await act(async () => m.page.api.ask({ text: "Pick one", choices: [{ value: "a", label: "A" }, { value: "a", label: "A again" }] }));
-  assert.equal(answer.asked, false);
+  assert.deepEqual(answer, { asked: false, code: "refused", status: 400 });
   m.done();
 });
 
