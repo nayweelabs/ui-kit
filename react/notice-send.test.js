@@ -473,6 +473,25 @@ test("a last choice with no variant is drawn primary", async () => {
   m.done();
 });
 
+test("a danger choice is drawn red wherever it sits, and a variant other than danger is ignored", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.ask({ text: "Delete design garden?", choices: [{ value: "delete", label: "Delete", variant: "danger" }, { value: "keep", label: "Keep", variant: "quiet" }] }); });
+  assert.deepEqual(s.sent[0].body.choices, [{ value: "delete", label: "Delete" }, { value: "keep", label: "Keep" }], "no variant is sent");
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual([...m.box.querySelectorAll("dialog .ui-dialog-acts button")].map((b) => b.getAttribute("data-variant")), ["danger", "primary"]);
+  m.done();
+});
+
+test("a choice whose value names an Object method, such as toString, still falls back to primary", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.ask({ text: "Pick one", choices: [{ value: "constructor", label: "Build" }, { value: "toString", label: "Text" }] }); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual([...m.box.querySelectorAll("dialog .ui-dialog-acts button")].map((b) => b.getAttribute("data-variant")), [null, "primary"]);
+  m.done();
+});
+
 test("Enter in the name box picks nothing while the name does not match, and the last choice once it does", async () => {
   const s = server();
   const m = await mount({ answers: true, events: [] });

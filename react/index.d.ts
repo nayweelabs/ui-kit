@@ -43,7 +43,7 @@ export interface PageNotice { text: string; meaning: string; details?: NoticeDet
  * or past the 50 newest messages with actions, oldest first. */
 export interface NotifyOptions { actions?: ButtonProps[] }
 /** contracts mankit/v5 notice-send: a page question with its own choices. A choice's variant is page-side, never sent: danger draws its button red in place of primary;
- * the last choice stays the one Enter in the name box picks. */
+ * the last choice stays the one Enter in the name box picks. Choice values must be unique: one value has one variant. */
 export interface PageQuestion { text: string; details?: NoticeDetails; choices: { value: string; label: string; variant?: "danger" }[] }
 /** What ask() settles with: the chosen value (null when closed with Escape), or asked false when it was not asked: the server did not answer, refused, sent no notice.asked within 10 seconds, or the page went away; so a changed draft stays. */
 export type PageAnswer = { asked: true; value: string | null; remember?: boolean } | { asked: false };

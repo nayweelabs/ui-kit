@@ -415,7 +415,8 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
     if (!now.current) return Promise.resolve({ asked: false });
     const trace = newTrace();
     return new Promise((resolve) => {
-      const variants = Object.fromEntries((question.choices || []).filter((c) => c.variant === "danger").map((c) => [c.value, c.variant]));
+      // A map with no prototype, so a value such as "toString" finds no variant it was not given.
+      const variants = Object.assign(Object.create(null), Object.fromEntries((question.choices || []).filter((c) => c.variant === "danger").map((c) => [c.value, c.variant])));
       asks.current.set(traceOf(trace), { resolve, page, variants });
       queue.current.push({ ask: true, quiet: true, trace, body: { text: question.text, meaning: "question", details: question.details, choices: question.choices && question.choices.map(({ value, label }) => ({ value, label })) } });
       flush();
