@@ -15,19 +15,22 @@ const { NotificationCenter, useNotices } = await import("./index.js");
 // With answer set, it answers 200 with answer(request) as its JSON, as mankit's module answers the notice.shown it told.
 // Each entry of lost is a promise the next request waits on before it is lost on the network (fetch throws, no answer): a request that never got through is not kept.
 // Each entry of slow is a promise the next request, kept as it comes, waits on before it is answered.
+// A request waiting on lost or slow rejects with an AbortError once its signal aborts, as a real fetch does.
 function server() {
   const s = { sent: [], refuse: false, lost: [], slow: [], calls: 0 };
   globalThis.fetch = async (url, init) => {
     s.calls++;
-    if (s.lost.length) { await s.lost.shift(); throw new TypeError("Failed to fetch"); }
+    if (s.lost.length) { await Promise.race([s.lost.shift(), stopped(init.signal)]); throw new TypeError("Failed to fetch"); }
     s.sent.push({ url, method: init.method, traceparent: init.headers.traceparent, body: JSON.parse(init.body) });
-    if (s.slow.length) await s.slow.shift();
+    if (s.slow.length) await Promise.race([s.slow.shift(), stopped(init.signal)]);
     if (s.refuse) return { ok: false, status: 400, statusText: "Bad Request", json: async () => ({ errors: [{ type: "refused", detail: "choices: a value is given twice" }] }) };
     if (s.answer) { const req = s.sent[s.sent.length - 1]; return { ok: true, status: 200, json: async () => s.answer(req) }; }
     return { ok: true, status: 202, json: async () => null };
   };
   return s;
 }
+// stopped rejects with an AbortError once signal aborts, as a pending fetch or body does; with no signal it never settles.
+const stopped = (signal) => new Promise((_, reject) => { if (signal) signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true }); });
 
 // told is the event the module sends back for a request: notice.shown for a notice, notice.asked for a question, on the request's trace.
 const told = (req, i) => ({ specversion: "1.0", id: "ev" + i, source: "/shop/default", type: req.body.meaning === "question" ? "shop.notice.asked" : "shop.notice.shown", subject: "notice", time: "2026-12-25T09:14:05Z",
@@ -741,10 +744,11 @@ test("a page that goes away settles the question it waits on as not asked", asyn
 // hanging is a notice module that takes the connection and never answers: each POST waits until its signal aborts it, if it has one.
 function hanging() {
   const s = { calls: 0, aborted: 0 };
-  globalThis.fetch = (url, init) => new Promise((_, reject) => {
+  globalThis.fetch = (url, init) => {
     s.calls++;
-    if (init.signal) init.signal.addEventListener("abort", () => { s.aborted++; reject(new DOMException("aborted", "AbortError")); });
-  });
+    if (init.signal) init.signal.addEventListener("abort", () => s.aborted++, { once: true });
+    return stopped(init.signal);
+  };
   return s;
 }
 
@@ -823,6 +827,19 @@ test("a refusal with no problem body gives the status and no code", async () => 
   let refused;
   await act(async () => { await m.page.api.notify({ text: "Saved the board", meaning: "success" }).catch((err) => (refused = err)); });
   assert.deepEqual({ message: refused.message, code: refused.code, status: refused.status }, { message: "The server answered 404 Not Found", code: undefined, status: 404 });
+  m.done();
+});
+
+test("a refusal whose body stalls still rejects notify() after 10 seconds, with its status", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  globalThis.fetch = async (url, init) => ({ ok: false, status: 400, statusText: "Bad Request", json: () => stopped(init.signal) });
+  const m = await mount({ answers: true, events: [] });
+  let refused = "pending";
+  await act(async () => { m.page.api.notify({ text: "Saved the board", meaning: "success" }).catch((err) => (refused = err)); });
+  await act(async () => c.mock.timers.tick(9999));
+  assert.equal(refused, "pending");
+  await act(async () => c.mock.timers.tick(1));
+  assert.deepEqual({ message: refused.message, code: refused.code, status: refused.status }, { message: "The server answered 400 Bad Request", code: undefined, status: 400 });
   m.done();
 });
 
@@ -1028,7 +1045,7 @@ test("a question whose answer body stalls is cut off after 10 seconds, so the me
     const body = JSON.parse(init.body);
     sent.push(body.text);
     if (body.meaning !== "question") return { ok: true, status: 200, json: async () => null };
-    return { ok: true, status: 200, json: () => new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))) };
+    return { ok: true, status: 200, json: () => stopped(init.signal) };
   };
   const m = await mount({ answers: true, events: [] });
   let answer;
@@ -1077,7 +1094,7 @@ test("a notice whose answer body stalls resolves with undefined after 10 seconds
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init.body);
     sent.push(body.text);
-    if (sent.length === 1) return { ok: true, status: 200, json: () => new Promise(() => {}) };
+    if (sent.length === 1) return { ok: true, status: 200, json: () => stopped(init.signal) };
     return { ok: true, status: 200, json: async () => null };
   };
   const m = await mount({ answers: true, events: [] });

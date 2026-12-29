@@ -309,7 +309,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
     if (!ms) timer = setTimeout(() => ctrl.abort(), bodyWait);
     // A body cut off by its time counts as sent, as the module took the POST: it reads as no answer, and the message is not sent again.
     const answer = await new Promise((resolve) => {
-      ctrl.signal.addEventListener("abort", () => resolve(null));
+      ctrl.signal.addEventListener("abort", () => resolve(null), { once: true });
       res.json().then(resolve, () => resolve(null));
     });
     clearTimeout(timer);
