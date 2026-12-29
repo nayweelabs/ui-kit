@@ -29,17 +29,27 @@ export interface NoticeShown {
   id: string; time: string; traceparent: string; type: string; subject: string; [field: string]: unknown;
   data: { text: string; meaning: string; details?: NoticeDetails; question?: unknown; kind: "question" | "toast" | "standard"; place: string; time?: string };
 }
-export interface ToastsProps { events?: NoticeShown[]; onLeave?: (event: NoticeShown) => void; label?: string }
+export interface ToastsProps {
+  events?: NoticeShown[]; onLeave?: (event: NoticeShown) => void; label?: string;
+  /** The page's own buttons by trace id (a traceparent's 32 hex digits), drawn on the toast with that trace; a click runs onClick, then the toast leaves as Close does, also when onClick throws. */
+  actions?: Record<string, ButtonProps[]>;
+}
 /** A message useNotices has not sent yet, for the bell: a notice.shown with no kind or place, as none is given until the module shows it. */
 export interface NoticeWaiting { id: string; time: string; traceparent: string; type: string; subject: string; data: { text: string; meaning: string; details?: NoticeDetails } }
 /** contracts mankit/v5 notice-send: a notice a page tells, any meaning but question. */
 export interface PageNotice { text: string; meaning: string; details?: NoticeDetails }
+/** Page-side only, never sent: the buttons drawn on the toast of the notice.shown that comes back with the notice's trace; a click runs onClick, then the toast leaves.
+ * They are kept, also while the message waits, and dropped when its toast leaves (onLeave), on the first click of one of them (so it runs once), when the module refuses the message,
+ * or past the 50 newest messages with actions, oldest first. */
+export interface NotifyOptions { actions?: ButtonProps[] }
 /** contracts mankit/v5 notice-send: a page question with its own choices. */
 export interface PageQuestion { text: string; details?: NoticeDetails; choices: { value: string; label: string }[] }
 /** What ask() settles with: the chosen value (null when closed with Escape), or asked false when it was not asked: the server did not answer, refused, sent no notice.asked within 10 seconds, or the page went away; so a changed draft stays. */
 export type PageAnswer = { asked: true; value: string | null; remember?: boolean } | { asked: false };
 /** ask()'s page-side options, never sent: remember is the label of a box under the choices, whose state comes back as the answer's remember (false on Escape);
- * name is the text to type before any choice but cancel, the value of the choice that cancels, goes on; the name box takes the dialog's focus. */
+ * name is the text to type before any choice but cancel, the value of the choice that cancels, goes on; the name box takes the dialog's focus.
+ * A name with no cancel, or a cancel that is none of the choices' values, keeps every choice off until the name matches, so only Escape closes it before then.
+ * Enter in the name box picks the last choice once the name matches, and nothing before. */
 export interface AskOptions { remember?: string; name?: string; cancel?: string }
 export interface UseNoticesProps {
   /** The product's own word on whether its server answers, as its status dot shows it. */
@@ -53,7 +63,7 @@ export interface UseNoticesProps {
 }
 export interface Notices {
   /** Sends the notice to the module; it shows as the notice.shown that comes back. Waits in the bell while the server does not answer; settles, sent or not, when the page goes away. */
-  notify(notice: PageNotice): Promise<void>;
+  notify(notice: PageNotice, options?: NotifyOptions): Promise<void>;
   /** Sends the question after the messages already waiting; once picked, onLeave gets its notice.asked. */
   ask(question: PageQuestion, page?: AskOptions): Promise<PageAnswer>;
   /** The messages not sent yet, newest first, for the bell's NotificationCenter; each keeps the traceparent it is sent with. */

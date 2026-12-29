@@ -63,6 +63,138 @@ test("notify() sends the notice to the module with a traceparent and draws the n
   m.done();
 });
 
+// buttons is the labels of the action buttons on the toasts.
+const buttons = (el) => [...el.querySelectorAll(".ui-notice-acts button")].map((b) => b.textContent);
+
+test("notify() with actions draws them on the toast of the notice.shown on its trace, never sends them, and a click runs the action and closes the toast", async () => {
+  const s = server();
+  const left = [];
+  const m = await mount({ answers: true, events: [] }, left);
+  const undone = [];
+  await act(async () => m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo", onClick: () => undone.push("undo") }, { label: "Keep" }] }));
+  assert.deepEqual(s.sent[0].body, { text: "Arranged 6 boxes", meaning: "success" }, "the actions are page-side only");
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual(buttons(toasts(m.box)), ["Undo", "Keep"]);
+  await act(async () => toasts(m.box).querySelector(".ui-notice-acts button").click());
+  assert.deepEqual(undone, ["undo"]);
+  assert.deepEqual(left, ["ev1"], "the toast leaves as Close makes it");
+  m.done();
+});
+
+test("an action with no onClick still closes its toast", async () => {
+  const s = server();
+  const left = [];
+  const m = await mount({ answers: true, events: [] }, left);
+  await act(async () => m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Keep" }] }));
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await act(async () => toasts(m.box).querySelector(".ui-notice-acts button").click());
+  assert.deepEqual(left, ["ev1"]);
+  m.done();
+});
+
+test("a notice.shown on a trace with no actions draws as before, with no buttons", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo" }] }));
+  await act(async () => m.page.api.notify({ text: "Saved the board", meaning: "success" }));
+  const other = { ...told(s.sent[0], 3), traceparent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01" };
+  await m.draw({ answers: true, events: [told(s.sent[1], 2), other] });
+  assert.deepEqual(titles(toasts(m.box)), ["Success Saved the board", "Success Arranged 6 boxes"]);
+  assert.equal(toasts(m.box).querySelector(".ui-notice-acts"), null);
+  m.done();
+});
+
+test("a message waiting in the bell keeps its actions until it is sent, and its toast draws them", async () => {
+  const s = server();
+  const m = await mount({ answers: false, events: [] });
+  await act(async () => { m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo" }] }); });
+  assert.deepEqual(titles(bell(m.box)), ["Success Arranged 6 boxes"]);
+  assert.equal(s.sent.length, 0);
+  await m.draw({ answers: true, events: [] });
+  await act(async () => {});
+  assert.deepEqual(s.sent[0].body, { text: "Arranged 6 boxes", meaning: "success" });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual(buttons(toasts(m.box)), ["Undo"]);
+  m.done();
+});
+
+test("a message the module refuses drops its actions", async () => {
+  const s = server();
+  s.refuse = true;
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { await m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo" }] }).catch(() => {}); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual(buttons(toasts(m.box)), [], "an event on its trace draws no actions");
+  m.done();
+});
+
+test("a toast that leaves drops its actions: drawn again on its trace, it has none", async () => {
+  const s = server();
+  const left = [];
+  const m = await mount({ answers: true, events: [] }, left);
+  await act(async () => m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo" }] }));
+  const events = [told(s.sent[0], 1)];
+  await m.draw({ answers: true, events });
+  await act(async () => toasts(m.box).querySelector(".ui-notice-close").click());
+  assert.deepEqual(left, ["ev1"]);
+  await m.draw({ answers: true, events });
+  assert.deepEqual(buttons(toasts(m.box)), []);
+  m.done();
+});
+
+test("a message whose POST is lost keeps its actions through the resend, and its toast draws them", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const s = server();
+  s.lost.push(Promise.resolve());
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo" }] }); });
+  assert.equal(s.sent.length, 0);
+  await act(async () => c.mock.timers.tick(2000));
+  assert.equal(s.sent.length, 1, "resent on the timer");
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual(buttons(toasts(m.box)), ["Undo"]);
+  m.done();
+});
+
+test("the first click drops a trace's actions: a twin toast on the same trace loses them, and the action runs once", async () => {
+  const s = server();
+  const undone = [];
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo", onClick: () => undone.push("undo") }] }));
+  await m.draw({ answers: true, events: [told(s.sent[0], 1), told(s.sent[0], 2)] });
+  const both = [...toasts(m.box).querySelectorAll(".ui-notice-acts button")];
+  assert.equal(both.length, 2);
+  await act(async () => { both[0].click(); both[1].click(); });
+  assert.deepEqual(undone, ["undo"], "the twin's click on the same trace does not run it again");
+  assert.deepEqual(buttons(toasts(m.box)), []);
+  m.done();
+});
+
+test("with no onLeave the toast stays, but its action runs once and its buttons go", async () => {
+  const s = server();
+  const undone = [];
+  const m = await mount({ answers: true, events: [], onLeave: undefined });
+  await act(async () => m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo", onClick: () => undone.push("undo") }] }));
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)], onLeave: undefined });
+  const undo = toasts(m.box).querySelector(".ui-notice-acts button");
+  await act(async () => { undo.click(); undo.click(); });
+  assert.deepEqual(undone, ["undo"]);
+  assert.deepEqual(titles(toasts(m.box)), ["Success Arranged 6 boxes"], "the toast stays");
+  assert.deepEqual(buttons(toasts(m.box)), []);
+  m.done();
+});
+
+test("actions are kept for the 50 newest messages with actions; past that the oldest are dropped", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => {
+    for (let i = 0; i <= 50; i++) await m.page.api.notify({ text: "Arranged " + i, meaning: "success" }, { actions: [{ label: "Undo " + i }] });
+  });
+  await m.draw({ answers: true, events: [told(s.sent[0], 0), told(s.sent[1], 1), told(s.sent[50], 50)] });
+  assert.deepEqual(buttons(toasts(m.box)), ["Undo 1", "Undo 50"], "the first one is dropped, the next 50 stay");
+  m.done();
+});
+
 test("ask() sends a page question, draws the notice.asked that comes back as a dialog with one button per choice, settles with the chosen value and hands the notice.asked to onLeave", async () => {
   const s = server();
   const left = [];
@@ -206,6 +338,41 @@ test("ask() with a typed name keeps every choice but the cancelling one off unti
   assert.deepEqual(choiceButtons(m.box).map((b) => b.disabled), [false, false]);
   await act(async () => choiceButtons(m.box)[1].click());
   assert.deepEqual(answer, { asked: true, value: "delete" }, "no remember without the option");
+  m.done();
+});
+
+// typeName types text in the dialog's name box, as a person does.
+const typeName = (box, text) => act(async () => {
+  const input = box.querySelector("dialog .ui-field input");
+  Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(input, text);
+  input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+});
+const enterName = (box) => act(async () => box.querySelector("dialog .ui-field input").dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+
+test("Enter in the name box picks nothing while the name does not match, and the last choice once it does", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure, { name: "garden", cancel: "cancel" }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await typeName(m.box, "gardn");
+  await enterName(m.box);
+  assert.equal(answer, undefined, "a wrong name picks nothing");
+  await typeName(m.box, "garden");
+  await enterName(m.box);
+  assert.deepEqual(answer, { asked: true, value: "delete" }, "the right name picks the last choice");
+  m.done();
+});
+
+test("a cancel that is none of the choices keeps every choice off until the name matches; Escape still closes it", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure, { name: "garden", cancel: "stop" }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual(choiceButtons(m.box).map((b) => b.disabled), [true, true]);
+  await act(async () => m.box.querySelector("dialog").dispatchEvent(new dom.window.Event("close")));
+  assert.deepEqual(answer, { asked: true, value: null });
   m.done();
 });
 
