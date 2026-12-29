@@ -206,12 +206,20 @@ function Asked({ id, event, page = {}, onPick }) {
   const [typed, setTyped] = useState("");
   const [ticked, setTicked] = useState(false);
   const named = !page.name || typed.trim() === page.name;
-  // keyHere is whether a key went down fresh in the dialog. Until one does, Enter picks nothing: a repeat (e.repeat) is the key held from before the dialog opened,
-  // so only an Enter pressed again, or after any fresh key, answers. Escape answers the question alone (null) and goes no further, so the page's own listeners never see it.
+  // keyHere is whether a key went down fresh in the dialog. Until one does, Enter and Space pick nothing: a repeat (e.repeat) is the key held from before the dialog opened,
+  // so only one pressed again, or after any fresh key, answers. A browser presses a button on Space's keyup, so spaceHere is whether this Space went down fresh in the dialog,
+  // and the keyup of any other Space is stopped. Escape answers the question alone (null) and bubbles no further, so no bubbling page or window listener sees it.
   const keyHere = useRef(false);
+  const spaceHere = useRef(false);
   const guard = (e) => {
     if (!e.repeat) keyHere.current = true;
-    if (e.key === "Enter" && !keyHere.current) { e.preventDefault(); e.stopPropagation(); }
+    if (e.key === " " && !e.repeat) spaceHere.current = true;
+    if ((e.key === "Enter" || e.key === " ") && !keyHere.current) { e.preventDefault(); e.stopPropagation(); }
+  };
+  const guardUp = (e) => {
+    if (e.key !== " ") return;
+    if (!spaceHere.current) { e.preventDefault(); e.stopPropagation(); }
+    spaceHere.current = false;
   };
   const keys = (e) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onPick(null, false); return; }
@@ -225,11 +233,11 @@ function Asked({ id, event, page = {}, onPick }) {
     const go = choices[choices.length - 1];
     if (named && go) onPick(go.value, ticked);
   };
-  return h("dialog", { className: "ui-dialog", id, "data-place": d.place, "aria-labelledby": id + "-title", ref: useModal(true, () => onPick(null, false)),
-    onKeyDownCapture: guard, onKeyDown: keys },
+  return h("dialog", { className: "ui-dialog", id, "data-place": d.place, "aria-labelledby": id + "-title",
+    "aria-describedby": page.what ? id + "-what" : undefined, ref: useModal(true, () => onPick(null, false)), onKeyDownCapture: guard, onKeyUpCapture: guardUp, onKeyDown: keys },
     h("div", null,
       h("h2", { className: "ui-dialog-title", id: id + "-title" }, d.text),
-      page.what ? h("p", { className: "ui-dialog-text" }, page.what) : null,
+      page.what ? h("p", { className: "ui-dialog-text", id: id + "-what" }, page.what) : null,
       page.name ? h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-name" }, "Type ", h("code", null, page.name), " to go ahead"),
         h("div", { className: "ui-input" }, h("input", { id: id + "-name", value: typed, onChange: (e) => setTyped(e.target.value), onKeyDown: enter, autoComplete: "off", spellCheck: false, autoCapitalize: "off" }))) : null,
       h("div", { className: "ui-dialog-acts" }, choices.map((c, i) => h(Button, { key: c.value, label: c.label, value: c.value, variant: i === choices.length - 1 ? "primary" : undefined,

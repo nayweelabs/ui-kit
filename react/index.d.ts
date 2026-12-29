@@ -50,9 +50,9 @@ export type PageAnswer = { asked: true; value: string | null; remember?: boolean
  * name is the text to type before any choice but cancel, the value of the choice that cancels, goes on; the name box takes the dialog's focus.
  * A name with no cancel, or a cancel that is none of the choices' values, keeps every choice off until the name matches, so only Escape closes it before then.
  * Enter in the name box picks the last choice once the name matches, and nothing before.
- * what is the exact change, a line drawn under the question and above the choices.
- * Two guards hold with or without options: an Enter held from before the dialog opened (a repeat) picks nothing until a key goes down fresh in it,
- * and Escape settles null and stops at the dialog, so no page or window keydown listener sees it. */
+ * what is the exact change, a line drawn under the question and above the choices, and the dialog's description for a screen reader.
+ * Two guards hold with or without options: an Enter or Space held from before the dialog opened (a repeat) picks nothing until a key goes down fresh in it,
+ * nor does the keyup of a Space that did not go down fresh in it; and Escape settles null and bubbles no further than the dialog, so no bubbling page or window keydown listener sees it. */
 export interface AskOptions { remember?: string; name?: string; cancel?: string; what?: string }
 export interface UseNoticesProps {
   /** The product's own word on whether its server answers, as its status dot shows it. */
