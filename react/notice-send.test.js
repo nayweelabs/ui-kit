@@ -143,6 +143,101 @@ test("a question's dialog opens with its focus on a choice, not on its Technical
   }
 });
 
+// sure is a question before a change, with Cancel first and the verb last.
+const sure = { text: "Delete design garden?", choices: [{ value: "cancel", label: "Cancel" }, { value: "delete", label: "Delete" }] };
+const choiceButtons = (box) => [...box.querySelectorAll("dialog .ui-dialog-acts button")];
+
+test("ask() with a remember option draws the box under the choices and settles its state with the value, and sends nothing of it", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure, { remember: "Remember my answer" }).then((a) => (answer = a)); });
+  assert.deepEqual(s.sent[0].body, { text: "Delete design garden?", meaning: "question", choices: sure.choices }, "the options stay in the page");
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const box = m.box.querySelector("dialog .ui-dialog-acts + label.ui-check");
+  assert.equal(box.textContent, "Remember my answer");
+  const tick = box.querySelector("input[type=checkbox]");
+  assert.equal(tick.checked, false);
+  await act(async () => tick.click());
+  await act(async () => choiceButtons(m.box)[1].click());
+  assert.deepEqual(answer, { asked: true, value: "delete", remember: true });
+  m.done();
+});
+
+test("ask() with a remember option left unticked settles remember false", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure, { remember: "Remember my answer" }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await act(async () => choiceButtons(m.box)[0].click());
+  assert.deepEqual(answer, { asked: true, value: "cancel", remember: false });
+  m.done();
+});
+
+test("a question closed with Escape settles as null, and a ticked remember box is not remembered", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure, { remember: "Remember my answer" }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await act(async () => m.box.querySelector("dialog input[type=checkbox]").click());
+  // Escape closes a modal dialog, which fires its close event.
+  await act(async () => m.box.querySelector("dialog").dispatchEvent(new dom.window.Event("close")));
+  assert.deepEqual(answer, { asked: true, value: null, remember: false });
+  m.done();
+});
+
+test("ask() with a typed name keeps every choice but the cancelling one off until the name matches", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure, { name: "garden", cancel: "cancel" }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const dlg = m.box.querySelector("dialog");
+  assert.equal(dlg.querySelector(".ui-field label").textContent, "Type garden to go ahead");
+  const input = dlg.querySelector(".ui-field input");
+  const set = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set;
+  const type = (text) => act(async () => { set.call(input, text); input.dispatchEvent(new dom.window.Event("input", { bubbles: true })); });
+  assert.deepEqual(choiceButtons(m.box).map((b) => b.disabled), [false, true]);
+  await type("gard");
+  assert.deepEqual(choiceButtons(m.box).map((b) => b.disabled), [false, true]);
+  await type("garden");
+  assert.deepEqual(choiceButtons(m.box).map((b) => b.disabled), [false, false]);
+  await act(async () => choiceButtons(m.box)[1].click());
+  assert.deepEqual(answer, { asked: true, value: "delete" }, "no remember without the option");
+  m.done();
+});
+
+test("a question with a typed name opens with its focus on the name box", async () => {
+  const proto = dom.window.HTMLDialogElement.prototype;
+  proto.showModal = function () { this.setAttribute("open", ""); const f = this.querySelector("button, summary, a[href], input, select, textarea, [tabindex]"); if (f) f.focus(); };
+  try {
+    const s = server();
+    const m = await mount({ answers: true, events: [] });
+    await act(async () => { m.page.api.ask(sure, { name: "garden", cancel: "cancel", remember: "Remember my answer" }); });
+    await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+    assert.equal(document.activeElement, m.box.querySelector("dialog .ui-field input"));
+    m.done();
+  } finally {
+    delete proto.showModal;
+  }
+});
+
+test("ask() without options draws only the title, the choices and the Technical details, and settles without remember", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const dlg = m.box.querySelector("dialog");
+  assert.deepEqual([...dlg.firstChild.children].map((c) => c.className), ["ui-dialog-title", "ui-dialog-acts", "ui-notice-details"]);
+  assert.deepEqual(choiceButtons(m.box).map((b) => b.disabled), [false, false]);
+  await act(async () => choiceButtons(m.box)[1].click());
+  assert.deepEqual(answer, { asked: true, value: "delete" });
+  m.done();
+});
+
 test("a question's Technical details take the dialog's one column, so the title is not squeezed beside the choices", async () => {
   const css = (await import("node:fs")).readFileSync(new URL("../css/kit.css", import.meta.url), "utf8");
   const rule = css.split("\n").find((l) => l.startsWith(".ui-dialog>div>.ui-notice-details{"));
