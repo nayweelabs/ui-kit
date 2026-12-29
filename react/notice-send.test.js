@@ -15,19 +15,22 @@ const { NotificationCenter, useNotices } = await import("./index.js");
 // With answer set, it answers 200 with answer(request) as its JSON, as mankit's module answers the notice.shown it told.
 // Each entry of lost is a promise the next request waits on before it is lost on the network (fetch throws, no answer): a request that never got through is not kept.
 // Each entry of slow is a promise the next request, kept as it comes, waits on before it is answered.
+// A request waiting on lost or slow rejects with an AbortError once its signal aborts, as a real fetch does.
 function server() {
   const s = { sent: [], refuse: false, lost: [], slow: [], calls: 0 };
   globalThis.fetch = async (url, init) => {
     s.calls++;
-    if (s.lost.length) { await s.lost.shift(); throw new TypeError("Failed to fetch"); }
+    if (s.lost.length) { await Promise.race([s.lost.shift(), stopped(init.signal)]); throw new TypeError("Failed to fetch"); }
     s.sent.push({ url, method: init.method, traceparent: init.headers.traceparent, body: JSON.parse(init.body) });
-    if (s.slow.length) await s.slow.shift();
-    if (s.refuse) return { ok: false, status: 400, statusText: "Bad Request", json: async () => ({ errors: [{ detail: "choices: a value is given twice" }] }) };
+    if (s.slow.length) await Promise.race([s.slow.shift(), stopped(init.signal)]);
+    if (s.refuse) return { ok: false, status: 400, statusText: "Bad Request", json: async () => ({ errors: [{ type: "refused", detail: "choices: a value is given twice" }] }) };
     if (s.answer) { const req = s.sent[s.sent.length - 1]; return { ok: true, status: 200, json: async () => s.answer(req) }; }
     return { ok: true, status: 202, json: async () => null };
   };
   return s;
 }
+// stopped rejects with an AbortError once signal aborts, as a pending fetch or body does; with no signal it never settles.
+const stopped = (signal) => new Promise((_, reject) => { if (signal) signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true }); });
 
 // told is the event the module sends back for a request: notice.shown for a notice, notice.asked for a question, on the request's trace.
 const told = (req, i) => ({ specversion: "1.0", id: "ev" + i, source: "/shop/default", type: req.body.meaning === "question" ? "shop.notice.asked" : "shop.notice.shown", subject: "notice", time: "2026-12-25T09:14:05Z",
@@ -339,6 +342,76 @@ test("an Enter held from before the question opened picks no choice, and a fresh
   await key(cancel, "Enter");
   assert.deepEqual(answer, { asked: true, value: "cancel" }, "a fresh Enter presses the focused choice");
   m.done();
+});
+
+test("the keypress and keyup of the Enter that opened the question pick no choice, and a fresh Enter does", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  document.body.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await act(async () => { m.page.api.ask(sure).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const [cancel] = choiceButtons(m.box);
+  // A browser presses a focused button on Enter's keypress, unless that keypress's default is prevented.
+  await act(async () => {
+    if (cancel.dispatchEvent(new dom.window.KeyboardEvent("keypress", { key: "Enter", bubbles: true, cancelable: true }))) cancel.click();
+    cancel.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  assert.equal(answer, undefined, "the opening Enter picks nothing");
+  assert.ok(m.box.querySelector("dialog"), "the question stays open");
+  await key(cancel, "Enter");
+  assert.deepEqual(answer, { asked: true, value: "cancel" }, "a fresh Enter presses the focused choice");
+  m.done();
+});
+
+test("while a question waits, keys other than Enter still reach the page: a window keyup listener gets a Shift keyup", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.ask(sure); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const seen = [];
+  const listen = (e) => seen.push([e.key, e.defaultPrevented]);
+  window.addEventListener("keyup", listen);
+  choiceButtons(m.box)[0].dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: "Shift", bubbles: true, cancelable: true }));
+  window.removeEventListener("keyup", listen);
+  assert.deepEqual(seen, [["Shift", false]]);
+  m.done();
+});
+
+// enterReaches is the keypress and keyup of an Enter on the body as a window listener sees them: each with whether its default was prevented.
+const enterReaches = () => {
+  const seen = [];
+  const listen = (e) => seen.push([e.type, e.defaultPrevented]);
+  window.addEventListener("keypress", listen);
+  window.addEventListener("keyup", listen);
+  for (const type of ["keypress", "keyup"]) document.body.dispatchEvent(new dom.window.KeyboardEvent(type, { key: "Enter", bubbles: true, cancelable: true }));
+  window.removeEventListener("keypress", listen);
+  window.removeEventListener("keyup", listen);
+  return seen;
+};
+
+test("a question closed with Escape leaves no listener behind: an Enter's keypress and keyup reach the page", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  // Escape closes a modal dialog, which fires its close event; no fresh keydown reaches the dialog first, so a listener left behind would still hold the Enter.
+  await act(async () => m.box.querySelector("dialog").dispatchEvent(new dom.window.Event("close")));
+  assert.deepEqual(answer, { asked: true, value: null });
+  assert.equal(m.box.querySelector("dialog"), null, "closed");
+  assert.deepEqual(enterReaches(), [["keypress", false], ["keyup", false]]);
+  m.done();
+});
+
+test("a page that goes away while a question is open leaves no listener behind: an Enter's keypress and keyup reach the page", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.ask(sure); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.ok(m.box.querySelector("dialog"), "open");
+  m.done();
+  assert.deepEqual(enterReaches(), [["keypress", false], ["keyup", false]]);
 });
 
 // space presses and lets go of Space on el as a browser does, with repeat keydowns first when held: the browser presses the button on the keyup, unless that keyup's default is prevented.
@@ -741,10 +814,11 @@ test("a page that goes away settles the question it waits on as not asked", asyn
 // hanging is a notice module that takes the connection and never answers: each POST waits until its signal aborts it, if it has one.
 function hanging() {
   const s = { calls: 0, aborted: 0 };
-  globalThis.fetch = (url, init) => new Promise((_, reject) => {
+  globalThis.fetch = (url, init) => {
     s.calls++;
-    if (init.signal) init.signal.addEventListener("abort", () => { s.aborted++; reject(new DOMException("aborted", "AbortError")); });
-  });
+    if (init.signal) init.signal.addEventListener("abort", () => s.aborted++, { once: true });
+    return stopped(init.signal);
+  };
   return s;
 }
 
@@ -807,6 +881,38 @@ test("a message refused by the module rejects notify()", async () => {
   m.done();
 });
 
+test("a refused notify() names the problem's type as its code, and the HTTP status", async () => {
+  const s = server();
+  s.refuse = true;
+  const m = await mount({ answers: true, events: [] });
+  let refused;
+  await act(async () => { await m.page.api.notify({ text: "Saved the board", meaning: "success" }).catch((err) => (refused = err)); });
+  assert.deepEqual({ message: refused.message, code: refused.code, status: refused.status }, { message: "choices: a value is given twice", code: "refused", status: 400 });
+  m.done();
+});
+
+test("a refusal with no problem body gives the status and no code", async () => {
+  globalThis.fetch = async () => ({ ok: false, status: 404, statusText: "Not Found", json: async () => { throw new SyntaxError("Unexpected token <"); } });
+  const m = await mount({ answers: true, events: [] });
+  let refused;
+  await act(async () => { await m.page.api.notify({ text: "Saved the board", meaning: "success" }).catch((err) => (refused = err)); });
+  assert.deepEqual({ message: refused.message, code: refused.code, status: refused.status }, { message: "The server answered 404 Not Found", code: undefined, status: 404 });
+  m.done();
+});
+
+test("a refusal whose body stalls still rejects notify() after 10 seconds, with its status", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  globalThis.fetch = async (url, init) => ({ ok: false, status: 400, statusText: "Bad Request", json: () => stopped(init.signal) });
+  const m = await mount({ answers: true, events: [] });
+  let refused = "pending";
+  await act(async () => { m.page.api.notify({ text: "Saved the board", meaning: "success" }).catch((err) => (refused = err)); });
+  await act(async () => c.mock.timers.tick(9999));
+  assert.equal(refused, "pending");
+  await act(async () => c.mock.timers.tick(1));
+  assert.deepEqual({ message: refused.message, code: refused.code, status: refused.status }, { message: "The server answered 400 Bad Request", code: undefined, status: 400 });
+  m.done();
+});
+
 test("a message lost on the network while the server answers waits in the bell and is sent once it answers again; a question asked meanwhile goes after it", async () => {
   const s = server();
   s.lost.push(Promise.resolve());
@@ -846,6 +952,23 @@ test("a question the module refuses is not asked", async () => {
   s.refuse = true;
   const m = await mount({ answers: true, events: [] });
   const answer = await act(async () => m.page.api.ask({ text: "Pick one", choices: [{ value: "a", label: "A" }, { value: "a", label: "A again" }] }));
+  assert.deepEqual(answer, { asked: false, code: "refused", status: 400 });
+  m.done();
+});
+
+test("a refused ask() with no problem body settles not asked with the status only", async () => {
+  globalThis.fetch = async () => ({ ok: false, status: 404, statusText: "Not Found", json: async () => { throw new SyntaxError("Unexpected token <"); } });
+  const m = await mount({ answers: true, events: [] });
+  const answer = await act(async () => m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }));
+  assert.deepEqual(answer, { asked: false, status: 404 });
+  m.done();
+});
+
+test("a lost ask() settles not asked with no code and no status", async () => {
+  const s = server();
+  s.lost.push(Promise.resolve());
+  const m = await mount({ answers: true, events: [] });
+  const answer = await act(async () => m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }));
   assert.deepEqual(answer, { asked: false });
   m.done();
 });
@@ -1009,7 +1132,7 @@ test("a question whose answer body stalls is cut off after 10 seconds, so the me
     const body = JSON.parse(init.body);
     sent.push(body.text);
     if (body.meaning !== "question") return { ok: true, status: 200, json: async () => null };
-    return { ok: true, status: 200, json: () => new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))) };
+    return { ok: true, status: 200, json: () => stopped(init.signal) };
   };
   const m = await mount({ answers: true, events: [] });
   let answer;
@@ -1058,7 +1181,7 @@ test("a notice whose answer body stalls resolves with undefined after 10 seconds
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init.body);
     sent.push(body.text);
-    if (sent.length === 1) return { ok: true, status: 200, json: () => new Promise(() => {}) };
+    if (sent.length === 1) return { ok: true, status: 200, json: () => stopped(init.signal) };
     return { ok: true, status: 200, json: async () => null };
   };
   const m = await mount({ answers: true, events: [] });
