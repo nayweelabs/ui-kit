@@ -197,7 +197,8 @@ const lasted = (ms) => {
 
 // Asked draws a page question the server asked (mankit/v5 notice.asked) as the kit's dialog at its place, one button per choice in the order given, and under them its details,
 // type, reason, detail, places and trace id, in the closed Technical details a Notice has, so the dialog's focus lands on a choice; Escape closes it with no choice.
-// page is ask()'s page-side options: name puts "Type <name> to go ahead" above the choices, where it takes the focus, and keeps every choice but cancel off until it matches;
+// page is ask()'s page-side options: name puts "Type <name> to go ahead" above the choices, where it takes the focus, and keeps every choice but cancel off until it matches
+// (with no cancel among the choices, only Escape closes it before then);
 // remember puts a box with that label under the choices, and onPick gets whether it was ticked.
 function Asked({ id, event, page = {}, onPick }) {
   const d = event.data;

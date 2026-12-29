@@ -341,6 +341,41 @@ test("ask() with a typed name keeps every choice but the cancelling one off unti
   m.done();
 });
 
+// typeName types text in the dialog's name box, as a person does.
+const typeName = (box, text) => act(async () => {
+  const input = box.querySelector("dialog .ui-field input");
+  Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(input, text);
+  input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+});
+const enterName = (box) => act(async () => box.querySelector("dialog .ui-field input").dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+
+test("Enter in the name box picks nothing while the name does not match, and the last choice once it does", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure, { name: "garden", cancel: "cancel" }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await typeName(m.box, "gardn");
+  await enterName(m.box);
+  assert.equal(answer, undefined, "a wrong name picks nothing");
+  await typeName(m.box, "garden");
+  await enterName(m.box);
+  assert.deepEqual(answer, { asked: true, value: "delete" }, "the right name picks the last choice");
+  m.done();
+});
+
+test("a cancel that is none of the choices keeps every choice off until the name matches; Escape still closes it", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure, { name: "garden", cancel: "stop" }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual(choiceButtons(m.box).map((b) => b.disabled), [true, true]);
+  await act(async () => m.box.querySelector("dialog").dispatchEvent(new dom.window.Event("close")));
+  assert.deepEqual(answer, { asked: true, value: null });
+  m.done();
+});
+
 test("a question with a typed name opens with its focus on the name box", async () => {
   const proto = dom.window.HTMLDialogElement.prototype;
   proto.showModal = function () { this.setAttribute("open", ""); const f = this.querySelector("button, summary, a[href], input, select, textarea, [tabindex]"); if (f) f.focus(); };
