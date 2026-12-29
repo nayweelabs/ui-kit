@@ -364,6 +364,56 @@ test("the keypress and keyup of the Enter that opened the question pick no choic
   m.done();
 });
 
+test("while a question waits, keys other than Enter still reach the page: a window keyup listener gets a Shift keyup", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.ask(sure); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const seen = [];
+  const listen = (e) => seen.push([e.key, e.defaultPrevented]);
+  window.addEventListener("keyup", listen);
+  choiceButtons(m.box)[0].dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: "Shift", bubbles: true, cancelable: true }));
+  window.removeEventListener("keyup", listen);
+  assert.deepEqual(seen, [["Shift", false]]);
+  m.done();
+});
+
+// enterReaches is the keypress and keyup of an Enter on the body as a window listener sees them: each with whether its default was prevented.
+const enterReaches = () => {
+  const seen = [];
+  const listen = (e) => seen.push([e.type, e.defaultPrevented]);
+  window.addEventListener("keypress", listen);
+  window.addEventListener("keyup", listen);
+  for (const type of ["keypress", "keyup"]) document.body.dispatchEvent(new dom.window.KeyboardEvent(type, { key: "Enter", bubbles: true, cancelable: true }));
+  window.removeEventListener("keypress", listen);
+  window.removeEventListener("keyup", listen);
+  return seen;
+};
+
+test("a question closed with Escape leaves no listener behind: an Enter's keypress and keyup reach the page", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  // Escape closes a modal dialog, which fires its close event; no fresh keydown reaches the dialog first, so a listener left behind would still hold the Enter.
+  await act(async () => m.box.querySelector("dialog").dispatchEvent(new dom.window.Event("close")));
+  assert.deepEqual(answer, { asked: true, value: null });
+  assert.equal(m.box.querySelector("dialog"), null, "closed");
+  assert.deepEqual(enterReaches(), [["keypress", false], ["keyup", false]]);
+  m.done();
+});
+
+test("a page that goes away while a question is open leaves no listener behind: an Enter's keypress and keyup reach the page", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.ask(sure); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.ok(m.box.querySelector("dialog"), "open");
+  m.done();
+  assert.deepEqual(enterReaches(), [["keypress", false], ["keyup", false]]);
+});
+
 // space presses and lets go of Space on el as a browser does, with repeat keydowns first when held: the browser presses the button on the keyup, unless that keyup's default is prevented.
 const space = (el, held = 0, fresh = true) => act(async () => {
   for (let i = 0; i < held; i++) el.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", repeat: true, bubbles: true, cancelable: true }));
@@ -898,15 +948,6 @@ test("a message whose POST is lost as the server stops answering waits, and is s
 });
 
 test("a question the module refuses is not asked", async () => {
-  const s = server();
-  s.refuse = true;
-  const m = await mount({ answers: true, events: [] });
-  const answer = await act(async () => m.page.api.ask({ text: "Pick one", choices: [{ value: "a", label: "A" }, { value: "a", label: "A again" }] }));
-  assert.deepEqual(answer, { asked: false, code: "refused", status: 400 });
-  m.done();
-});
-
-test("a refused ask() settles not asked with the problem's type as its code, and the HTTP status", async () => {
   const s = server();
   s.refuse = true;
   const m = await mount({ answers: true, events: [] });

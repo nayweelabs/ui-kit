@@ -1,6 +1,6 @@
 // Thin React wrappers over the kit's classes. Plain ES modules with createElement, so consumers need no build step;
 // types are in index.d.ts. Each wrapper draws the same markup as the Go partial of the same name; kit.css does the rest.
-import { Component, createElement as h, Fragment, useEffect, useId, useRef, useState } from "react";
+import { Component, createElement as h, Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button, Dialog, editorHead, problemOf, said, useModal } from "./parts.js";
 import { fetchCheck, fetchSchema, YamlEditor } from "./yaml-editor.js";
 import { clock, EventsConsole, eventRow, fetchJSON, logRow, openStream, traceOf } from "./events-console.js";
@@ -217,9 +217,9 @@ function Asked({ id, event, page = {}, variants = Object.create(null), onPick })
     if (e.key === " " && !e.repeat) spaceHere.current = true;
     if ((e.key === "Enter" || e.key === " ") && !keyHere.current) { e.preventDefault(); e.stopPropagation(); }
   };
-  // Until a key goes down fresh in the dialog, every keypress and keyup is stopped before the page sees it: the keypress of the Enter that opened the question would press the focused choice.
-  useEffect(() => {
-    const hold = (e) => { if (!keyHere.current) { e.preventDefault(); e.stopPropagation(); } };
+  // Until a key goes down fresh in the dialog, an Enter's keypress and keyup are stopped before the page sees them: the keypress of the Enter that opened the question would press the focused choice.
+  useLayoutEffect(() => {
+    const hold = (e) => { if (e.key === "Enter" && !keyHere.current) { e.preventDefault(); e.stopPropagation(); } };
     window.addEventListener("keypress", hold, true);
     window.addEventListener("keyup", hold, true);
     return () => { window.removeEventListener("keypress", hold, true); window.removeEventListener("keyup", hold, true); };
@@ -265,7 +265,7 @@ const retryFirst = 2000, retryMost = 30000;
 // refusal is the Error a refused POST rejects with: the problem's words, its type as code (undefined with no problem body) and the HTTP status.
 const refusal = (res, answer) => {
   const p = answer && answer.errors && answer.errors[0];
-  return Object.assign(new Error(problemOf(res, answer)), { code: (p && p.type) || undefined, status: res.status });
+  return Object.assign(new Error(problemOf(res, answer)), { name: "NoticeRefusal", code: (p && p.type) || undefined, status: res.status });
 };
 
 // useNotices lets a page tell its own messages through mankit's notice module (POST url, mankit/v5 notice-send), so the page holds no map or defaults (D458-D460).
