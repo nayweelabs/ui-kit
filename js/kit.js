@@ -1,4 +1,4 @@
-/* ui-kit/js/kit.js: theme switch, cards/list toggle, fold, tabs, lazy sections, carried links, status lights, asking before a form is sent, feature switches, the add-license form and the config file's Save that speak serve's confirm gate, actions a machine made CLI only, and the small helpers of the field, id and dialog parts.
+/* ui-kit/js/kit.js: theme switch, cards/list toggle, fold, tabs, lazy sections, carried links, status lights, asking before a form is sent, feature switches, the add-license form and the config file's Save that speak serve's confirm gate, actions a machine made CLI only, and the small helpers of the field, id, dialog and notice parts.
    No app logic and no data. Every part works without it; this only saves a reload. Load it in <head> without defer. */
 (function () {
   "use strict";
@@ -282,6 +282,13 @@
       var menu = opener.closest("details.ui-menu");
       if (menu) menu.open = false;
       if (dlg && dlg.showModal && !dlg.open) dlg.showModal();
+      return;
+    }
+
+    var closer = t.closest("[data-ui-close]");
+    if (closer) {
+      var closing = closer.closest(".ui-box");
+      if (closing) closing.remove();
       return;
     }
 

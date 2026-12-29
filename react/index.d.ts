@@ -15,7 +15,50 @@ export interface ButtonProps {
   onClick?: MouseEventHandler; children?: ReactNode;
 }
 export interface Problem { title: string; cause?: string; command?: string }
-export interface NoticeProps { tone?: "good" | "info" | "warn"; title: string; text?: string; link?: Link }
+export interface NoticeProps {
+  tone?: "good" | "info" | "warn"; title: string; text?: string; link?: Link;
+  /** contracts mankit/v5 notice's meaning: question, success, info, warning and error have their own look; any other word is drawn as a warning. */
+  meaning?: string; details?: NoticeDetails; traceparent?: string; actions?: ButtonProps[]; onClose?: () => void;
+  /** false draws no live role, for a message already told; default true. */
+  live?: boolean;
+}
+/** contracts problem/v2's type, reason, detail and at, as mankit/v5 notice's details. */
+export interface NoticeDetails { type?: string; reason?: string; detail?: string; at?: { file?: string; document?: number; line?: number; path?: string }[] }
+/** contracts mankit/v5 notice.shown: an event/v2 envelope whose data is the notice and how it is shown. */
+export interface NoticeShown {
+  id: string; time: string; traceparent: string; type: string; subject: string; [field: string]: unknown;
+  data: { text: string; meaning: string; details?: NoticeDetails; question?: unknown; kind: "question" | "toast" | "standard"; place: string; time?: string };
+}
+export interface ToastsProps { events?: NoticeShown[]; onLeave?: (event: NoticeShown) => void; label?: string }
+/** A message useNotices has not sent yet, for the bell: a notice.shown with no kind or place, as none is given until the module shows it. */
+export interface NoticeWaiting { id: string; time: string; traceparent: string; type: string; subject: string; data: { text: string; meaning: string; details?: NoticeDetails } }
+/** contracts mankit/v5 notice-send: a notice a page tells, any meaning but question. */
+export interface PageNotice { text: string; meaning: string; details?: NoticeDetails }
+/** contracts mankit/v5 notice-send: a page question with its own choices. */
+export interface PageQuestion { text: string; details?: NoticeDetails; choices: { value: string; label: string }[] }
+/** What ask() settles with: the chosen value (null when closed with Escape), or asked false when it was not asked: the server did not answer, refused, sent no notice.asked within 10 seconds, or the page went away; so a changed draft stays. */
+export type PageAnswer = { asked: true; value: string | null } | { asked: false };
+export interface UseNoticesProps {
+  /** The product's own word on whether its server answers, as its status dot shows it. */
+  answers: boolean;
+  /** The product's notice.shown and notice.asked events, as given to Toasts. */
+  events?: NoticeShown[]; onLeave?: (event: NoticeShown) => void; label?: string;
+  /** The product's word in the outage message, "The <name>'s server is not answering."; default app. */
+  name?: string;
+  /** The notice module's route; default /api/notices. */
+  url?: string;
+}
+export interface Notices {
+  /** Sends the notice to the module; it shows as the notice.shown that comes back. Waits in the bell while the server does not answer; settles, sent or not, when the page goes away. */
+  notify(notice: PageNotice): Promise<void>;
+  /** Sends the question after the messages already waiting; once picked, onLeave gets its notice.asked. */
+  ask(question: PageQuestion): Promise<PageAnswer>;
+  /** The messages not sent yet, newest first, for the bell's NotificationCenter; each keeps the traceparent it is sent with. */
+  waiting: NoticeWaiting[];
+  /** Put once in the page in place of Toasts: the events' toasts, the outage error and the question dialog. */
+  toasts: ReactElement;
+}
+export interface NotificationCenterProps { events?: (NoticeShown | NoticeWaiting)[]; title?: string; empty?: EmptyProps }
 export interface EmptyProps { title?: string; text?: string; command?: string; action?: ButtonProps; small?: boolean }
 export interface SkeletonProps { shape?: "card" | "rows"; lines?: number }
 export interface Fact { label: string; tone?: Tone; num?: NumProps; text?: string; branch?: string; pill?: PillProps; error?: string }
@@ -189,6 +232,10 @@ export function Num(props: NumProps): ReactElement;
 export function Button(props: ButtonProps): ReactElement;
 export function ErrorBox(props: Problem): ReactElement;
 export function Notice(props: NoticeProps): ReactElement;
+export function Toasts(props: ToastsProps): ReactElement;
+export function NotificationCenter(props: NotificationCenterProps): ReactElement;
+/** Lets a page tell its own messages through mankit's notice module (POST /api/notices), and holds them while the server does not answer. */
+export function useNotices(props: UseNoticesProps): Notices;
 export function Empty(props: EmptyProps): ReactElement;
 export function Skeleton(props: SkeletonProps): ReactElement;
 export function ProductCard(props: Product): ReactElement;
@@ -246,6 +293,12 @@ export interface EventsConsoleProps {
   logsUrl?: string;
   /** Opens a stream; default openStream, the browser's EventSource with the page's cookie. */
   open?: (url: string) => ConsoleStream;
+  /** GET /api/events/history, a page of kept events (contracts mankit/v5 event-history) read by Load older and by the filters; default eventsUrl's path and /history, with those of its filters the page takes too (type, subject, actor, source, text, since, until). "" reads no history. */
+  eventsHistoryUrl?: string;
+  /** GET /api/logs/history, a page of the kept log (contracts mankit/v5 log-history); default logsUrl's path and /history, with those of its filters the page takes too (level, text, since, until). "" reads no history. */
+  logsHistoryUrl?: string;
+  /** Asks a history page; default fetchJSON, a GET with the page's cookie. init.signal aborts a page no longer wanted (a filter changed, the console unmounted); a fetchPage that takes only the url works too. A 404 hides Load older, and the tab works on its live rows alone. */
+  fetchPage?: (url: string, init?: { signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<any> }>;
   tab?: "events" | "logs";
   /** `event:` names to read besides unnamed messages; mankit's streams name none. */
   names?: string[];
@@ -253,7 +306,7 @@ export interface EventsConsoleProps {
   off?: { events?: boolean | string; logs?: boolean | string };
   /** A tab the console's own license keeps closed (the console is Pro) opens no stream and says so: true for the kit's words ("Your license doesn't include this."), or the app's own, such as the tier that opens it. */
   locked?: { events?: boolean | string; logs?: boolean | string };
-  /** The most rows each tab keeps; default 1000. */
+  /** The most live rows each tab keeps; default 1000. With history read back, a tab holds at most 5000 rows in all (at least 1000 read back), letting go of those farthest from the view, to be read again. */
   keep?: number;
   /** How often, in ms, what a screen reader hears of the count (a hidden live region) may change while the list follows; the count shown is always the list's. Default 3000. */
   countEvery?: number;
@@ -263,11 +316,13 @@ export interface EventsConsoleProps {
   /** A source for a tab in place of a stream of the console's own, such as one the app already reads; a tab's source runs only while the tab is shown. Keep each source the same between renders (define it outside the component or memoize it): a new function each render reconnects each time. A changed source keeps the rows already shown; Clear empties them. */
   sources?: { events?: ConsoleSource; logs?: ConsoleSource };
 }
-export interface ConsoleEventRow { id: string; time: string; actor: string; source: string; type: string; subject: string; result: string; tone: Tone; raw: unknown }
-export interface ConsoleLogRow { id: string; time: string; level: string; tone?: Tone; number: number; actor: string; message: string; raw: unknown }
-/** The console like a browser's devtools: Events and Logs, each live with filters, Pause and Continue. */
+/** `trace` is the trace id of the event's W3C traceparent, the record's `traceparent` attribute for a log row; empty when it has none. */
+export interface ConsoleEventRow { id: string; time: string; actor: string; source: string; type: string; subject: string; result: string; trace: string; tone: Tone; /** A <product>.stream.gapped event: events were missed here. */ gap: boolean; raw: unknown }
+export interface ConsoleLogRow { id: string; time: string; level: string; tone?: Tone; number: number; actor: string; message: string; trace: string; raw: unknown }
+/** The console like a browser's devtools: Events and Logs, each live with filters, Pause and Continue; one Trace filter for both shows a trace's chain. */
 export function EventsConsole(props: EventsConsoleProps): ReactElement;
 export function openStream(url: string): ConsoleStream;
+export function fetchJSON(url: string, init?: { signal?: AbortSignal }): Promise<Response>;
 export function eventRow(e: Record<string, unknown>): ConsoleEventRow;
 export function logRow(r: Record<string, unknown>): ConsoleLogRow;
 
