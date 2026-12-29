@@ -42,8 +42,9 @@ export interface PageNotice { text: string; meaning: string; details?: NoticeDet
  * They are kept, also while the message waits, and dropped when its toast leaves (onLeave), on the first click of one of them (so it runs once), when the module refuses the message,
  * or past the 50 newest messages with actions, oldest first. */
 export interface NotifyOptions { actions?: ButtonProps[] }
-/** contracts mankit/v5 notice-send: a page question with its own choices. */
-export interface PageQuestion { text: string; details?: NoticeDetails; choices: { value: string; label: string }[] }
+/** contracts mankit/v5 notice-send: a page question with its own choices. A choice's variant is page-side, never sent: danger draws its button red in place of primary;
+ * the last choice stays the one Enter in the name box picks. */
+export interface PageQuestion { text: string; details?: NoticeDetails; choices: { value: string; label: string; variant?: "danger" }[] }
 /** What ask() settles with: the chosen value (null when closed with Escape), or asked false when it was not asked: the server did not answer, refused, sent no notice.asked within 10 seconds, or the page went away; so a changed draft stays. */
 export type PageAnswer = { asked: true; value: string | null; remember?: boolean } | { asked: false };
 /** ask()'s page-side options, never sent: remember is the label of a box under the choices, whose state comes back as the answer's remember (false on Escape);

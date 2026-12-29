@@ -450,6 +450,29 @@ const typeName = (box, text) => act(async () => {
 });
 const enterName = (box) => act(async () => box.querySelector("dialog .ui-field input").dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
 
+test("a danger choice is drawn red in place of primary, its variant is never sent, and Enter in the name box still picks it", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask({ ...sure, choices: [sure.choices[0], { ...sure.choices[1], variant: "danger" }] }, { name: "garden", cancel: "cancel" }).then((a) => (answer = a)); });
+  assert.deepEqual(s.sent[0].body, { text: "Delete design garden?", meaning: "question", choices: sure.choices }, "the variant is never sent");
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual([...m.box.querySelectorAll("dialog .ui-dialog-acts button")].map((b) => b.getAttribute("data-variant")), [null, "danger"]);
+  await typeName(m.box, "garden");
+  await enterName(m.box);
+  assert.deepEqual(answer, { asked: true, value: "delete" }, "the danger choice is still the last one Enter picks");
+  m.done();
+});
+
+test("a last choice with no variant is drawn primary", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.ask(sure); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual([...m.box.querySelectorAll("dialog .ui-dialog-acts button")].map((b) => b.getAttribute("data-variant")), [null, "primary"]);
+  m.done();
+});
+
 test("Enter in the name box picks nothing while the name does not match, and the last choice once it does", async () => {
   const s = server();
   const m = await mount({ answers: true, events: [] });
