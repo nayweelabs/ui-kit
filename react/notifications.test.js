@@ -145,6 +145,31 @@ test("a toast's time holds while the pointer is on it or focus is in it, and sta
   t.done();
 });
 
+test("a toast with an action stays at least 20 s, or its own longer time; one with no action keeps its own", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const left = [];
+  const events = [
+    shown("e1", { text: "Arranged 6 boxes", meaning: "success", kind: "toast", place: "bottom-right", time: "5s" }),
+    shown("e2", { text: "Moved 2 cards", meaning: "success", kind: "toast", place: "bottom-right", time: "30s" }),
+    shown("e3", { text: "Saved", meaning: "success", kind: "toast", place: "bottom-right", time: "5s" }, "2026-12-18T09:14:06Z"),
+  ];
+  events[0].traceparent = "00-11111111111111111111111111111111-00f067aa0ba902b7-01";
+  events[1].traceparent = "00-22222222222222222222222222222222-00f067aa0ba902b7-01";
+  const actions = { "11111111111111111111111111111111": [{ label: "Undo" }], "22222222222222222222222222222222": [{ label: "Undo" }] };
+  const t = await mount(Toasts, { events, actions, onLeave: (e) => left.push(e.id) });
+  await act(async () => c.mock.timers.tick(5000));
+  assert.deepEqual(left, ["e3"], "the toast with no action leaves at its own 5 s, the others stay");
+  await act(async () => c.mock.timers.tick(14999));
+  assert.deepEqual(left, ["e3"], "a 5 s toast with an action is still there just before 20 s");
+  await act(async () => c.mock.timers.tick(1));
+  assert.deepEqual(left, ["e3", "e1"], "it leaves at 20 s");
+  await act(async () => c.mock.timers.tick(9999));
+  assert.deepEqual(left, ["e3", "e1"], "a 30 s toast with an action keeps its own time");
+  await act(async () => c.mock.timers.tick(1));
+  assert.deepEqual(left, ["e3", "e1", "e2"]);
+  t.done();
+});
+
 test("NotificationCenter's messages were told already, so none of them is a live region", async () => {
   const events = [
     shown("e2", { text: "Could not save the board", meaning: "error", kind: "standard", place: "bottom-right" }),
