@@ -152,10 +152,12 @@ test("a toast with an action stays at least 20 s, or its own longer time; one wi
     shown("e1", { text: "Arranged 6 boxes", meaning: "success", kind: "toast", place: "bottom-right", time: "5s" }),
     shown("e2", { text: "Moved 2 cards", meaning: "success", kind: "toast", place: "bottom-right", time: "30s" }),
     shown("e3", { text: "Saved", meaning: "success", kind: "toast", place: "bottom-right", time: "5s" }, "2026-12-18T09:14:06Z"),
+    shown("e4", { text: "Copied", meaning: "success", kind: "toast", place: "bottom-right" }, "2026-12-18T09:14:07Z"),
   ];
   events[0].traceparent = "00-11111111111111111111111111111111-00f067aa0ba902b7-01";
   events[1].traceparent = "00-22222222222222222222222222222222-00f067aa0ba902b7-01";
-  const actions = { "11111111111111111111111111111111": [{ label: "Undo" }], "22222222222222222222222222222222": [{ label: "Undo" }] };
+  events[3].traceparent = "00-33333333333333333333333333333333-00f067aa0ba902b7-01";
+  const actions = { "11111111111111111111111111111111": [{ label: "Undo" }], "22222222222222222222222222222222": [{ label: "Undo" }], "33333333333333333333333333333333": [{ label: "Undo" }] };
   const t = await mount(Toasts, { events, actions, onLeave: (e) => left.push(e.id) });
   await act(async () => c.mock.timers.tick(5000));
   assert.deepEqual(left, ["e3"], "the toast with no action leaves at its own 5 s, the others stay");
@@ -167,6 +169,8 @@ test("a toast with an action stays at least 20 s, or its own longer time; one wi
   assert.deepEqual(left, ["e3", "e1"], "a 30 s toast with an action keeps its own time");
   await act(async () => c.mock.timers.tick(1));
   assert.deepEqual(left, ["e3", "e1", "e2"]);
+  await act(async () => c.mock.timers.tick(600000));
+  assert.deepEqual(left, ["e3", "e1", "e2"], "a toast with an action and no time never leaves on its own");
   t.done();
 });
 
