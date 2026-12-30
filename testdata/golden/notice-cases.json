@@ -50,7 +50,7 @@
   "meaning": "question",
   "title": "Archive the 4 cards in Done?"
  },
- "as-standard-shown-as-question": {
+ "as-shown-as-question": {
   "close": true,
   "meaning": "celebration",
   "shownAs": "question",

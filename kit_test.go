@@ -773,17 +773,15 @@ func TestNoticeLookAndFactsFollowShownAs(t *testing.T) {
 	}
 }
 
-// The layout comes from the message's kind only, never from shownAs: a standard message shown as a question has the question's look and no dialog (D1047).
-func TestNoticeShownAsQuestionDrawsNoDialog(t *testing.T) {
+// Go has no kind: the ui/notice partial is always the in-page notice, never a dialog, so the layout check (D1047) is the React test.
+// This pins only the look: a notice shown as a question has the question's look and word.
+func TestNoticeShownAsQuestionHasTheQuestionLook(t *testing.T) {
 	var b bytes.Buffer
 	if err := kit.Render(&b, "ui/notice", kit.Notice{Meaning: "celebration", ShownAs: "question", Title: "Board saved"}); err != nil {
 		t.Fatal(err)
 	}
 	html := b.String()
-	if !strings.Contains(html, `data-meaning="question"`) || !strings.Contains(html, "Question") {
+	if !strings.Contains(html, `data-meaning="question"`) || !strings.Contains(html, `<span class="ui-notice-word">Question</span>`) {
 		t.Errorf("a notice shown as a question has no question look: %s", html)
-	}
-	if strings.Contains(html, "<dialog") || strings.Contains(html, "ui-dialog") {
-		t.Errorf("a notice shown as a question is drawn as a dialog: %s", html)
 	}
 }
