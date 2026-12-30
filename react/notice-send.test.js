@@ -291,7 +291,7 @@ const firstFocus = async (question, page) => {
     await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
     const at = document.activeElement;
     m.done();
-    return at.tagName === "INPUT" ? "name box" : at.textContent;
+    return at.tagName === "INPUT" ? "name box" : at.tagName === "DIALOG" ? "dialog" : at.textContent;
   } finally {
     delete proto.showModal;
   }
@@ -304,6 +304,11 @@ test("a danger-first question with a cancel choice opens with its focus on cance
 
 test("a danger-first question with no cancel choice opens with its focus on the first choice that is not danger", async () => {
   assert.equal(await firstFocus(dangerFirst), "Keep");
+});
+
+test("a question whose every choice is danger, with no cancel, opens with its focus on the dialog, not on a choice", async () => {
+  const allDanger = { text: "Wipe design garden?", choices: [{ value: "wipe", label: "Wipe", variant: "danger" }, { value: "delete", label: "Delete", variant: "danger" }] };
+  assert.equal(await firstFocus(allDanger), "dialog");
 });
 
 test("a question with a typed name keeps its focus on the name box whatever its choices", async () => {

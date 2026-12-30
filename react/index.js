@@ -224,15 +224,17 @@ function Asked({ id, event, page = {}, variants = Object.create(null), onPick })
     window.addEventListener("keyup", hold, true);
     return () => { window.removeEventListener("keypress", hold, true); window.removeEventListener("keyup", hold, true); };
   }, []);
-  // With no name box the dialog opens on the cancel choice if one is given, else the first choice that is not danger, so one fresh Enter never lands on a danger choice;
-  // it is set here and not left to the browser's own first focus. With a name box the browser's focus, the name box, stays.
-  const acts = useRef(null);
+  // With no name box the dialog opens on the cancel choice if one is given, else the first choice that is not danger, else on the dialog itself (every choice is danger),
+  // so one fresh Enter never lands on a danger choice and Tab still reaches the choices; it is set here and not left to the browser's own first focus.
+  // With a name box the browser's focus, the name box, stays.
+  const box = useRef(null);
+  const modal = useModal(true, () => onPick(null, false));
   useLayoutEffect(() => {
-    if (page.name) return;
+    if (page.name || !box.current) return;
     const at = choices.findIndex((c) => c.value === page.cancel);
     const i = at >= 0 ? at : choices.findIndex((c) => variants[c.value] !== "danger");
-    const b = i >= 0 && acts.current ? acts.current.querySelectorAll("button")[i] : null;
-    if (b) b.focus();
+    const b = i >= 0 ? box.current.querySelector(`.ui-dialog-acts [data-choice="${i}"]`) : null;
+    (b || box.current).focus();
   }, []);
   const guardUp = (e) => {
     if (e.key !== " ") return;
@@ -252,13 +254,13 @@ function Asked({ id, event, page = {}, variants = Object.create(null), onPick })
     if (named && go) onPick(go.value, ticked);
   };
   return h("dialog", { className: "ui-dialog", id, "data-place": d.place, "aria-labelledby": id + "-title",
-    "aria-describedby": page.what ? id + "-what" : undefined, ref: useModal(true, () => onPick(null, false)), onKeyDownCapture: guard, onKeyUpCapture: guardUp, onKeyDown: keys },
+    "aria-describedby": page.what ? id + "-what" : undefined, tabIndex: -1, ref: (el) => { box.current = el; modal(el); }, onKeyDownCapture: guard, onKeyUpCapture: guardUp, onKeyDown: keys },
     h("div", null,
       h("h2", { className: "ui-dialog-title", id: id + "-title" }, d.text),
       page.what ? h("p", { className: "ui-dialog-text", id: id + "-what" }, page.what) : null,
       page.name ? h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-name" }, "Type ", h("code", null, page.name), " to go ahead"),
         h("div", { className: "ui-input" }, h("input", { id: id + "-name", value: typed, onChange: (e) => setTyped(e.target.value), onKeyDown: enter, autoComplete: "off", spellCheck: false, autoCapitalize: "off" }))) : null,
-      h("div", { className: "ui-dialog-acts", ref: acts }, choices.map((c, i) => h(Button, { key: c.value, label: c.label, value: c.value, variant: variants[c.value] || (i === choices.length - 1 ? "primary" : undefined),
+      h("div", { className: "ui-dialog-acts" }, choices.map((c, i) => h(Button, { key: c.value, label: c.label, value: c.value, "data-choice": i, variant: variants[c.value] || (i === choices.length - 1 ? "primary" : undefined),
         disabled: !named && c.value !== page.cancel, onClick: () => onPick(c.value, ticked) }))),
       page.remember ? h("label", { className: "ui-check" }, h("input", { type: "checkbox", checked: ticked, onChange: (e) => setTicked(e.target.checked) }), h("span", null, page.remember)) : null,
       technicalDetails(noticeFacts({ details: d.details, traceparent: event.traceparent }))));
