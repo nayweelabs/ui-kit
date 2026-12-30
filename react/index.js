@@ -131,6 +131,9 @@ const placeNames = { center: "center", "top-center": "top center", "top-right": 
 // noClose marks the kit's own outage error, which has no Close; a Symbol, so no page can set it.
 const noClose = Symbol("no close");
 
+// actionSeconds is the least a toast with an action stays: 20 s, borrowed from the 20 s WCAG 2.2.1 gives a user to extend a time limit; the hover/focus hold stops the time while the user is on the toast.
+const actionSeconds = 20;
+
 // actions are the page's own buttons for this toast; a click runs the button's onClick and then closes the toast, as Close does, also when onClick throws.
 function Toast({ event, actions = [], onLeave }) {
   // The timer calls the onLeave of the latest render, so an app's onLeave over its own state sees the state as it is now.
@@ -139,7 +142,9 @@ function Toast({ event, actions = [], onLeave }) {
   const leave = () => onLeaveNow.current && onLeaveNow.current(event);
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
-  const s = event.data.kind === "toast" ? seconds(event.data.time) : 0;
+  const own = event.data.kind === "toast" ? seconds(event.data.time) : 0;
+  // A toast with an action uses the longer of its own time and actionSeconds; with no time it stays until closed, as before.
+  const s = own && actions.length ? Math.max(own, actionSeconds) : own;
   // The time holds while the pointer is on the toast or focus is in it, and starts again when both leave (WCAG 2.2.1).
   const held = hover || focus;
   useEffect(() => {
