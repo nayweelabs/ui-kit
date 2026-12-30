@@ -9,13 +9,15 @@ import (
 // Notice is news about the whole page, or one message a person is told ("ui/notice"). Tone is "good", "info" or "warn".
 //
 // Meaning gives it a message's look instead of a tone, by mankit/v5 notice's meaning: question, success, info, warning
-// or error, each with its own mark and word. A word it has no look for is drawn as a warning and named in the
+// or error, each with its own mark and word. A word it has no look for is drawn as ShownAs (the meaning the message was
+// shown as, notice.shown's shownAs) when the kit has a look for that, else as a warning, and is named in the
 // Technical details. Details and Traceparent fill the closed Technical details part, with Copy. Close draws a close
 // button that kit.js answers by removing the notice; Actions are the message's own buttons. A mankit/v5 notice's text
 // is the Title; Text stays the paragraph under it.
 type Notice struct {
 	Tone        string         `json:"tone,omitempty"`
 	Meaning     string         `json:"meaning,omitempty"`
+	ShownAs     string         `json:"shownAs,omitempty"`
 	Title       string         `json:"title"`
 	Text        string         `json:"text,omitempty"`
 	Link        *Link          `json:"-"`
@@ -49,10 +51,13 @@ type NoticeFact struct {
 
 var noticeWords = map[string]string{"question": "Question", "success": "Success", "info": "Info", "warning": "Warning", "error": "Error"}
 
-// Look is the meaning the notice is drawn as: its own when the kit has a look for it, else warning.
+// Look is the meaning the notice is drawn as: its own when the kit has a look for it, else the meaning it was shown as when the kit has a look for that, else warning.
 func (n Notice) Look() string {
 	if _, ok := noticeWords[n.Meaning]; ok {
 		return n.Meaning
+	}
+	if _, ok := noticeWords[n.ShownAs]; ok {
+		return n.ShownAs
 	}
 	return "warning"
 }

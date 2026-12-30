@@ -145,6 +145,35 @@ test("a toast's time holds while the pointer is on it or focus is in it, and sta
   t.done();
 });
 
+test("a toast with an action stays at least 20 s, or its own longer time; one with no action keeps its own", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const left = [];
+  const events = [
+    shown("e1", { text: "Arranged 6 boxes", meaning: "success", kind: "toast", place: "bottom-right", time: "5s" }),
+    shown("e2", { text: "Moved 2 cards", meaning: "success", kind: "toast", place: "bottom-right", time: "30s" }),
+    shown("e3", { text: "Saved", meaning: "success", kind: "toast", place: "bottom-right", time: "5s" }, "2026-12-18T09:14:06Z"),
+    shown("e4", { text: "Copied", meaning: "success", kind: "toast", place: "bottom-right" }, "2026-12-18T09:14:07Z"),
+  ];
+  events[0].traceparent = "00-11111111111111111111111111111111-00f067aa0ba902b7-01";
+  events[1].traceparent = "00-22222222222222222222222222222222-00f067aa0ba902b7-01";
+  events[3].traceparent = "00-33333333333333333333333333333333-00f067aa0ba902b7-01";
+  const actions = { "11111111111111111111111111111111": [{ label: "Undo" }], "22222222222222222222222222222222": [{ label: "Undo" }], "33333333333333333333333333333333": [{ label: "Undo" }] };
+  const t = await mount(Toasts, { events, actions, onLeave: (e) => left.push(e.id) });
+  await act(async () => c.mock.timers.tick(5000));
+  assert.deepEqual(left, ["e3"], "the toast with no action leaves at its own 5 s, the others stay");
+  await act(async () => c.mock.timers.tick(14999));
+  assert.deepEqual(left, ["e3"], "a 5 s toast with an action is still there just before 20 s");
+  await act(async () => c.mock.timers.tick(1));
+  assert.deepEqual(left, ["e3", "e1"], "it leaves at 20 s");
+  await act(async () => c.mock.timers.tick(9999));
+  assert.deepEqual(left, ["e3", "e1"], "a 30 s toast with an action keeps its own time");
+  await act(async () => c.mock.timers.tick(1));
+  assert.deepEqual(left, ["e3", "e1", "e2"]);
+  await act(async () => c.mock.timers.tick(600000));
+  assert.deepEqual(left, ["e3", "e1", "e2"], "a toast with an action and no time never leaves on its own");
+  t.done();
+});
+
 test("NotificationCenter's messages were told already, so none of them is a live region", async () => {
   const events = [
     shown("e2", { text: "Could not save the board", meaning: "error", kind: "standard", place: "bottom-right" }),
@@ -165,5 +194,33 @@ test("a notice's Close calls onClose, and Copy copies the Technical details as l
   assert.deepEqual(closed, [1]);
   assert.deepEqual(copied, ["Detail: column Review has no name\nTrace id: 4bf92f3577b34da6a3ce929d0e0e4736"], "the Trace id is the trace id, not the whole traceparent");
   assert.equal(t.box.querySelector("details").open, false, "Technical details stay closed until opened");
+  t.done();
+});
+
+test("Toasts draws the actions given for a toast's trace id; a click runs the action, then the toast leaves", async () => {
+  const left = [], ran = [];
+  const events = [shown("e1", { text: "Arranged 6 boxes", meaning: "success", kind: "toast", place: "bottom-right", time: "10s" })];
+  const t = await mount(Toasts, { events, onLeave: (e) => left.push(e.id), actions: { "4bf92f3577b34da6a3ce929d0e0e4736": [{ label: "Undo", onClick: () => ran.push("undo") }] } });
+  const acts = [...t.box.querySelectorAll(".ui-toast .ui-notice-acts button")];
+  assert.deepEqual(acts.map((b) => b.textContent), ["Undo"]);
+  await act(async () => acts[0].click());
+  assert.deepEqual([ran, left], [["undo"], ["e1"]]);
+  await t.draw({ events, actions: { "0af7651916cd43dd8448eb211c80319c": [{ label: "Undo" }] } });
+  assert.equal(t.box.querySelector(".ui-notice-acts"), null, "actions of another trace are not drawn");
+  t.done();
+});
+
+test("an action whose onClick throws still makes its toast leave", async () => {
+  const left = [], thrown = [];
+  const events = [shown("e1", { text: "Arranged 6 boxes", meaning: "success", kind: "toast", place: "bottom-right", time: "10s" })];
+  const t = await mount(Toasts, { events, onLeave: (e) => left.push(e.id), actions: { "4bf92f3577b34da6a3ce929d0e0e4736": [{ label: "Undo", onClick: () => { throw new Error("undo failed"); } }] } });
+  const caught = (ev) => { thrown.push(ev.error && ev.error.message); ev.preventDefault(); };
+  window.addEventListener("error", caught);
+  try {
+    await act(async () => t.box.querySelector(".ui-toast .ui-notice-acts button").click());
+  } finally {
+    window.removeEventListener("error", caught);
+  }
+  assert.deepEqual([thrown, left], [["undo failed"], ["e1"]]);
   t.done();
 });

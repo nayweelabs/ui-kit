@@ -12,20 +12,25 @@ const { createRoot } = await import("react-dom/client");
 const { NotificationCenter, useNotices } = await import("./index.js");
 
 // server is a fake notice module: it keeps every request it gets and answers 202, or refuses with a problem when refuse is set.
+// With answer set, it answers 200 with answer(request) as its JSON, as mankit's module answers the notice.shown it told.
 // Each entry of lost is a promise the next request waits on before it is lost on the network (fetch throws, no answer): a request that never got through is not kept.
 // Each entry of slow is a promise the next request, kept as it comes, waits on before it is answered.
+// A request waiting on lost or slow rejects with an AbortError once its signal aborts, as a real fetch does.
 function server() {
   const s = { sent: [], refuse: false, lost: [], slow: [], calls: 0 };
   globalThis.fetch = async (url, init) => {
     s.calls++;
-    if (s.lost.length) { await s.lost.shift(); throw new TypeError("Failed to fetch"); }
+    if (s.lost.length) { await Promise.race([s.lost.shift(), stopped(init.signal)]); throw new TypeError("Failed to fetch"); }
     s.sent.push({ url, method: init.method, traceparent: init.headers.traceparent, body: JSON.parse(init.body) });
-    if (s.slow.length) await s.slow.shift();
-    if (s.refuse) return { ok: false, status: 400, statusText: "Bad Request", json: async () => ({ errors: [{ detail: "choices: a value is given twice" }] }) };
+    if (s.slow.length) await Promise.race([s.slow.shift(), stopped(init.signal)]);
+    if (s.refuse) return { ok: false, status: 400, statusText: "Bad Request", json: async () => ({ errors: [{ type: "refused", detail: "choices: a value is given twice" }] }) };
+    if (s.answer) { const req = s.sent[s.sent.length - 1]; return { ok: true, status: 200, json: async () => s.answer(req) }; }
     return { ok: true, status: 202, json: async () => null };
   };
   return s;
 }
+// stopped rejects with an AbortError once signal aborts, as a pending fetch or body does; with no signal it never settles.
+const stopped = (signal) => new Promise((_, reject) => { if (signal) signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true }); });
 
 // told is the event the module sends back for a request: notice.shown for a notice, notice.asked for a question, on the request's trace.
 const told = (req, i) => ({ specversion: "1.0", id: "ev" + i, source: "/shop/default", type: req.body.meaning === "question" ? "shop.notice.asked" : "shop.notice.shown", subject: "notice", time: "2026-12-25T09:14:05Z",
@@ -60,6 +65,138 @@ test("notify() sends the notice to the module with a traceparent and draws the n
   assert.deepEqual(titles(toasts(m.box)), [], "the page draws only what the module tells");
   await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
   assert.deepEqual(titles(toasts(m.box)), ["Success Saved the board"]);
+  m.done();
+});
+
+// buttons is the labels of the action buttons on the toasts.
+const buttons = (el) => [...el.querySelectorAll(".ui-notice-acts button")].map((b) => b.textContent);
+
+test("notify() with actions draws them on the toast of the notice.shown on its trace, never sends them, and a click runs the action and closes the toast", async () => {
+  const s = server();
+  const left = [];
+  const m = await mount({ answers: true, events: [] }, left);
+  const undone = [];
+  await act(async () => m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo", onClick: () => undone.push("undo") }, { label: "Keep" }] }));
+  assert.deepEqual(s.sent[0].body, { text: "Arranged 6 boxes", meaning: "success" }, "the actions are page-side only");
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual(buttons(toasts(m.box)), ["Undo", "Keep"]);
+  await act(async () => toasts(m.box).querySelector(".ui-notice-acts button").click());
+  assert.deepEqual(undone, ["undo"]);
+  assert.deepEqual(left, ["ev1"], "the toast leaves as Close makes it");
+  m.done();
+});
+
+test("an action with no onClick still closes its toast", async () => {
+  const s = server();
+  const left = [];
+  const m = await mount({ answers: true, events: [] }, left);
+  await act(async () => m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Keep" }] }));
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await act(async () => toasts(m.box).querySelector(".ui-notice-acts button").click());
+  assert.deepEqual(left, ["ev1"]);
+  m.done();
+});
+
+test("a notice.shown on a trace with no actions draws as before, with no buttons", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo" }] }));
+  await act(async () => m.page.api.notify({ text: "Saved the board", meaning: "success" }));
+  const other = { ...told(s.sent[0], 3), traceparent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01" };
+  await m.draw({ answers: true, events: [told(s.sent[1], 2), other] });
+  assert.deepEqual(titles(toasts(m.box)), ["Success Saved the board", "Success Arranged 6 boxes"]);
+  assert.equal(toasts(m.box).querySelector(".ui-notice-acts"), null);
+  m.done();
+});
+
+test("a message waiting in the bell keeps its actions until it is sent, and its toast draws them", async () => {
+  const s = server();
+  const m = await mount({ answers: false, events: [] });
+  await act(async () => { m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo" }] }); });
+  assert.deepEqual(titles(bell(m.box)), ["Success Arranged 6 boxes"]);
+  assert.equal(s.sent.length, 0);
+  await m.draw({ answers: true, events: [] });
+  await act(async () => {});
+  assert.deepEqual(s.sent[0].body, { text: "Arranged 6 boxes", meaning: "success" });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual(buttons(toasts(m.box)), ["Undo"]);
+  m.done();
+});
+
+test("a message the module refuses drops its actions", async () => {
+  const s = server();
+  s.refuse = true;
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { await m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo" }] }).catch(() => {}); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual(buttons(toasts(m.box)), [], "an event on its trace draws no actions");
+  m.done();
+});
+
+test("a toast that leaves drops its actions: drawn again on its trace, it has none", async () => {
+  const s = server();
+  const left = [];
+  const m = await mount({ answers: true, events: [] }, left);
+  await act(async () => m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo" }] }));
+  const events = [told(s.sent[0], 1)];
+  await m.draw({ answers: true, events });
+  await act(async () => toasts(m.box).querySelector(".ui-notice-close").click());
+  assert.deepEqual(left, ["ev1"]);
+  await m.draw({ answers: true, events });
+  assert.deepEqual(buttons(toasts(m.box)), []);
+  m.done();
+});
+
+test("a message whose POST is lost keeps its actions through the resend, and its toast draws them", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const s = server();
+  s.lost.push(Promise.resolve());
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo" }] }); });
+  assert.equal(s.sent.length, 0);
+  await act(async () => c.mock.timers.tick(2000));
+  assert.equal(s.sent.length, 1, "resent on the timer");
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual(buttons(toasts(m.box)), ["Undo"]);
+  m.done();
+});
+
+test("the first click drops a trace's actions: a twin toast on the same trace loses them, and the action runs once", async () => {
+  const s = server();
+  const undone = [];
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo", onClick: () => undone.push("undo") }] }));
+  await m.draw({ answers: true, events: [told(s.sent[0], 1), told(s.sent[0], 2)] });
+  const both = [...toasts(m.box).querySelectorAll(".ui-notice-acts button")];
+  assert.equal(both.length, 2);
+  await act(async () => { both[0].click(); both[1].click(); });
+  assert.deepEqual(undone, ["undo"], "the twin's click on the same trace does not run it again");
+  assert.deepEqual(buttons(toasts(m.box)), []);
+  m.done();
+});
+
+test("with no onLeave the toast stays, but its action runs once and its buttons go", async () => {
+  const s = server();
+  const undone = [];
+  const m = await mount({ answers: true, events: [], onLeave: undefined });
+  await act(async () => m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo", onClick: () => undone.push("undo") }] }));
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)], onLeave: undefined });
+  const undo = toasts(m.box).querySelector(".ui-notice-acts button");
+  await act(async () => { undo.click(); undo.click(); });
+  assert.deepEqual(undone, ["undo"]);
+  assert.deepEqual(titles(toasts(m.box)), ["Success Arranged 6 boxes"], "the toast stays");
+  assert.deepEqual(buttons(toasts(m.box)), []);
+  m.done();
+});
+
+test("actions are kept for the 50 newest messages with actions; past that the oldest are dropped", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => {
+    for (let i = 0; i <= 50; i++) await m.page.api.notify({ text: "Arranged " + i, meaning: "success" }, { actions: [{ label: "Undo " + i }] });
+  });
+  await m.draw({ answers: true, events: [told(s.sent[0], 0), told(s.sent[1], 1), told(s.sent[50], 50)] });
+  assert.deepEqual(buttons(toasts(m.box)), ["Undo 1", "Undo 50"], "the first one is dropped, the next 50 stay");
   m.done();
 });
 
@@ -141,6 +278,412 @@ test("a question's dialog opens with its focus on a choice, not on its Technical
   } finally {
     delete proto.showModal;
   }
+});
+
+// firstFocus asks with a stand-in showModal that, as a browser's, focuses the first focusable part, and returns the text of the choice left with the focus.
+const firstFocus = async (question, page) => {
+  const proto = dom.window.HTMLDialogElement.prototype;
+  proto.showModal = function () { this.setAttribute("open", ""); const f = this.querySelector("button, summary, a[href], input, select, textarea, [tabindex]"); if (f) f.focus(); };
+  try {
+    const s = server();
+    const m = await mount({ answers: true, events: [] });
+    await act(async () => { m.page.api.ask(question, page); });
+    await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+    const at = document.activeElement;
+    m.done();
+    return at.tagName === "INPUT" ? "name box" : at.tagName === "DIALOG" ? "dialog" : at.textContent;
+  } finally {
+    delete proto.showModal;
+  }
+};
+const dangerFirst = { text: "Delete design garden?", choices: [{ value: "delete", label: "Delete", variant: "danger" }, { value: "keep", label: "Keep" }, { value: "cancel", label: "Cancel" }] };
+
+test("a danger-first question with a cancel choice opens with its focus on cancel", async () => {
+  assert.equal(await firstFocus(dangerFirst, { cancel: "cancel" }), "Cancel");
+});
+
+test("a danger-first question with no cancel choice opens with its focus on the first choice that is not danger", async () => {
+  assert.equal(await firstFocus(dangerFirst), "Keep");
+});
+
+test("a question whose every choice is danger, with no cancel, opens with its focus on the dialog, not on a choice", async () => {
+  const allDanger = { text: "Wipe design garden?", choices: [{ value: "wipe", label: "Wipe", variant: "danger" }, { value: "delete", label: "Delete", variant: "danger" }] };
+  assert.equal(await firstFocus(allDanger), "dialog");
+});
+
+test("a question with a typed name keeps its focus on the name box whatever its choices", async () => {
+  assert.equal(await firstFocus(dangerFirst, { name: "garden", cancel: "cancel" }), "name box");
+});
+
+// sure is a question before a change, with Cancel first and the verb last.
+const sure = { text: "Delete design garden?", choices: [{ value: "cancel", label: "Cancel" }, { value: "delete", label: "Delete" }] };
+const choiceButtons = (box) => [...box.querySelectorAll("dialog .ui-dialog-acts button")];
+
+test("ask() with a remember option draws the box under the choices and settles its state with the value, and sends nothing of it", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure, { remember: "Remember my answer" }).then((a) => (answer = a)); });
+  assert.deepEqual(s.sent[0].body, { text: "Delete design garden?", meaning: "question", choices: sure.choices }, "the options stay in the page");
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const box = m.box.querySelector("dialog .ui-dialog-acts + label.ui-check");
+  assert.equal(box.textContent, "Remember my answer");
+  const tick = box.querySelector("input[type=checkbox]");
+  assert.equal(tick.checked, false);
+  await act(async () => tick.click());
+  await act(async () => choiceButtons(m.box)[1].click());
+  assert.deepEqual(answer, { asked: true, value: "delete", remember: true });
+  m.done();
+});
+
+test("ask() with a remember option left unticked settles remember false", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure, { remember: "Remember my answer" }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await act(async () => choiceButtons(m.box)[0].click());
+  assert.deepEqual(answer, { asked: true, value: "cancel", remember: false });
+  m.done();
+});
+
+test("a question closed with Escape settles as null, and a ticked remember box is not remembered", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure, { remember: "Remember my answer" }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await act(async () => m.box.querySelector("dialog input[type=checkbox]").click());
+  // Escape closes a modal dialog, which fires its close event.
+  await act(async () => m.box.querySelector("dialog").dispatchEvent(new dom.window.Event("close")));
+  assert.deepEqual(answer, { asked: true, value: null, remember: false });
+  m.done();
+});
+
+// key presses a key on el as a browser sends it: a keydown that bubbles, is cancelable, and is a repeat when the key is held.
+const key = (el, k, repeat = false) => act(async () => el.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: k, repeat, bubbles: true, cancelable: true })));
+
+test("an Enter held from before the question opened picks no choice, and a fresh Enter does", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const [cancel] = choiceButtons(m.box);
+  await key(cancel, "Enter", true);
+  await key(cancel, "Enter", true);
+  assert.equal(answer, undefined, "the held Enter's repeats pick nothing");
+  assert.ok(m.box.querySelector("dialog"), "the question stays open");
+  await key(cancel, "Enter");
+  assert.deepEqual(answer, { asked: true, value: "cancel" }, "a fresh Enter presses the focused choice");
+  m.done();
+});
+
+test("the keypress and keyup of the Enter that opened the question pick no choice, and a fresh Enter does", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  document.body.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await act(async () => { m.page.api.ask(sure).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const [cancel] = choiceButtons(m.box);
+  // A browser presses a focused button on Enter's keypress, unless that keypress's default is prevented.
+  await act(async () => {
+    if (cancel.dispatchEvent(new dom.window.KeyboardEvent("keypress", { key: "Enter", bubbles: true, cancelable: true }))) cancel.click();
+    cancel.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  assert.equal(answer, undefined, "the opening Enter picks nothing");
+  assert.ok(m.box.querySelector("dialog"), "the question stays open");
+  await key(cancel, "Enter");
+  assert.deepEqual(answer, { asked: true, value: "cancel" }, "a fresh Enter presses the focused choice");
+  m.done();
+});
+
+test("while a question waits, keys other than Enter still reach the page: a window keyup listener gets a Shift keyup", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.ask(sure); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const seen = [];
+  const listen = (e) => seen.push([e.key, e.defaultPrevented]);
+  window.addEventListener("keyup", listen);
+  choiceButtons(m.box)[0].dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: "Shift", bubbles: true, cancelable: true }));
+  window.removeEventListener("keyup", listen);
+  assert.deepEqual(seen, [["Shift", false]]);
+  m.done();
+});
+
+// enterReaches is the keypress and keyup of an Enter on the body as a window listener sees them: each with whether its default was prevented.
+const enterReaches = () => {
+  const seen = [];
+  const listen = (e) => seen.push([e.type, e.defaultPrevented]);
+  window.addEventListener("keypress", listen);
+  window.addEventListener("keyup", listen);
+  for (const type of ["keypress", "keyup"]) document.body.dispatchEvent(new dom.window.KeyboardEvent(type, { key: "Enter", bubbles: true, cancelable: true }));
+  window.removeEventListener("keypress", listen);
+  window.removeEventListener("keyup", listen);
+  return seen;
+};
+
+test("a question closed with Escape leaves no listener behind: an Enter's keypress and keyup reach the page", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  // Escape closes a modal dialog, which fires its close event; no fresh keydown reaches the dialog first, so a listener left behind would still hold the Enter.
+  await act(async () => m.box.querySelector("dialog").dispatchEvent(new dom.window.Event("close")));
+  assert.deepEqual(answer, { asked: true, value: null });
+  assert.equal(m.box.querySelector("dialog"), null, "closed");
+  assert.deepEqual(enterReaches(), [["keypress", false], ["keyup", false]]);
+  m.done();
+});
+
+test("a page that goes away while a question is open leaves no listener behind: an Enter's keypress and keyup reach the page", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.ask(sure); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.ok(m.box.querySelector("dialog"), "open");
+  m.done();
+  assert.deepEqual(enterReaches(), [["keypress", false], ["keyup", false]]);
+});
+
+// space presses and lets go of Space on el as a browser does, with repeat keydowns first when held: the browser presses the button on the keyup, unless that keyup's default is prevented.
+const space = (el, held = 0, fresh = true) => act(async () => {
+  for (let i = 0; i < held; i++) el.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", repeat: true, bubbles: true, cancelable: true }));
+  if (fresh) el.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+  if (el.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: " ", bubbles: true, cancelable: true }))) el.click();
+});
+
+test("a Space held from before the question opened picks no choice when let go, and a fresh Space does", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const [cancel] = choiceButtons(m.box);
+  await space(cancel, 2, false);
+  assert.equal(answer, undefined, "the held Space's repeats and keyup pick nothing");
+  assert.ok(m.box.querySelector("dialog"), "the question stays open");
+  await space(cancel);
+  assert.deepEqual(answer, { asked: true, value: "cancel" }, "a fresh Space presses the focused choice");
+  m.done();
+});
+
+test("a mouse click on a choice before any key picks it", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await act(async () => choiceButtons(m.box)[1].click());
+  assert.deepEqual(answer, { asked: true, value: "delete" });
+  m.done();
+});
+
+test("Escape settles the question as null and stops at the dialog: a page and window keydown listener see no Escape", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  const heard = [];
+  const listen = (e) => heard.push(e.key);
+  document.addEventListener("keydown", listen);
+  window.addEventListener("keydown", listen);
+  try {
+    let answer;
+    await act(async () => { m.page.api.ask(sure).then((a) => (answer = a)); });
+    await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+    await key(choiceButtons(m.box)[1], "Escape");
+    assert.deepEqual(answer, { asked: true, value: null });
+    assert.deepEqual(heard, [], "the page never sees the Escape");
+    assert.equal(m.box.querySelector("dialog"), null);
+  } finally {
+    document.removeEventListener("keydown", listen);
+    window.removeEventListener("keydown", listen);
+  }
+  m.done();
+});
+
+test("ask() with a what option draws it under the question and above the choices, and sends nothing of it", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.ask(sure, { what: "Deletes the design garden and its 12 views." }); });
+  assert.deepEqual(s.sent[0].body, { text: "Delete design garden?", meaning: "question", choices: sure.choices }, "what is never sent");
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const dlg = m.box.querySelector("dialog");
+  const what = dlg.querySelector(".ui-dialog-text");
+  assert.equal(what.textContent, "Deletes the design garden and its 12 views.");
+  assert.equal(what.previousElementSibling, dlg.querySelector(".ui-dialog-title"), "right under the question");
+  assert.ok(what.compareDocumentPosition(dlg.querySelector(".ui-dialog-acts")) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, "above the choices");
+  assert.ok(what.id, "the line has an id");
+  assert.equal(dlg.getAttribute("aria-describedby"), what.id, "a screen reader reads the exact change as the dialog's description");
+  m.done();
+});
+
+test("ask() without a what option draws no line under the question and gives the dialog no description", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.ask(sure); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const dlg = m.box.querySelector("dialog");
+  assert.equal(dlg.querySelector(".ui-dialog-text"), null);
+  assert.equal(dlg.hasAttribute("aria-describedby"), false);
+  m.done();
+});
+
+test("ask() with a typed name keeps every choice but the cancelling one off until the name matches", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure, { name: "garden", cancel: "cancel" }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const dlg = m.box.querySelector("dialog");
+  assert.equal(dlg.querySelector(".ui-field label").textContent, "Type garden to go ahead");
+  const input = dlg.querySelector(".ui-field input");
+  const set = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set;
+  const type = (text) => act(async () => { set.call(input, text); input.dispatchEvent(new dom.window.Event("input", { bubbles: true })); });
+  assert.deepEqual(choiceButtons(m.box).map((b) => b.disabled), [false, true]);
+  await type("gard");
+  assert.deepEqual(choiceButtons(m.box).map((b) => b.disabled), [false, true]);
+  await type("garden");
+  assert.deepEqual(choiceButtons(m.box).map((b) => b.disabled), [false, false]);
+  await act(async () => choiceButtons(m.box)[1].click());
+  assert.deepEqual(answer, { asked: true, value: "delete" }, "no remember without the option");
+  m.done();
+});
+
+// typeName types text in the dialog's name box, as a person does.
+const typeName = (box, text) => act(async () => {
+  const input = box.querySelector("dialog .ui-field input");
+  Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(input, text);
+  input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+});
+const enterName = (box) => act(async () => box.querySelector("dialog .ui-field input").dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+
+test("a danger choice is drawn red in place of primary, its variant is never sent, and Enter in the name box still picks it", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask({ ...sure, choices: [sure.choices[0], { ...sure.choices[1], variant: "danger" }] }, { name: "garden", cancel: "cancel" }).then((a) => (answer = a)); });
+  assert.deepEqual(s.sent[0].body, { text: "Delete design garden?", meaning: "question", choices: sure.choices }, "the variant is never sent");
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual([...m.box.querySelectorAll("dialog .ui-dialog-acts button")].map((b) => b.getAttribute("data-variant")), [null, "danger"]);
+  await typeName(m.box, "garden");
+  await enterName(m.box);
+  assert.deepEqual(answer, { asked: true, value: "delete" }, "the danger choice is still the last one Enter picks");
+  m.done();
+});
+
+test("a last choice with no variant is drawn primary", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.ask(sure); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual([...m.box.querySelectorAll("dialog .ui-dialog-acts button")].map((b) => b.getAttribute("data-variant")), [null, "primary"]);
+  m.done();
+});
+
+test("a danger choice is drawn red wherever it sits, and a variant other than danger is ignored", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.ask({ text: "Delete design garden?", choices: [{ value: "delete", label: "Delete", variant: "danger" }, { value: "keep", label: "Keep", variant: "quiet" }] }); });
+  assert.deepEqual(s.sent[0].body.choices, [{ value: "delete", label: "Delete" }, { value: "keep", label: "Keep" }], "no variant is sent");
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual([...m.box.querySelectorAll("dialog .ui-dialog-acts button")].map((b) => b.getAttribute("data-variant")), ["danger", "primary"]);
+  m.done();
+});
+
+test("a choice whose value names an Object method, such as toString, still falls back to primary", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.ask({ text: "Pick one", choices: [{ value: "constructor", label: "Build" }, { value: "toString", label: "Text" }] }); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual([...m.box.querySelectorAll("dialog .ui-dialog-acts button")].map((b) => b.getAttribute("data-variant")), [null, "primary"]);
+  m.done();
+});
+
+test("Enter in the name box picks nothing while the name does not match, and the last choice once it does", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure, { name: "garden", cancel: "cancel" }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await typeName(m.box, "gardn");
+  await enterName(m.box);
+  assert.equal(answer, undefined, "a wrong name picks nothing");
+  await typeName(m.box, "garden");
+  await enterName(m.box);
+  assert.deepEqual(answer, { asked: true, value: "delete" }, "the right name picks the last choice");
+  m.done();
+});
+
+test("an Enter held from before the question opened picks nothing in the name box, even once the name matches, and a fresh Enter does", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure, { name: "garden", cancel: "cancel" }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await typeName(m.box, "garden");
+  const input = m.box.querySelector("dialog .ui-field input");
+  await key(input, "Enter", true);
+  await key(input, "Enter", true);
+  assert.equal(answer, undefined, "the held Enter's repeats pick nothing");
+  await key(input, "Enter");
+  assert.deepEqual(answer, { asked: true, value: "delete" }, "a fresh Enter picks the last choice");
+  m.done();
+});
+
+test("Escape with the focus in the name box settles the question as null", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure, { name: "garden", cancel: "cancel" }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await key(m.box.querySelector("dialog .ui-field input"), "Escape");
+  assert.deepEqual(answer, { asked: true, value: null });
+  assert.equal(m.box.querySelector("dialog"), null);
+  m.done();
+});
+
+test("a cancel that is none of the choices keeps every choice off until the name matches; Escape still closes it", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure, { name: "garden", cancel: "stop" }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual(choiceButtons(m.box).map((b) => b.disabled), [true, true]);
+  await act(async () => m.box.querySelector("dialog").dispatchEvent(new dom.window.Event("close")));
+  assert.deepEqual(answer, { asked: true, value: null });
+  m.done();
+});
+
+test("a question with a typed name opens with its focus on the name box", async () => {
+  const proto = dom.window.HTMLDialogElement.prototype;
+  proto.showModal = function () { this.setAttribute("open", ""); const f = this.querySelector("button, summary, a[href], input, select, textarea, [tabindex]"); if (f) f.focus(); };
+  try {
+    const s = server();
+    const m = await mount({ answers: true, events: [] });
+    await act(async () => { m.page.api.ask(sure, { name: "garden", cancel: "cancel", remember: "Remember my answer" }); });
+    await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+    assert.equal(document.activeElement, m.box.querySelector("dialog .ui-field input"));
+    m.done();
+  } finally {
+    delete proto.showModal;
+  }
+});
+
+test("ask() without options draws only the title, the choices and the Technical details, and settles without remember", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(sure).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  const dlg = m.box.querySelector("dialog");
+  assert.deepEqual([...dlg.firstChild.children].map((c) => c.className), ["ui-dialog-title", "ui-dialog-acts", "ui-notice-details"]);
+  assert.deepEqual(choiceButtons(m.box).map((b) => b.disabled), [false, false]);
+  await act(async () => choiceButtons(m.box)[1].click());
+  assert.deepEqual(answer, { asked: true, value: "delete" });
+  m.done();
 });
 
 test("a question's Technical details take the dialog's one column, so the title is not squeezed beside the choices", async () => {
@@ -306,10 +849,11 @@ test("a page that goes away settles the question it waits on as not asked", asyn
 // hanging is a notice module that takes the connection and never answers: each POST waits until its signal aborts it, if it has one.
 function hanging() {
   const s = { calls: 0, aborted: 0 };
-  globalThis.fetch = (url, init) => new Promise((_, reject) => {
+  globalThis.fetch = (url, init) => {
     s.calls++;
-    if (init.signal) init.signal.addEventListener("abort", () => { s.aborted++; reject(new DOMException("aborted", "AbortError")); });
-  });
+    if (init.signal) init.signal.addEventListener("abort", () => s.aborted++, { once: true });
+    return stopped(init.signal);
+  };
   return s;
 }
 
@@ -372,6 +916,38 @@ test("a message refused by the module rejects notify()", async () => {
   m.done();
 });
 
+test("a refused notify() names the problem's type as its code, and the HTTP status", async () => {
+  const s = server();
+  s.refuse = true;
+  const m = await mount({ answers: true, events: [] });
+  let refused;
+  await act(async () => { await m.page.api.notify({ text: "Saved the board", meaning: "success" }).catch((err) => (refused = err)); });
+  assert.deepEqual({ message: refused.message, code: refused.code, status: refused.status }, { message: "choices: a value is given twice", code: "refused", status: 400 });
+  m.done();
+});
+
+test("a refusal with no problem body gives the status and no code", async () => {
+  globalThis.fetch = async () => ({ ok: false, status: 404, statusText: "Not Found", json: async () => { throw new SyntaxError("Unexpected token <"); } });
+  const m = await mount({ answers: true, events: [] });
+  let refused;
+  await act(async () => { await m.page.api.notify({ text: "Saved the board", meaning: "success" }).catch((err) => (refused = err)); });
+  assert.deepEqual({ message: refused.message, code: refused.code, status: refused.status }, { message: "The server answered 404 Not Found", code: undefined, status: 404 });
+  m.done();
+});
+
+test("a refusal whose body stalls still rejects notify() after 10 seconds, with its status", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  globalThis.fetch = async (url, init) => ({ ok: false, status: 400, statusText: "Bad Request", json: () => stopped(init.signal) });
+  const m = await mount({ answers: true, events: [] });
+  let refused = "pending";
+  await act(async () => { m.page.api.notify({ text: "Saved the board", meaning: "success" }).catch((err) => (refused = err)); });
+  await act(async () => c.mock.timers.tick(9999));
+  assert.equal(refused, "pending");
+  await act(async () => c.mock.timers.tick(1));
+  assert.deepEqual({ message: refused.message, code: refused.code, status: refused.status }, { message: "The server answered 400 Bad Request", code: undefined, status: 400 });
+  m.done();
+});
+
 test("a message lost on the network while the server answers waits in the bell and is sent once it answers again; a question asked meanwhile goes after it", async () => {
   const s = server();
   s.lost.push(Promise.resolve());
@@ -411,6 +987,23 @@ test("a question the module refuses is not asked", async () => {
   s.refuse = true;
   const m = await mount({ answers: true, events: [] });
   const answer = await act(async () => m.page.api.ask({ text: "Pick one", choices: [{ value: "a", label: "A" }, { value: "a", label: "A again" }] }));
+  assert.deepEqual(answer, { asked: false, code: "refused", status: 400 });
+  m.done();
+});
+
+test("a refused ask() with no problem body settles not asked with the status only", async () => {
+  globalThis.fetch = async () => ({ ok: false, status: 404, statusText: "Not Found", json: async () => { throw new SyntaxError("Unexpected token <"); } });
+  const m = await mount({ answers: true, events: [] });
+  const answer = await act(async () => m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }));
+  assert.deepEqual(answer, { asked: false, status: 404 });
+  m.done();
+});
+
+test("a lost ask() settles not asked with no code and no status", async () => {
+  const s = server();
+  s.lost.push(Promise.resolve());
+  const m = await mount({ answers: true, events: [] });
+  const answer = await act(async () => m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }));
   assert.deepEqual(answer, { asked: false });
   m.done();
 });
@@ -467,5 +1060,186 @@ test("a page that starts while its server does not answer shows the outage error
   server();
   const m = await mount({ answers: false, events: [] });
   assert.deepEqual(titles(toasts(m.box)), ["Error The board's server is not answering. Changes wait until it's back."]);
+  m.done();
+});
+
+test("notify() resolves with the notice.shown the module answers, so the page has its trace and id at once", async () => {
+  const s = server();
+  s.answer = (req) => ({ apiVersion: "shop/v5", kind: "NoticeShown", data: told(req, 1) });
+  const m = await mount({ answers: true, events: [] });
+  const shown = await act(async () => m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }));
+  assert.deepEqual(shown, told(s.sent[0], 1));
+  assert.equal(shown.traceparent, s.sent[0].traceparent);
+  m.done();
+});
+
+test("notify() resolves with undefined when the answer holds no notice.shown, and when the page goes away before it is sent", async () => {
+  server();
+  const m = await mount({ answers: true, events: [] });
+  const shown = await act(async () => m.page.api.notify({ text: "Saved the board", meaning: "success" }));
+  assert.equal(shown, undefined);
+  m.done();
+  hanging();
+  const n = await mount({ answers: true, events: [] });
+  let unsent = "pending";
+  await act(async () => { n.page.api.notify({ text: "Moved a card", meaning: "info" }).then((r) => (unsent = r)); });
+  n.done();
+  await Promise.resolve();
+  assert.equal(unsent, undefined);
+});
+
+test("the kit's info after an outage goes to the url the page gives when it is back, and to none when it gives none then", async (c) => {
+  c.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-25T09:14:05Z") });
+  const s = server();
+  const m = await mount({ answers: false, events: [], url: "/api/projects/garden/notices" });
+  await m.draw({ answers: false, events: [], url: "/api/projects/orchard/notices" });
+  await m.draw({ answers: true, events: [], url: "/api/projects/orchard/notices" });
+  await act(async () => {});
+  assert.deepEqual(s.sent.map((r) => [r.url, r.body.details.type]), [["/api/projects/orchard/notices", "not_answering"]]);
+  await m.draw({ answers: false, events: [], url: "/api/projects/orchard/notices" });
+  await m.draw({ answers: false, events: [], url: null });
+  await m.draw({ answers: true, events: [], url: null });
+  await act(async () => {});
+  assert.equal(s.sent.length, 1, "the page that gave up its url gets its info shown, never POSTed");
+  assert.deepEqual(titles(bell(m.box)), ["Info The board's server was not answering for 0s."]);
+  m.done();
+});
+
+test("with no url nothing is POSTed: notify() resolves with undefined, ask() is not asked, and the outage info is shown as a toast and in the bell", async (c) => {
+  c.mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date("2026-12-25T09:14:05Z") });
+  const s = server();
+  const left = [];
+  const m = await mount({ answers: false, events: [], url: null }, left);
+  await act(async () => c.mock.timers.tick(60 * 1000));
+  await m.draw({ answers: true, events: [], url: null });
+  await act(async () => {});
+  assert.equal(s.calls, 0, "nothing is POSTed");
+  assert.deepEqual(titles(toasts(m.box)), ["Info The board's server was not answering for 1m."]);
+  assert.deepEqual(titles(bell(m.box)), ["Info The board's server was not answering for 1m."]);
+  assert.equal(m.page.api.waiting[0].data.details.detail, "From 2026-12-25T09:14:05.000Z to 2026-12-25T09:15:05.000Z, 1m.");
+  const shown = await act(async () => m.page.api.notify({ text: "Saved the board", meaning: "success" }));
+  assert.equal(shown, undefined);
+  const answer = await act(async () => m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }));
+  assert.deepEqual(answer, { asked: false });
+  assert.equal(s.calls, 0, "still nothing is POSTed");
+  await act(async () => c.mock.timers.tick(10 * 1000));
+  assert.deepEqual(titles(toasts(m.box)), [], "the toast leaves after its time");
+  assert.deepEqual(titles(bell(m.box)), ["Info The board's server was not answering for 1m."], "the bell keeps it");
+  assert.deepEqual(left, [], "the page's onLeave never gets the kit's own info");
+  m.done();
+});
+
+test("a message queued while the server is down is posted to the url it was queued with, also when the page has moved to another url", async (c) => {
+  c.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-25T09:14:05Z") });
+  const s = server();
+  const m = await mount({ answers: false, events: [], url: "/api/projects/garden/notices" });
+  s.answer = (req) => ({ apiVersion: "shop/v5", kind: "NoticeShown", data: told(req, 1) });
+  let first = "pending";
+  await act(async () => { m.page.api.notify({ text: "Saved the garden", meaning: "success" }).then((r) => (first = r)); });
+  await m.draw({ answers: false, events: [], url: "/api/projects/orchard/notices" });
+  await m.draw({ answers: true, events: [], url: "/api/projects/orchard/notices" });
+  await act(async () => {});
+  assert.deepEqual(first, told(s.sent[0], 1), "it resolves with the notice.shown its own url answered");
+  assert.deepEqual(s.sent.map((r) => [r.url, r.body.text]), [["/api/projects/garden/notices", "Saved the garden"],
+    ["/api/projects/orchard/notices", "The board's server was not answering for 0s."]], "the info goes to the url of the moment it is queued, once the server answers");
+  m.done();
+});
+
+test("a notice whose POST is lost resolves with the notice.shown its resend gets", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const s = server();
+  s.answer = (req) => ({ apiVersion: "shop/v5", kind: "NoticeShown", data: told(req, 7) });
+  s.lost.push(Promise.resolve());
+  const m = await mount({ answers: true, events: [] });
+  let shown = "pending";
+  await act(async () => { m.page.api.notify({ text: "Arranged 6 boxes", meaning: "success" }).then((r) => (shown = r)); });
+  assert.equal(shown, "pending");
+  await act(async () => c.mock.timers.tick(2000));
+  assert.equal(s.sent.length, 1, "resent on the timer");
+  assert.deepEqual(shown, told(s.sent[0], 7));
+  m.done();
+});
+
+test("a question whose answer body stalls is cut off after 10 seconds, so the messages behind it are still sent", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push(body.text);
+    if (body.meaning !== "question") return { ok: true, status: 200, json: async () => null };
+    return { ok: true, status: 200, json: () => stopped(init.signal) };
+  };
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }).then((a) => (answer = a)); });
+  await act(async () => { m.page.api.notify({ text: "Saved the board", meaning: "success" }); });
+  assert.deepEqual(sent, ["Leave with unsaved changes?"], "the body is still being read");
+  await act(async () => c.mock.timers.tick(10000));
+  assert.deepEqual(sent, ["Leave with unsaved changes?", "Saved the board"], "the flush goes on once the body is cut off");
+  await act(async () => c.mock.timers.tick(10000));
+  assert.deepEqual(answer, { asked: false }, "with no notice.asked it settles as not asked");
+  m.done();
+});
+
+test("with no url only the newest outage info is kept, and it is dropped once a url is given", async (c) => {
+  c.mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date("2026-12-25T09:14:05Z") });
+  const s = server();
+  const m = await mount({ answers: false, events: [], url: null });
+  await act(async () => c.mock.timers.tick(60 * 1000));
+  await m.draw({ answers: true, events: [], url: null });
+  await m.draw({ answers: false, events: [], url: null });
+  await act(async () => c.mock.timers.tick(2 * 60 * 1000));
+  await m.draw({ answers: true, events: [], url: null });
+  await act(async () => {});
+  assert.deepEqual(titles(bell(m.box)), ["Info The board's server was not answering for 2m."], "the newest only");
+  assert.deepEqual(titles(toasts(m.box)), ["Info The board's server was not answering for 2m."]);
+  await m.draw({ answers: true, events: [], url: "/api/projects/garden/notices" });
+  assert.deepEqual(m.page.api.waiting, [], "dropped once a url is given");
+  assert.deepEqual(titles(toasts(m.box)), []);
+  assert.equal(s.calls, 0, "and never POSTed");
+  m.done();
+});
+
+test("notify() and ask() called after the page went away settle at once and send nothing", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  const api = m.page.api;
+  m.done();
+  assert.equal(await api.notify({ text: "Saved the board", meaning: "success" }), undefined);
+  assert.deepEqual(await api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }), { asked: false });
+  assert.equal(s.calls, 0);
+});
+
+test("a notice whose answer body stalls resolves with undefined after 10 seconds, counts as sent, and the next notice is still sent", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push(body.text);
+    if (sent.length === 1) return { ok: true, status: 200, json: () => stopped(init.signal) };
+    return { ok: true, status: 200, json: async () => null };
+  };
+  const m = await mount({ answers: true, events: [] });
+  let first = "pending", second = "pending";
+  await act(async () => {
+    m.page.api.notify({ text: "Saved the board", meaning: "success" }).then((r) => (first = r));
+    m.page.api.notify({ text: "Moved a card", meaning: "info" }).then((r) => (second = r));
+  });
+  assert.deepEqual(sent, ["Saved the board"], "the body is still being read");
+  assert.equal(first, "pending");
+  await act(async () => c.mock.timers.tick(10000));
+  assert.equal(first, undefined, "sent, with no notice.shown");
+  assert.deepEqual(sent, ["Saved the board", "Moved a card"], "not sent again, and the queue goes on");
+  assert.equal(second, undefined);
+  m.done();
+});
+
+test("ask() with url \"\" settles as not asked and sends nothing", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [], url: "" });
+  const answer = await act(async () => m.page.api.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }));
+  assert.deepEqual(answer, { asked: false });
+  assert.equal(s.calls, 0);
+  assert.equal(m.box.querySelector("dialog"), null);
   m.done();
 });

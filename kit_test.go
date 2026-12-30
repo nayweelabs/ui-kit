@@ -750,3 +750,38 @@ func TestNoticeFactsShowTheTraceIdOfTheTraceparent(t *testing.T) {
 		t.Errorf("Facts() of a value that is not a traceparent = %v, want none", got)
 	}
 }
+
+// A word the kit has no look for is drawn as ShownAs when the kit has a look for that, else as a warning; the sender's word stays in Facts; react/notice.test.js asserts the same.
+func TestNoticeLookAndFactsFollowShownAs(t *testing.T) {
+	for _, c := range []struct {
+		n     kit.Notice
+		look  string
+		facts []kit.NoticeFact
+	}{
+		{kit.Notice{Meaning: "celebration", ShownAs: "info"}, "info", []kit.NoticeFact{{Label: "Meaning", Value: "celebration"}}},
+		{kit.Notice{Meaning: "celebration", ShownAs: "party"}, "warning", []kit.NoticeFact{{Label: "Meaning", Value: "celebration"}}},
+		{kit.Notice{Meaning: "celebration"}, "warning", []kit.NoticeFact{{Label: "Meaning", Value: "celebration"}}},
+		{kit.Notice{Meaning: "success", ShownAs: "error"}, "success", nil},
+		{kit.Notice{ShownAs: "error"}, "error", nil},
+	} {
+		if got := c.n.Look(); got != c.look {
+			t.Errorf("%+v Look() = %q, want %q", c.n, got, c.look)
+		}
+		if got := c.n.Facts(); !slices.Equal(got, c.facts) {
+			t.Errorf("%+v Facts() = %v, want %v", c.n, got, c.facts)
+		}
+	}
+}
+
+// Go has no kind: the ui/notice partial is always the in-page notice, never a dialog, so the layout check (D1047) is the React test.
+// This pins only the look: a notice shown as a question has the question's look and word.
+func TestNoticeShownAsQuestionHasTheQuestionLook(t *testing.T) {
+	var b bytes.Buffer
+	if err := kit.Render(&b, "ui/notice", kit.Notice{Meaning: "celebration", ShownAs: "question", Title: "Board saved"}); err != nil {
+		t.Fatal(err)
+	}
+	html := b.String()
+	if !strings.Contains(html, `data-meaning="question"`) || !strings.Contains(html, `<span class="ui-notice-word">Question</span>`) {
+		t.Errorf("a notice shown as a question has no question look: %s", html)
+	}
+}
