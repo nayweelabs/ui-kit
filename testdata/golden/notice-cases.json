@@ -18,6 +18,15 @@
   "title": "Could not save the board",
   "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
  },
+ "as-fallback": {
+  "close": true,
+  "details": {
+   "detail": "3 cards written"
+  },
+  "meaning": "celebration",
+  "shownAs": "info",
+  "title": "Board saved"
+ },
  "as-info": {
   "close": true,
   "meaning": "info",
@@ -40,6 +49,12 @@
   "close": false,
   "meaning": "question",
   "title": "Archive the 4 cards in Done?"
+ },
+ "as-standard-shown-as-question": {
+  "close": true,
+  "meaning": "celebration",
+  "shownAs": "question",
+  "title": "Board saved"
  },
  "as-success": {
   "close": true,

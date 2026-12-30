@@ -78,3 +78,13 @@ test("a known meaning with a different shownAs is drawn as its own, with no Mean
   assert.equal(html.includes('data-meaning="success"'), true);
   assert.equal(html.includes("<dt>Meaning</dt>"), false);
 });
+
+test("a standard message shown as a question is drawn as a standard message with the question look, not as a dialog", () => {
+  const e = { id: "e2", time: "2026-12-18T09:14:05Z", traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", type: "shop.notice.shown", subject: "notice",
+    data: { text: "Board saved", meaning: "celebration", shownAs: "question", kind: "standard", place: "bottom-right" } };
+  const html = render(h(Toasts, { events: [e] }));
+  assert.equal(html.includes("Board saved"), true, "the layout is the kind's, so a standard is drawn");
+  assert.equal(html.includes('data-meaning="question"'), true);
+  assert.equal(html.includes("ui-dialog") || html.includes("<dialog"), false);
+  assert.equal(html.includes("ui-notice-close"), true, "a standard has its Close, as any standard");
+});

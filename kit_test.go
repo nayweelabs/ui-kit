@@ -750,3 +750,40 @@ func TestNoticeFactsShowTheTraceIdOfTheTraceparent(t *testing.T) {
 		t.Errorf("Facts() of a value that is not a traceparent = %v, want none", got)
 	}
 }
+
+// A word the kit has no look for is drawn as ShownAs when the kit has a look for that, else as a warning; the sender's word stays in Facts; react/notice.test.js asserts the same.
+func TestNoticeLookAndFactsFollowShownAs(t *testing.T) {
+	for _, c := range []struct {
+		n     kit.Notice
+		look  string
+		facts []kit.NoticeFact
+	}{
+		{kit.Notice{Meaning: "celebration", ShownAs: "info"}, "info", []kit.NoticeFact{{Label: "Meaning", Value: "celebration"}}},
+		{kit.Notice{Meaning: "celebration", ShownAs: "party"}, "warning", []kit.NoticeFact{{Label: "Meaning", Value: "celebration"}}},
+		{kit.Notice{Meaning: "celebration"}, "warning", []kit.NoticeFact{{Label: "Meaning", Value: "celebration"}}},
+		{kit.Notice{Meaning: "success", ShownAs: "error"}, "success", nil},
+		{kit.Notice{ShownAs: "error"}, "error", nil},
+	} {
+		if got := c.n.Look(); got != c.look {
+			t.Errorf("%+v Look() = %q, want %q", c.n, got, c.look)
+		}
+		if got := c.n.Facts(); !slices.Equal(got, c.facts) {
+			t.Errorf("%+v Facts() = %v, want %v", c.n, got, c.facts)
+		}
+	}
+}
+
+// The layout comes from the message's kind only, never from shownAs: a standard message shown as a question has the question's look and no dialog (D1047).
+func TestNoticeShownAsQuestionDrawsNoDialog(t *testing.T) {
+	var b bytes.Buffer
+	if err := kit.Render(&b, "ui/notice", kit.Notice{Meaning: "celebration", ShownAs: "question", Title: "Board saved"}); err != nil {
+		t.Fatal(err)
+	}
+	html := b.String()
+	if !strings.Contains(html, `data-meaning="question"`) || !strings.Contains(html, "Question") {
+		t.Errorf("a notice shown as a question has no question look: %s", html)
+	}
+	if strings.Contains(html, "<dialog") || strings.Contains(html, "ui-dialog") {
+		t.Errorf("a notice shown as a question is drawn as a dialog: %s", html)
+	}
+}
