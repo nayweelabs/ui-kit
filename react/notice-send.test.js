@@ -280,6 +280,41 @@ test("a question's dialog opens with its focus on a choice, not on its Technical
   }
 });
 
+// firstFocus asks with a stand-in showModal that, as a browser's, focuses the first focusable part, and returns the text of the choice left with the focus.
+const firstFocus = async (question, page) => {
+  const proto = dom.window.HTMLDialogElement.prototype;
+  proto.showModal = function () { this.setAttribute("open", ""); const f = this.querySelector("button, summary, a[href], input, select, textarea, [tabindex]"); if (f) f.focus(); };
+  try {
+    const s = server();
+    const m = await mount({ answers: true, events: [] });
+    await act(async () => { m.page.api.ask(question, page); });
+    await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+    const at = document.activeElement;
+    m.done();
+    return at.tagName === "INPUT" ? "name box" : at.tagName === "DIALOG" ? "dialog" : at.textContent;
+  } finally {
+    delete proto.showModal;
+  }
+};
+const dangerFirst = { text: "Delete design garden?", choices: [{ value: "delete", label: "Delete", variant: "danger" }, { value: "keep", label: "Keep" }, { value: "cancel", label: "Cancel" }] };
+
+test("a danger-first question with a cancel choice opens with its focus on cancel", async () => {
+  assert.equal(await firstFocus(dangerFirst, { cancel: "cancel" }), "Cancel");
+});
+
+test("a danger-first question with no cancel choice opens with its focus on the first choice that is not danger", async () => {
+  assert.equal(await firstFocus(dangerFirst), "Keep");
+});
+
+test("a question whose every choice is danger, with no cancel, opens with its focus on the dialog, not on a choice", async () => {
+  const allDanger = { text: "Wipe design garden?", choices: [{ value: "wipe", label: "Wipe", variant: "danger" }, { value: "delete", label: "Delete", variant: "danger" }] };
+  assert.equal(await firstFocus(allDanger), "dialog");
+});
+
+test("a question with a typed name keeps its focus on the name box whatever its choices", async () => {
+  assert.equal(await firstFocus(dangerFirst, { name: "garden", cancel: "cancel" }), "name box");
+});
+
 // sure is a question before a change, with Cancel first and the verb last.
 const sure = { text: "Delete design garden?", choices: [{ value: "cancel", label: "Cancel" }, { value: "delete", label: "Delete" }] };
 const choiceButtons = (box) => [...box.querySelectorAll("dialog .ui-dialog-acts button")];
