@@ -63,7 +63,7 @@ export interface UseNoticesProps {
   events?: NoticeShown[]; onLeave?: (event: NoticeShown) => void; label?: string;
   /** The product's word in the outage message, "The <name>'s server is not answering."; default app. */
   name?: string;
-  /** The notice module's route; left out or undefined, it is the default /api/notices. Each message and question is posted to the url it was queued with, also when the page has moved on since.
+  /** The notice module's route; left out or undefined, it is the default /api/notices, mankit's own route; an app whose contract names its own send route passes it (a Designer project page passes /api/projects/<project>/notices), and the hook never reads history (no GET). Each message and question is posted to the url it was queued with, also when the page has moved on since.
    * Only null or "" is none: nothing is POSTed, notify() resolves with undefined, ask() settles asked false, and the kit's info after an outage is shown only in the page,
    * as a toast and in waiting, the newest only, until a url is given. */
   url?: string | null;
