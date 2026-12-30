@@ -72,7 +72,7 @@ export function ErrorBox({ title, cause, command }) {
 
 const noticeWords = { question: "Question", success: "Success", info: "Info", warning: "Warning", error: "Error" };
 const noticeIcons = { question: "question", success: "check", info: "info", warning: "alert", error: "error" };
-// noticeLook is the meaning a notice is drawn as: its own when the kit has a look for it, else the meaning the message was shown as (notice.shown's shownAs) when the kit has a look for that, else warning.
+// noticeLook is the meaning a notice is drawn as: its own when the kit has a look for it, else the meaning it was shown as (notice.shown's shownAs) when the kit has a look for that, else warning; notice.go's Look says the same.
 const noticeLook = (meaning, shownAs) => (Object.hasOwn(noticeWords, meaning) ? meaning : Object.hasOwn(noticeWords, shownAs) ? shownAs : "warning");
 const placeText = (p) => [p.file, p.document ? "document " + p.document : "", p.line ? "line " + p.line : "", p.path].filter(Boolean).join(" · ");
 
