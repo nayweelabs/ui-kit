@@ -224,3 +224,93 @@ test("an action whose onClick throws still makes its toast leave", async () => {
   assert.deepEqual([thrown, left], [["undo failed"], ["e1"]]);
   t.done();
 });
+
+test("a toast with an action at the 20 s floor holds while the pointer is on it or focus is in it, and starts its 20 s again in full when both leave", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const left = [];
+  const events = [shown("e1", { text: "Arranged 6 boxes", meaning: "success", kind: "toast", place: "bottom-right", time: "5s" })];
+  const t = await mount(Toasts, { events, onLeave: (e) => left.push(e.id), actions: { "4bf92f3577b34da6a3ce929d0e0e4736": [{ label: "Undo" }] } });
+  const toast = t.box.querySelector(".ui-toast");
+  const pointer = (type) => act(async () => toast.dispatchEvent(new window.MouseEvent(type, { bubbles: true, relatedTarget: document.body })));
+  await act(async () => c.mock.timers.tick(15000));
+  await pointer("mouseover");
+  await act(async () => c.mock.timers.tick(60000));
+  assert.deepEqual(left, [], "held while the pointer is on it");
+  await pointer("mouseout");
+  const undo = toast.querySelector(".ui-notice-acts button");
+  await act(async () => undo.focus());
+  await act(async () => c.mock.timers.tick(60000));
+  assert.deepEqual(left, [], "held while focus is in it");
+  await act(async () => undo.blur());
+  await act(async () => c.mock.timers.tick(19999));
+  assert.deepEqual(left, [], "the 20 s start again in full, not its own 5 s");
+  await act(async () => c.mock.timers.tick(1));
+  assert.deepEqual(left, ["e1"]);
+  t.done();
+});
+
+test("actions that arrive after a toast is drawn start its time again in full, also when they leave its length as it was", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  const left = [];
+  const onLeave = (e) => left.push(e.id);
+  const events = [shown("e1", { text: "Moved 2 cards", meaning: "success", kind: "toast", place: "bottom-right", time: "30s" })];
+  const t = await mount(Toasts, { events, onLeave });
+  await act(async () => c.mock.timers.tick(15000));
+  await t.draw({ events, onLeave, actions: { "4bf92f3577b34da6a3ce929d0e0e4736": [{ label: "Undo" }] } });
+  await act(async () => c.mock.timers.tick(29999));
+  assert.deepEqual(left, [], "its 30 s start again when the action arrives");
+  await act(async () => c.mock.timers.tick(1));
+  assert.deepEqual(left, ["e1"]);
+  t.done();
+});
+
+test("after a toast's action closes it, the focus goes back to where it was before it came into the toast, and never stays on a removed node", async () => {
+  const before = document.body.appendChild(document.createElement("button"));
+  try {
+    for (const gone of [false, true]) {
+      const events = [shown("e1", { text: "Arranged 6 boxes", meaning: "success", kind: "toast", place: "bottom-right", time: "10s" })];
+      const actions = { "4bf92f3577b34da6a3ce929d0e0e4736": [{ label: "Undo" }] };
+      const left = [];
+      const t = await mount(Toasts, { events, actions, onLeave: (e) => left.push(e.id) });
+      if (!before.isConnected) document.body.appendChild(before);
+      before.focus();
+      const undo = t.box.querySelector(".ui-toast .ui-notice-acts button");
+      await act(async () => undo.focus());
+      await act(async () => undo.click());
+      assert.deepEqual(left, ["e1"]);
+      // A removed node's focus() is a no-op in jsdom, so a spy on it is what shows the toast does not try.
+      const tried = [];
+      if (gone) { before.remove(); before.focus = () => tried.push(before); }
+      await t.draw({ events: [], actions, onLeave: () => {} });
+      if (gone) {
+        assert.deepEqual(tried, [], "the toast gives no focus to a removed node");
+        assert.ok(document.activeElement.isConnected, "the focus is on no removed node");
+        delete before.focus;
+      } else assert.equal(document.activeElement, before, "the focus is back on the element that had it");
+      t.done();
+    }
+  } finally {
+    before.remove();
+  }
+});
+
+test("a toast keeps where the focus came from when it comes back from outside the page: after an app switch its action still gives the focus back there", async () => {
+  const before = document.body.appendChild(document.createElement("button"));
+  try {
+    const events = [shown("e1", { text: "Arranged 6 boxes", meaning: "success", kind: "toast", place: "bottom-right", time: "10s" })];
+    const actions = { "4bf92f3577b34da6a3ce929d0e0e4736": [{ label: "Undo" }] };
+    const t = await mount(Toasts, { events, actions, onLeave: () => {} });
+    before.focus();
+    const undo = t.box.querySelector(".ui-toast .ui-notice-acts button");
+    await act(async () => undo.focus());
+    // An app switch blurs the action and focuses it again, each with no relatedTarget.
+    await act(async () => undo.dispatchEvent(new window.FocusEvent("focusout", { bubbles: true, relatedTarget: null })));
+    await act(async () => undo.dispatchEvent(new window.FocusEvent("focusin", { bubbles: true, relatedTarget: null })));
+    await act(async () => undo.click());
+    await t.draw({ events: [], actions, onLeave: () => {} });
+    assert.equal(document.activeElement, before, "the focus is back on the element that had it before the toast");
+    t.done();
+  } finally {
+    before.remove();
+  }
+});

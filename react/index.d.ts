@@ -31,20 +31,23 @@ export interface NoticeShown {
 }
 export interface ToastsProps {
   events?: NoticeShown[]; onLeave?: (event: NoticeShown) => void; label?: string;
-  /** The page's own buttons by trace id (a traceparent's 32 hex digits), drawn on the toast with that trace; a click runs onClick, then the toast leaves as Close does, also when onClick throws. */
+  /** The page's own buttons by trace id (a traceparent's 32 hex digits), drawn on the toast with that trace; a click runs onClick, then the toast leaves as Close does, also when onClick throws.
+   * A toast with an action stays the longer of its time and 20 s (a toast with no time still stays until closed); actions that arrive or go after the toast is drawn start its time again in full. */
   actions?: Record<string, ButtonProps[]>;
 }
-/** A message useNotices has not sent yet, for the bell: a notice.shown with no kind or place, as none is given until the module shows it. */
-export interface NoticeWaiting { id: string; time: string; traceparent: string; type: string; subject: string; data: { text: string; meaning: string; details?: NoticeDetails } }
+/** A message useNotices has not sent yet, for the bell, as a notice.shown: a message waiting to be sent has no kind or place, as none is given until the module shows it;
+ * the kit's outage info shown with no url carries the kind, place and time of its toast. */
+export interface NoticeWaiting { id: string; time: string; traceparent: string; type: string; subject: string; data: { text: string; meaning: string; details?: NoticeDetails; kind?: "toast"; place?: string; time?: string } }
 /** contracts mankit/v5 notice-send: a notice a page tells, any meaning but question. */
 export interface PageNotice { text: string; meaning: string; details?: NoticeDetails }
 /** Page-side only, never sent: the buttons drawn on the toast of the notice.shown that comes back with the notice's trace; a click runs onClick, then the toast leaves.
+ * Their toast stays the longer of its time and 20 s; actions that arrive or go after it is drawn start its time again in full.
  * They are kept, also while the message waits, and dropped when its toast leaves (onLeave), on the first click of one of them (so it runs once), when the module refuses the message,
  * or past the 50 newest messages with actions, oldest first. */
 export interface NotifyOptions { actions?: ButtonProps[] }
 /** contracts mankit/v5 notice-send: a page question with its own choices. A choice's variant is page-side, never sent: danger draws its button red wherever it sits.
  * suggested is page-side too, never sent: the value of the choice taken when the person presses Enter (contracts question/v2). The choice it names is primary unless it is danger,
- * Enter in the name box picks it once the name matches, and with no name box the dialog opens with the focus on it, unless it is danger: the focus never opens on a danger choice.
+ * Enter in the name box picks it once the name matches, and with no name box the dialog opens with the focus on it, unless it is danger: the focus never opens on a danger choice (AskOptions says where it opens).
  * With no suggested, or one that names none of the choices, the last choice is primary unless it is danger, and is the one Enter in the name box picks.
  * Choice values must be unique: one value has one variant. */
 export interface PageQuestion { text: string; details?: NoticeDetails; choices: { value: string; label: string; variant?: "danger" }[]; suggested?: string }
@@ -55,7 +58,8 @@ export type PageAnswer = { asked: true; value: string | null; remember?: boolean
  * name is the text to type before any choice but cancel, the value of the choice that cancels, goes on; the name box takes the dialog's focus.
  * A name with no cancel, or a cancel that is none of the choices' values, keeps every choice off until the name matches, so only Escape closes it before then.
  * Enter in the name box picks the question's suggested choice, else the last choice, once the name matches, and nothing before.
- * With no name box the focus opens on the suggested choice unless it is danger, else on cancel, else on the first choice that is not danger.
+ * The first focus: with a name box, the name box; else the suggested choice unless it is danger, else cancel unless it is danger, else the first choice that is not danger,
+ * else (no choices, or every choice danger) the question's title; never the dialog itself, and never a danger choice.
  * what is the exact change, a line drawn under the question and above the choices, and the dialog's description for a screen reader.
  * Two guards hold with or without options: an Enter or Space held from before the dialog opened (a repeat) picks nothing until a key goes down fresh in it,
  * nor does the keyup of a Space that did not go down fresh in it; and Escape settles null and bubbles no further than the dialog, so no bubbling page or window keydown listener sees it. */
@@ -82,7 +86,7 @@ export interface Notices {
   notify(notice: PageNotice, options?: NotifyOptions): Promise<NoticeShown | undefined>;
   /** Sends the question after the messages already waiting; once picked, onLeave gets its notice.asked. */
   ask(question: PageQuestion, page?: AskOptions): Promise<PageAnswer>;
-  /** The messages not sent yet, newest first, for the bell's NotificationCenter; each keeps the traceparent it is sent with. After them, newest first, the kit's outage info shown with no url, never sent. */
+  /** The messages not sent yet, newest first, for the bell's NotificationCenter; each keeps the traceparent it is sent with. After them, newest first, the kit's outage info shown with no url, never sent, with its toast's kind and place. */
   waiting: NoticeWaiting[];
   /** Put once in the page in place of Toasts: the events' toasts, the outage error and the question dialog. */
   toasts: ReactElement;
@@ -263,7 +267,7 @@ export function ErrorBox(props: Problem): ReactElement;
 export function Notice(props: NoticeProps): ReactElement;
 export function Toasts(props: ToastsProps): ReactElement;
 export function NotificationCenter(props: NotificationCenterProps): ReactElement;
-/** Lets a page tell its own messages through mankit's notice module (POST /api/notices), and holds them while the server does not answer. */
+/** Lets a page tell its own messages through mankit's notice module (POST to url, mankit/v5 notice-send), and holds them while the server does not answer. */
 export function useNotices(props: UseNoticesProps): Notices;
 export function Empty(props: EmptyProps): ReactElement;
 export function Skeleton(props: SkeletonProps): ReactElement;
