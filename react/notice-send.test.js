@@ -264,37 +264,43 @@ test("a notice.asked without choices draws its question with no buttons and does
   m.done();
 });
 
-test("a question's dialog opens with its focus on a choice, not on its Technical details", async () => {
-  // jsdom has no showModal; this one does what a browser's does: it opens the dialog and focuses its first focusable part in page order.
+// withModal runs fn with a stand-in showModal and close, as jsdom has neither: as a browser's, showModal opens the dialog and focuses its first focusable part in page order,
+// and close closes it and gives the focus back to the element that had it before; fn gets the dialogs close was called on.
+const withModal = async (fn) => {
   const proto = dom.window.HTMLDialogElement.prototype;
-  proto.showModal = function () { this.setAttribute("open", ""); const f = this.querySelector("button, summary, a[href], input, select, textarea, [tabindex]"); if (f) f.focus(); };
+  const had = { showModal: Object.getOwnPropertyDescriptor(proto, "showModal"), close: Object.getOwnPropertyDescriptor(proto, "close") };
+  const closed = [];
+  proto.showModal = function () { this.before = document.activeElement; this.setAttribute("open", ""); const f = this.querySelector("button, summary, a[href], input, select, textarea, [tabindex]"); if (f) f.focus(); };
+  proto.close = function () { closed.push(this); this.removeAttribute("open"); if (this.before && this.before.isConnected) this.before.focus(); };
   try {
+    return await fn(closed);
+  } finally {
+    for (const [k, d] of Object.entries(had)) { if (d) Object.defineProperty(proto, k, d); else delete proto[k]; }
+  }
+};
+
+test("a question's dialog opens with its focus on a choice, not on its Technical details", async () => {
+  return withModal(async () => {
     const s = server();
     const m = await mount({ answers: true, events: [] });
     await act(async () => { m.page.api.ask({ text: "Leave with unsaved changes?", details: { detail: "the look Calm Blue has changes" }, choices: [{ value: "stay", label: "Stay" }, { value: "leave", label: "Leave" }] }); });
     await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
     assert.equal(document.activeElement.textContent, "Stay", "the first choice has the focus, so Enter picks a choice");
     m.done();
-  } finally {
-    delete proto.showModal;
-  }
+  });
 });
 
-// firstFocus asks with a stand-in showModal that, as a browser's, focuses the first focusable part, and returns the text of the choice left with the focus.
+// firstFocus asks with the stand-in dialog and returns where the focus opened: the name box, the title, the dialog itself, or the text of a choice.
 const firstFocus = async (question, page) => {
-  const proto = dom.window.HTMLDialogElement.prototype;
-  proto.showModal = function () { this.setAttribute("open", ""); const f = this.querySelector("button, summary, a[href], input, select, textarea, [tabindex]"); if (f) f.focus(); };
-  try {
+  return withModal(async () => {
     const s = server();
     const m = await mount({ answers: true, events: [] });
     await act(async () => { m.page.api.ask(question, page); });
     await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
     const at = document.activeElement;
     m.done();
-    return at.tagName === "INPUT" ? "name box" : at.tagName === "DIALOG" ? "dialog" : at.textContent;
-  } finally {
-    delete proto.showModal;
-  }
+    return at.tagName === "INPUT" ? "name box" : at.tagName === "DIALOG" ? "dialog" : at.classList.contains("ui-dialog-title") ? "title" : at.textContent;
+  });
 };
 const dangerFirst = { text: "Delete design garden?", choices: [{ value: "delete", label: "Delete", variant: "danger" }, { value: "keep", label: "Keep" }, { value: "cancel", label: "Cancel" }] };
 
@@ -306,9 +312,28 @@ test("a danger-first question with no cancel choice opens with its focus on the 
   assert.equal(await firstFocus(dangerFirst), "Keep");
 });
 
-test("a question whose every choice is danger, with no cancel, opens with its focus on the dialog, not on a choice", async () => {
-  const allDanger = { text: "Wipe design garden?", choices: [{ value: "wipe", label: "Wipe", variant: "danger" }, { value: "delete", label: "Delete", variant: "danger" }] };
-  assert.equal(await firstFocus(allDanger), "dialog");
+const allDanger = { text: "Wipe design garden?", choices: [{ value: "wipe", label: "Wipe", variant: "danger" }, { value: "delete", label: "Delete", variant: "danger" }] };
+
+test("a question whose every choice is danger, with no cancel, opens with its focus on its title, not on a choice or the dialog", async () => {
+  assert.equal(await firstFocus(allDanger), "title");
+});
+
+test("a question with no choices opens with its focus on its title, and the dialog itself takes no tabIndex", async () => {
+  assert.equal(await firstFocus({ text: "Leave with unsaved changes?" }), "title");
+  await withModal(async () => {
+    const s = server();
+    const m = await mount({ answers: true, events: [] });
+    await act(async () => { m.page.api.ask({ text: "Leave with unsaved changes?" }); });
+    await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+    assert.equal(m.box.querySelector("dialog").hasAttribute("tabindex"), false);
+    assert.equal(m.box.querySelector("dialog .ui-dialog-title").getAttribute("tabindex"), "-1");
+    m.done();
+  });
+});
+
+test("a page cancel that names a danger choice does not take the first focus: the first choice that is not danger does", async () => {
+  assert.equal(await firstFocus(dangerFirst, { cancel: "delete" }), "Keep");
+  assert.equal(await firstFocus(allDanger, { cancel: "wipe" }), "title");
 });
 
 test("a question with a typed name keeps its focus on the name box whatever its choices", async () => {
@@ -362,6 +387,50 @@ test("a question closed with Escape settles as null, and a ticked remember box i
 
 // key presses a key on el as a browser sends it: a keydown that bubbles, is cancelable, and is a repeat when the key is held.
 const key = (el, k, repeat = false) => act(async () => el.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: k, repeat, bubbles: true, cancelable: true })));
+
+test("Enter or Space on the focused title answers nothing, and the question stays open", async () => {
+  await withModal(async () => {
+    const s = server();
+    const m = await mount({ answers: true, events: [] });
+    let answer;
+    await act(async () => { m.page.api.ask(allDanger).then((a) => (answer = a)); });
+    await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+    const title = document.activeElement;
+    assert.equal(title.className, "ui-dialog-title");
+    await key(title, "Enter");
+    await key(title, " ");
+    await act(async () => title.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: " ", bubbles: true, cancelable: true })));
+    assert.equal(answer, undefined);
+    assert.ok(m.box.querySelector("dialog"), "the question stays open");
+    m.done();
+  });
+});
+
+test("a picked question closes its dialog before it goes, so the focus comes back to where it was, and the close answers nothing more", async () => {
+  await withModal(async (closed) => {
+    const before = document.body.appendChild(document.createElement("button"));
+    before.focus();
+    try {
+      const s = server();
+      const left = [];
+      const m = await mount({ answers: true, events: [] }, left);
+      let answer;
+      await act(async () => { m.page.api.ask(sure).then((a) => (answer = a)); });
+      await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+      const dlg = m.box.querySelector("dialog");
+      assert.notEqual(document.activeElement, before, "the dialog took the focus");
+      await act(async () => choiceButtons(m.box)[1].click());
+      assert.deepEqual(answer, { asked: true, value: "delete" });
+      assert.deepEqual(closed, [dlg], "closed once, before it went");
+      assert.equal(m.box.querySelector("dialog"), null);
+      assert.equal(document.activeElement, before, "the focus is back where it was");
+      assert.equal(left.length, 1, "onLeave got the notice.asked once");
+      m.done();
+    } finally {
+      before.remove();
+    }
+  });
+});
 
 test("an Enter held from before the question opened picks no choice, and a fresh Enter does", async () => {
   const s = server();
@@ -678,9 +747,7 @@ test("with a name box, Enter picks a danger suggested choice once the name match
 });
 
 test("with no name box, a fresh Enter picks the suggested choice the dialog opened on", async () => {
-  const proto = dom.window.HTMLDialogElement.prototype;
-  proto.showModal = function () { this.setAttribute("open", ""); const f = this.querySelector("button, summary, a[href], input, select, textarea, [tabindex]"); if (f) f.focus(); };
-  try {
+  return withModal(async () => {
     const s = server();
     const m = await mount({ answers: true, events: [] });
     let answer;
@@ -693,9 +760,7 @@ test("with no name box, a fresh Enter picks the suggested choice the dialog open
     await key(at, "Enter");
     assert.deepEqual(answer, { asked: true, value: "never" });
     m.done();
-  } finally {
-    delete proto.showModal;
-  }
+  });
 });
 
 test("a choice with no value and suggested unset behave as today: the last choice is primary and Enter in the name box picks it", async () => {
@@ -769,18 +834,14 @@ test("a cancel that is none of the choices keeps every choice off until the name
 });
 
 test("a question with a typed name opens with its focus on the name box", async () => {
-  const proto = dom.window.HTMLDialogElement.prototype;
-  proto.showModal = function () { this.setAttribute("open", ""); const f = this.querySelector("button, summary, a[href], input, select, textarea, [tabindex]"); if (f) f.focus(); };
-  try {
+  return withModal(async () => {
     const s = server();
     const m = await mount({ answers: true, events: [] });
     await act(async () => { m.page.api.ask(sure, { name: "garden", cancel: "cancel", remember: "Remember my answer" }); });
     await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
     assert.equal(document.activeElement, m.box.querySelector("dialog .ui-field input"));
     m.done();
-  } finally {
-    delete proto.showModal;
-  }
+  });
 });
 
 test("ask() without options draws only the title, the choices and the Technical details, and settles without remember", async () => {
