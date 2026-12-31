@@ -265,13 +265,18 @@ test("a notice.asked without choices draws its question with no buttons and does
 });
 
 // withModal runs fn with a stand-in showModal and close, as jsdom has neither: as a browser's, showModal opens the dialog and focuses its first focusable part in page order,
-// and close closes it and gives the focus back to the element that had it before; fn gets the dialogs close was called on.
+// and close closes it, gives the focus back to the element that had it before and fires its close event a task later, which reaches el.onclose if set; fn gets the dialogs close was called on.
 const withModal = async (fn) => {
   const proto = dom.window.HTMLDialogElement.prototype;
   const had = { showModal: Object.getOwnPropertyDescriptor(proto, "showModal"), close: Object.getOwnPropertyDescriptor(proto, "close") };
   const closed = [];
   proto.showModal = function () { this.before = document.activeElement; this.setAttribute("open", ""); const f = this.querySelector("button, summary, a[href], input, select, textarea, [tabindex]"); if (f) f.focus(); };
-  proto.close = function () { closed.push(this); this.removeAttribute("open"); if (this.before && this.before.isConnected) this.before.focus(); };
+  proto.close = function () {
+    closed.push(this);
+    this.removeAttribute("open");
+    if (this.before && this.before.isConnected) this.before.focus();
+    queueMicrotask(() => this.dispatchEvent(new dom.window.Event("close")));
+  };
   try {
     return await fn(closed);
   } finally {
@@ -425,6 +430,11 @@ test("a picked question closes its dialog before it goes, so the focus comes bac
       assert.equal(m.box.querySelector("dialog"), null);
       assert.equal(document.activeElement, before, "the focus is back where it was");
       assert.equal(left.length, 1, "onLeave got the notice.asked once");
+      // The close event comes after Asked is gone; its onclose was let go first, so it answers nothing more.
+      await act(async () => new Promise((r) => setTimeout(r, 0)));
+      assert.equal(dlg.onclose, null, "Asked let its close event go before it closed");
+      assert.deepEqual(answer, { asked: true, value: "delete" });
+      assert.equal(left.length, 1, "the close event gave onLeave nothing more");
       m.done();
     } finally {
       before.remove();

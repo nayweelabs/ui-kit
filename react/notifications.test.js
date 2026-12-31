@@ -278,12 +278,38 @@ test("after a toast's action closes it, the focus goes back to where it was befo
       await act(async () => undo.focus());
       await act(async () => undo.click());
       assert.deepEqual(left, ["e1"]);
-      if (gone) before.remove();
+      // A removed node's focus() is a no-op in jsdom, so a spy on it is what shows the toast does not try.
+      const tried = [];
+      if (gone) { before.remove(); before.focus = () => tried.push(before); }
       await t.draw({ events: [], actions, onLeave: () => {} });
-      if (gone) assert.ok(document.activeElement.isConnected, "the focus is on no removed node");
-      else assert.equal(document.activeElement, before, "the focus is back on the element that had it");
+      if (gone) {
+        assert.deepEqual(tried, [], "the toast gives no focus to a removed node");
+        assert.ok(document.activeElement.isConnected, "the focus is on no removed node");
+        delete before.focus;
+      } else assert.equal(document.activeElement, before, "the focus is back on the element that had it");
       t.done();
     }
+  } finally {
+    before.remove();
+  }
+});
+
+test("a toast keeps where the focus came from when it comes back from outside the page: after an app switch its action still gives the focus back there", async () => {
+  const before = document.body.appendChild(document.createElement("button"));
+  try {
+    const events = [shown("e1", { text: "Arranged 6 boxes", meaning: "success", kind: "toast", place: "bottom-right", time: "10s" })];
+    const actions = { "4bf92f3577b34da6a3ce929d0e0e4736": [{ label: "Undo" }] };
+    const t = await mount(Toasts, { events, actions, onLeave: () => {} });
+    before.focus();
+    const undo = t.box.querySelector(".ui-toast .ui-notice-acts button");
+    await act(async () => undo.focus());
+    // An app switch blurs the action and focuses it again, each with no relatedTarget.
+    await act(async () => undo.dispatchEvent(new window.FocusEvent("focusout", { bubbles: true, relatedTarget: null })));
+    await act(async () => undo.dispatchEvent(new window.FocusEvent("focusin", { bubbles: true, relatedTarget: null })));
+    await act(async () => undo.click());
+    await t.draw({ events: [], actions, onLeave: () => {} });
+    assert.equal(document.activeElement, before, "the focus is back on the element that had it before the toast");
+    t.done();
   } finally {
     before.remove();
   }
