@@ -42,16 +42,20 @@ export interface PageNotice { text: string; meaning: string; details?: NoticeDet
  * They are kept, also while the message waits, and dropped when its toast leaves (onLeave), on the first click of one of them (so it runs once), when the module refuses the message,
  * or past the 50 newest messages with actions, oldest first. */
 export interface NotifyOptions { actions?: ButtonProps[] }
-/** contracts mankit/v5 notice-send: a page question with its own choices. A choice's variant is page-side, never sent: danger draws its button red wherever it sits, and the last choice is primary unless it is the danger one;
- * the last choice stays the one Enter in the name box picks. Choice values must be unique: one value has one variant. */
-export interface PageQuestion { text: string; details?: NoticeDetails; choices: { value: string; label: string; variant?: "danger" }[] }
+/** contracts mankit/v5 notice-send: a page question with its own choices. A choice's variant is page-side, never sent: danger draws its button red wherever it sits.
+ * suggested is page-side too, never sent: the value of the choice taken when the person presses Enter (contracts question/v2). The choice it names is primary unless it is danger,
+ * Enter in the name box picks it once the name matches, and with no name box the dialog opens with the focus on it, unless it is danger: the focus never opens on a danger choice.
+ * With no suggested, or one that names none of the choices, the last choice is primary unless it is danger, and is the one Enter in the name box picks.
+ * Choice values must be unique: one value has one variant. */
+export interface PageQuestion { text: string; details?: NoticeDetails; choices: { value: string; label: string; variant?: "danger" }[]; suggested?: string }
 /** What ask() settles with: the chosen value (null when closed with Escape), or asked false when it was not asked: the server did not answer, refused, sent no notice.asked in time (up to about 20 s: 10 s for the POST and its answer, then 10 s for the notice.asked), or the page went away; so a changed draft stays.
  * code (the problem's type, left out with no problem body) and status (the HTTP status) are set only when the module refused the question. */
 export type PageAnswer = { asked: true; value: string | null; remember?: boolean } | { asked: false; code?: string; status?: number };
 /** ask()'s page-side options, never sent: remember is the label of a box under the choices, whose state comes back as the answer's remember (false on Escape);
  * name is the text to type before any choice but cancel, the value of the choice that cancels, goes on; the name box takes the dialog's focus.
  * A name with no cancel, or a cancel that is none of the choices' values, keeps every choice off until the name matches, so only Escape closes it before then.
- * Enter in the name box picks the last choice once the name matches, and nothing before.
+ * Enter in the name box picks the question's suggested choice, else the last choice, once the name matches, and nothing before.
+ * With no name box the focus opens on the suggested choice unless it is danger, else on cancel, else on the first choice that is not danger.
  * what is the exact change, a line drawn under the question and above the choices, and the dialog's description for a screen reader.
  * Two guards hold with or without options: an Enter or Space held from before the dialog opened (a repeat) picks nothing until a key goes down fresh in it,
  * nor does the keyup of a Space that did not go down fresh in it; and Escape settles null and bubbles no further than the dialog, so no bubbling page or window keydown listener sees it. */

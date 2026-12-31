@@ -602,6 +602,66 @@ test("a choice whose value names an Object method, such as toString, still falls
   m.done();
 });
 
+// pick is a question with its suggested choice first, as a settings card offers it.
+const pick = { text: "Show the minimap?", choices: [{ value: "always", label: "Always" }, { value: "never", label: "Never" }, { value: "ask", label: "Ask me" }], suggested: "always" };
+const variantsOf = (box) => choiceButtons(box).map((b) => b.getAttribute("data-variant"));
+
+test("a suggested choice is drawn primary in place of the last one, and suggested is never sent", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.ask(pick); });
+  assert.deepEqual(s.sent[0].body, { text: "Show the minimap?", meaning: "question", choices: pick.choices }, "suggested is never sent");
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual(variantsOf(m.box), ["primary", null, null]);
+  m.done();
+});
+
+test("Enter in the name box picks the suggested choice once the name matches", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(pick, { name: "minimap", cancel: "ask" }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await typeName(m.box, "minimap");
+  await enterName(m.box);
+  assert.deepEqual(answer, { asked: true, value: "always" });
+  m.done();
+});
+
+test("with no name box the dialog opens with its focus on the suggested choice, before cancel", async () => {
+  assert.equal(await firstFocus({ ...pick, suggested: "never" }, { cancel: "ask" }), "Never");
+});
+
+test("a danger suggested choice is drawn danger and never takes the first focus", async () => {
+  const q = { text: "Delete design garden?", choices: [{ value: "cancel", label: "Cancel" }, { value: "delete", label: "Delete", variant: "danger" }, { value: "keep", label: "Keep" }], suggested: "delete" };
+  assert.equal(await firstFocus(q, { cancel: "cancel" }), "Cancel");
+  assert.equal(await firstFocus(q), "Cancel", "with no cancel, the first choice that is not danger");
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.ask(q); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual(variantsOf(m.box), [null, "danger", null], "no choice is primary in place of the danger one");
+  m.done();
+});
+
+test("a suggested value that names none of the choices, or none at all, keeps the last choice primary, first focus and Enter as before", async () => {
+  for (const suggested of ["sometimes", undefined]) {
+    const q = { ...pick, suggested };
+    assert.equal(await firstFocus(q, { cancel: "ask" }), "Ask me");
+    assert.equal(await firstFocus(q), "Always");
+    const s = server();
+    const m = await mount({ answers: true, events: [] });
+    let answer;
+    await act(async () => { m.page.api.ask(q, { name: "minimap" }).then((a) => (answer = a)); });
+    await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+    assert.deepEqual(variantsOf(m.box), [null, null, "primary"]);
+    await typeName(m.box, "minimap");
+    await enterName(m.box);
+    assert.deepEqual(answer, { asked: true, value: "ask" }, "Enter picks the last choice");
+    m.done();
+  }
+});
+
 test("Enter in the name box picks nothing while the name does not match, and the last choice once it does", async () => {
   const s = server();
   const m = await mount({ answers: true, events: [] });
