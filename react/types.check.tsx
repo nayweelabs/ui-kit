@@ -48,7 +48,8 @@ export function NoticePage() {
   const n = useNotices({ answers: false, events: [], name: "board" });
   const leave = async () => { const a = await n.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }, { value: "leave", label: "Leave" }], suggested: "stay" }); if (a.asked) return a.value; const d = await n.ask({ text: "Delete design garden?", choices: [{ value: "cancel", label: "Cancel" }, { value: "delete", label: "Delete" }] }, { remember: "Remember my answer", name: "garden", cancel: "cancel", what: "Deletes the design garden and its 12 views." }); if (d.asked && d.remember) return d.value; void n.notify({ text: "Saved", meaning: "success" }); void n.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo", onClick: () => {} }, { label: "Keep" }] }); return null; };
   const refusedAsk = async () => { const a = await n.ask({ text: "Pick one", choices: [{ value: "a", label: "A" }] }); if (!a.asked) { const code: string | undefined = a.code; const status: number | undefined = a.status; return [code, status]; } return a.value; };
-  return <div onClick={leave} onDoubleClick={refusedAsk}>{n.toasts}<NotificationCenter events={n.waiting} /></div>;
+  const mine = (traceparent: string) => n.asking.some((t: string) => traceparent.includes(t));
+  return <div onClick={leave} onDoubleClick={refusedAsk} onContextMenu={() => mine("")}>{n.toasts}<NotificationCenter events={n.waiting} /></div>;
 }
 
 export function NoticeAnswerPage() {

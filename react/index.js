@@ -323,6 +323,8 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   const kept = useRef(new Map());
   // local is the kit's own outage info shown with no url, never sent: the newest only, as a notice.shown, with whether its toast is still up; dropped once a url is given.
   const local = useRef([]);
+  // askingNow is the last asking handed out, so it is a new array only when the questions waited on change.
+  const askingNow = useRef([]);
   const flushing = useRef(false);
   const again = useRef(false);
   const retry = useRef(null);
@@ -492,6 +494,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
       const variants = Object.assign(Object.create(null), Object.fromEntries((question.choices || []).filter((c) => c.variant === "danger").map((c) => [c.value, c.variant])));
       asks.current.set(traceOf(trace), { resolve, page, variants, suggested: question.suggested });
       queue.current.push({ ask: true, quiet: true, url, trace, body: { text: question.text, meaning: "question", details: question.details, choices: question.choices && question.choices.map(({ value, label }) => ({ value, label })) } });
+      redraw();
       flush();
     });
   };
@@ -530,7 +533,13 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   } }))]));
   const toasts = h(Fragment, null, h(Toasts, { events: [...events, ...shownHere, ...outage], actions, onLeave: leaveHere, label }),
     question ? h(Asked, { key: question[0], id: id + "ask", event: question[1], page, variants, suggested, onPick: pick }) : null);
-  return { notify, ask, waiting, toasts };
+  // asking is read from asks, the questions the dialog draws from, at each read, so a page that went away reads it empty.
+  const asking = () => {
+    const traces = [...asks.current.keys()];
+    if (traces.length !== askingNow.current.length || traces.some((t, i) => t !== askingNow.current[i])) askingNow.current = traces;
+    return askingNow.current;
+  };
+  return { notify, ask, waiting, toasts, get asking() { return asking(); } };
 }
 
 export function Empty({ title, text, command, action, small }) {

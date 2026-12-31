@@ -88,6 +88,10 @@ export interface Notices {
   ask(question: PageQuestion, page?: AskOptions): Promise<PageAnswer>;
   /** The messages not sent yet, newest first, for the bell's NotificationCenter; each keeps the traceparent it is sent with. After them, newest first, the kit's outage info shown with no url, never sent, with its toast's kind and place. */
   waiting: NoticeWaiting[];
+  /** The trace ids (a traceparent's 32 hex digits) of the questions this page has sent and still waits on: from the moment ask() queues one, before its POST, until it settles,
+   * answered, not asked, refused, lost or with the page gone. A new array only when they change; read after the page went away, it is empty.
+   * The page keeps a question's notice.asked in events until it is answered: a drawn question whose event leaves events stays waiting (and in asking) until the page goes away or its server stops answering. */
+  readonly asking: readonly string[];
   /** Put once in the page in place of Toasts: the events' toasts, the outage error and the question dialog. */
   toasts: ReactElement;
 }
