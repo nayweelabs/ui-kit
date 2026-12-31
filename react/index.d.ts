@@ -17,8 +17,8 @@ export interface ButtonProps {
 export interface Problem { title: string; cause?: string; command?: string }
 export interface NoticeProps {
   tone?: "good" | "info" | "warn"; title: string; text?: string; link?: Link;
-  /** contracts mankit/v5 notice's meaning: question, success, info, warning and error have their own look; any other word is drawn as a warning. */
-  meaning?: string; details?: NoticeDetails; traceparent?: string; actions?: ButtonProps[]; onClose?: () => void;
+  /** contracts mankit/v5 notice's meaning: question, success, info, warning and error have their own look; any other word is drawn as shownAs when the kit has a look for it, else as a warning, and the word stays in Technical details. */
+  meaning?: string; /** the meaning the message was really shown as (notice.shown's shownAs). */ shownAs?: string; details?: NoticeDetails; traceparent?: string; actions?: ButtonProps[]; onClose?: () => void;
   /** false draws no live role, for a message already told; default true. */
   live?: boolean;
 }
@@ -27,17 +27,43 @@ export interface NoticeDetails { type?: string; reason?: string; detail?: string
 /** contracts mankit/v5 notice.shown: an event/v2 envelope whose data is the notice and how it is shown. */
 export interface NoticeShown {
   id: string; time: string; traceparent: string; type: string; subject: string; [field: string]: unknown;
-  data: { text: string; meaning: string; details?: NoticeDetails; question?: unknown; kind: "question" | "toast" | "standard"; place: string; time?: string };
+  data: { text: string; meaning: string; shownAs?: string; details?: NoticeDetails; question?: unknown; kind: "question" | "toast" | "standard"; place: string; time?: string };
 }
-export interface ToastsProps { events?: NoticeShown[]; onLeave?: (event: NoticeShown) => void; label?: string }
-/** A message useNotices has not sent yet, for the bell: a notice.shown with no kind or place, as none is given until the module shows it. */
-export interface NoticeWaiting { id: string; time: string; traceparent: string; type: string; subject: string; data: { text: string; meaning: string; details?: NoticeDetails } }
+export interface ToastsProps {
+  events?: NoticeShown[]; onLeave?: (event: NoticeShown) => void; label?: string;
+  /** The page's own buttons by trace id (a traceparent's 32 hex digits), drawn on the toast with that trace; a click runs onClick, then the toast leaves as Close does, also when onClick throws.
+   * A toast with an action stays the longer of its time and 20 s (a toast with no time still stays until closed); actions that arrive or go after the toast is drawn start its time again in full. */
+  actions?: Record<string, ButtonProps[]>;
+}
+/** A message useNotices has not sent yet, for the bell, as a notice.shown: a message waiting to be sent has no kind or place, as none is given until the module shows it;
+ * the kit's outage info shown with no url carries the kind, place and time of its toast. */
+export interface NoticeWaiting { id: string; time: string; traceparent: string; type: string; subject: string; data: { text: string; meaning: string; details?: NoticeDetails; kind?: "toast"; place?: string; time?: string } }
 /** contracts mankit/v5 notice-send: a notice a page tells, any meaning but question. */
 export interface PageNotice { text: string; meaning: string; details?: NoticeDetails }
-/** contracts mankit/v5 notice-send: a page question with its own choices. */
-export interface PageQuestion { text: string; details?: NoticeDetails; choices: { value: string; label: string }[] }
-/** What ask() settles with: the chosen value (null when closed with Escape), or asked false when it was not asked: the server did not answer, refused, sent no notice.asked within 10 seconds, or the page went away; so a changed draft stays. */
-export type PageAnswer = { asked: true; value: string | null } | { asked: false };
+/** Page-side only, never sent: the buttons drawn on the toast of the notice.shown that comes back with the notice's trace; a click runs onClick, then the toast leaves.
+ * Their toast stays the longer of its time and 20 s; actions that arrive or go after it is drawn start its time again in full.
+ * They are kept, also while the message waits, and dropped when its toast leaves (onLeave), on the first click of one of them (so it runs once), when the module refuses the message,
+ * or past the 50 newest messages with actions, oldest first. */
+export interface NotifyOptions { actions?: ButtonProps[] }
+/** contracts mankit/v5 notice-send: a page question with its own choices. A choice's variant is page-side, never sent: danger draws its button red wherever it sits.
+ * suggested is page-side too, never sent: the value of the choice taken when the person presses Enter (contracts question/v2). The choice it names is primary unless it is danger,
+ * Enter in the name box picks it once the name matches, and with no name box the dialog opens with the focus on it, unless it is danger: the focus never opens on a danger choice (AskOptions says where it opens).
+ * With no suggested, or one that names none of the choices, the last choice is primary unless it is danger, and is the one Enter in the name box picks.
+ * Choice values must be unique: one value has one variant. */
+export interface PageQuestion { text: string; details?: NoticeDetails; choices: { value: string; label: string; variant?: "danger" }[]; suggested?: string }
+/** What ask() settles with: the chosen value (null when closed with Escape), or asked false when it was not asked: the server did not answer, refused, sent no notice.asked in time (up to about 20 s: 10 s for the POST and its answer, then 10 s for the notice.asked), or the page went away; so a changed draft stays.
+ * code (the problem's type, left out with no problem body) and status (the HTTP status) are set only when the module refused the question. */
+export type PageAnswer = { asked: true; value: string | null; remember?: boolean } | { asked: false; code?: string; status?: number };
+/** ask()'s page-side options, never sent: remember is the label of a box under the choices, whose state comes back as the answer's remember (false on Escape);
+ * name is the text to type before any choice but cancel, the value of the choice that cancels, goes on; the name box takes the dialog's focus.
+ * A name with no cancel, or a cancel that is none of the choices' values, keeps every choice off until the name matches, so only Escape closes it before then.
+ * Enter in the name box picks the question's suggested choice, else the last choice, once the name matches, and nothing before.
+ * The first focus: with a name box, the name box; else the suggested choice unless it is danger, else cancel unless it is danger, else the first choice that is not danger,
+ * else (no choices, or every choice danger) the question's title; never the dialog itself, and never a danger choice.
+ * what is the exact change, a line drawn under the question and above the choices, and the dialog's description for a screen reader.
+ * Two guards hold with or without options: an Enter or Space held from before the dialog opened (a repeat) picks nothing until a key goes down fresh in it,
+ * nor does the keyup of a Space that did not go down fresh in it; and Escape settles null and bubbles no further than the dialog, so no bubbling page or window keydown listener sees it. */
+export interface AskOptions { remember?: string; name?: string; cancel?: string; what?: string }
 export interface UseNoticesProps {
   /** The product's own word on whether its server answers, as its status dot shows it. */
   answers: boolean;
@@ -45,16 +71,27 @@ export interface UseNoticesProps {
   events?: NoticeShown[]; onLeave?: (event: NoticeShown) => void; label?: string;
   /** The product's word in the outage message, "The <name>'s server is not answering."; default app. */
   name?: string;
-  /** The notice module's route; default /api/notices. */
-  url?: string;
+  /** The notice module's route; left out or undefined, it is the default /api/notices, mankit's own route; an app whose contract names its own send route passes it (a Designer project page passes /api/projects/<project>/notices), and the hook never reads history (no GET). Each message and question is posted to the url it was queued with, also when the page has moved on since.
+   * Only null or "" is none: nothing is POSTed, notify() resolves with undefined, ask() settles asked false, and the kit's info after an outage is shown only in the page,
+   * as a toast and in waiting, the newest only, until a url is given. */
+  url?: string | null;
 }
+/** What notify() rejects with when the module refuses the message: its message is the problem's detail, or the status the server answered.
+ * code is the problem's type, undefined when the answer has no problem body; status is the HTTP status, always. */
+export interface NoticeRefusal extends Error { code?: string; status: number }
 export interface Notices {
-  /** Sends the notice to the module; it shows as the notice.shown that comes back. Waits in the bell while the server does not answer; settles, sent or not, when the page goes away. */
-  notify(notice: PageNotice): Promise<void>;
+  /** Sends the notice to the module; it shows as the notice.shown that comes back. Waits in the bell while the server does not answer.
+   * Resolves with the notice.shown the module answers (its trace and id), or undefined when nothing was sent: no url, the page went away (also before the call), or an answer with no notice.shown, or one whose body is not read within 10 s (it counts as sent).
+   * Rejects only when the module refuses it, with a NoticeRefusal. */
+  notify(notice: PageNotice, options?: NotifyOptions): Promise<NoticeShown | undefined>;
   /** Sends the question after the messages already waiting; once picked, onLeave gets its notice.asked. */
-  ask(question: PageQuestion): Promise<PageAnswer>;
-  /** The messages not sent yet, newest first, for the bell's NotificationCenter; each keeps the traceparent it is sent with. */
+  ask(question: PageQuestion, page?: AskOptions): Promise<PageAnswer>;
+  /** The messages not sent yet, newest first, for the bell's NotificationCenter; each keeps the traceparent it is sent with. After them, newest first, the kit's outage info shown with no url, never sent, with its toast's kind and place. */
   waiting: NoticeWaiting[];
+  /** The trace ids (a traceparent's 32 hex digits) of the questions this page has sent and still waits on: from the moment ask() queues one, before its POST, until it settles,
+   * answered, not asked, refused, lost or with the page gone. A new array only when they change; read after the page went away, it is empty.
+   * The page keeps a question's notice.asked in events until it is answered: a drawn question whose event leaves events stays waiting (and in asking) until the page goes away or its server stops answering. */
+  readonly asking: readonly string[];
   /** Put once in the page in place of Toasts: the events' toasts, the outage error and the question dialog. */
   toasts: ReactElement;
 }
@@ -234,7 +271,7 @@ export function ErrorBox(props: Problem): ReactElement;
 export function Notice(props: NoticeProps): ReactElement;
 export function Toasts(props: ToastsProps): ReactElement;
 export function NotificationCenter(props: NotificationCenterProps): ReactElement;
-/** Lets a page tell its own messages through mankit's notice module (POST /api/notices), and holds them while the server does not answer. */
+/** Lets a page tell its own messages through mankit's notice module (POST to url, mankit/v5 notice-send), and holds them while the server does not answer. */
 export function useNotices(props: UseNoticesProps): Notices;
 export function Empty(props: EmptyProps): ReactElement;
 export function Skeleton(props: SkeletonProps): ReactElement;
