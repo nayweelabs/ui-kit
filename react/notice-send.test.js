@@ -40,10 +40,12 @@ const told = (req, i) => ({ specversion: "1.0", id: "ev" + i, source: "/shop/def
 async function mount(props, left = []) {
   const box = document.body.appendChild(document.createElement("div"));
   const root = createRoot(box);
-  const page = { api: null };
+  // rendered is asking as the page read it in its last render, so a change with no redraw is not seen.
+  const page = { api: null, rendered: undefined };
   function Page(p) {
     const n = useNotices({ name: "board", onLeave: (e) => left.push(e.id), ...p });
     page.api = n;
+    page.rendered = n.asking;
     return h("div", null, n.toasts, h(NotificationCenter, { events: n.waiting }));
   }
   const draw = (p) => act(async () => root.render(h(Page, p)));
@@ -1199,18 +1201,18 @@ test("asking holds a question's trace from before its POST is answered until it 
   let answerPost;
   s.slow.push(new Promise((r) => (answerPost = r)));
   const m = await mount({ answers: true, events: [] });
-  assert.deepEqual(m.page.api.asking, []);
+  assert.deepEqual(m.page.rendered, []);
   let answer;
   await act(async () => { m.page.api.ask(leave).then((a) => (answer = a)); });
-  assert.deepEqual(m.page.api.asking, [traceIn(s.sent[0].traceparent)], "in it while its POST waits");
+  assert.deepEqual(m.page.rendered, [traceIn(s.sent[0].traceparent)], "in it while its POST waits");
   await act(async () => answerPost());
-  const before = m.page.api.asking;
+  const before = m.page.rendered;
   assert.deepEqual(before, [traceIn(s.sent[0].traceparent)], "still in it before its notice.asked comes");
   await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
-  assert.equal(m.page.api.asking, before, "the same array while it does not change");
+  assert.equal(m.page.rendered, before, "the same array while it does not change");
   await act(async () => m.box.querySelector(".ui-dialog-acts button").click());
   assert.deepEqual(answer, { asked: true, value: "stay" });
-  assert.deepEqual(m.page.api.asking, []);
+  assert.deepEqual(m.page.rendered, []);
   m.done();
 });
 
@@ -1219,9 +1221,9 @@ test("a question closed with Escape leaves asking", async () => {
   const m = await mount({ answers: true, events: [] });
   await act(async () => { m.page.api.ask(leave); });
   await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
-  assert.equal(m.page.api.asking.length, 1);
+  assert.equal(m.page.rendered.length, 1);
   await act(async () => m.box.querySelector("dialog").dispatchEvent(new dom.window.Event("close")));
-  assert.deepEqual(m.page.api.asking, []);
+  assert.deepEqual(m.page.rendered, []);
   m.done();
 });
 
@@ -1231,7 +1233,7 @@ test("a question the module refuses leaves asking", async () => {
   const m = await mount({ answers: true, events: [] });
   const answer = await act(async () => m.page.api.ask(leave));
   assert.equal(answer.asked, false);
-  assert.deepEqual(m.page.api.asking, []);
+  assert.deepEqual(m.page.rendered, []);
   m.done();
 });
 
@@ -1240,7 +1242,7 @@ test("a lost question leaves asking", async () => {
   s.lost.push(Promise.resolve());
   const m = await mount({ answers: true, events: [] });
   await act(async () => m.page.api.ask(leave));
-  assert.deepEqual(m.page.api.asking, []);
+  assert.deepEqual(m.page.rendered, []);
   m.done();
 });
 
@@ -1248,11 +1250,36 @@ test("a question not yet drawn when the server stops answering leaves asking, an
   server();
   const m = await mount({ answers: true, events: [] });
   await act(async () => { m.page.api.ask(leave); });
-  assert.equal(m.page.api.asking.length, 1);
+  assert.equal(m.page.rendered.length, 1);
   await m.draw({ answers: false, events: [] });
-  assert.deepEqual(m.page.api.asking, []);
+  assert.deepEqual(m.page.rendered, []);
   await act(async () => m.page.api.ask(leave));
-  assert.deepEqual(m.page.api.asking, []);
+  assert.deepEqual(m.page.rendered, []);
+  m.done();
+});
+
+test("a question with no notice.asked within 10 seconds leaves asking", async (c) => {
+  c.mock.timers.enable({ apis: ["setTimeout"] });
+  server();
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.ask(leave); });
+  assert.equal(m.page.rendered.length, 1);
+  await act(async () => c.mock.timers.tick(9999));
+  assert.equal(m.page.rendered.length, 1, "still in it before 10 seconds");
+  await act(async () => c.mock.timers.tick(1));
+  assert.deepEqual(m.page.rendered, []);
+  m.done();
+});
+
+test("a question held behind a message lost on the network leaves asking", async () => {
+  let lose;
+  server().lost.push(new Promise((r) => (lose = r)));
+  const m = await mount({ answers: true, events: [] });
+  await act(async () => { m.page.api.notify({ text: "Saved the board", meaning: "success" }); });
+  await act(async () => { m.page.api.ask(leave); });
+  assert.equal(m.page.rendered.length, 1, "in it while it waits behind the message");
+  await act(async () => lose());
+  assert.deepEqual(m.page.rendered, []);
   m.done();
 });
 
@@ -1260,7 +1287,7 @@ test("a question asked with no url is never in asking", async () => {
   const s = server();
   const m = await mount({ answers: true, events: [], url: null });
   await act(async () => m.page.api.ask(leave));
-  assert.deepEqual(m.page.api.asking, []);
+  assert.deepEqual(m.page.rendered, []);
   assert.equal(s.calls, 0);
   m.done();
 });
