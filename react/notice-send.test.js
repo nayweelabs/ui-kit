@@ -662,6 +662,57 @@ test("a suggested value that names none of the choices, or none at all, keeps th
   }
 });
 
+test("with a name box, Enter picks a danger suggested choice once the name matches, as it does a danger last choice", async () => {
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  const q = { text: "Delete design garden?", choices: [{ value: "delete", label: "Delete", variant: "danger" }, { value: "cancel", label: "Cancel" }], suggested: "delete" };
+  await act(async () => { m.page.api.ask(q, { name: "garden", cancel: "cancel" }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  await enterName(m.box);
+  assert.equal(answer, undefined, "nothing before the name matches");
+  await typeName(m.box, "garden");
+  await enterName(m.box);
+  assert.deepEqual(answer, { asked: true, value: "delete" });
+  m.done();
+});
+
+test("with no name box, a fresh Enter picks the suggested choice the dialog opened on", async () => {
+  const proto = dom.window.HTMLDialogElement.prototype;
+  proto.showModal = function () { this.setAttribute("open", ""); const f = this.querySelector("button, summary, a[href], input, select, textarea, [tabindex]"); if (f) f.focus(); };
+  try {
+    const s = server();
+    const m = await mount({ answers: true, events: [] });
+    let answer;
+    await act(async () => { m.page.api.ask({ ...pick, suggested: "never" }, { cancel: "ask" }).then((a) => (answer = a)); });
+    await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+    const at = document.activeElement;
+    assert.equal(at.textContent, "Never");
+    await key(at, "Enter", true);
+    assert.equal(answer, undefined, "a held Enter picks nothing");
+    await key(at, "Enter");
+    assert.deepEqual(answer, { asked: true, value: "never" });
+    m.done();
+  } finally {
+    delete proto.showModal;
+  }
+});
+
+test("a choice with no value and suggested unset behave as today: the last choice is primary and Enter in the name box picks it", async () => {
+  const q = { text: "Pick one", choices: [{ label: "Blank" }, { value: "keep", label: "Keep" }, { value: "go", label: "Go" }] };
+  assert.equal(await firstFocus(q), "Blank", "the first choice that is not danger, as today");
+  const s = server();
+  const m = await mount({ answers: true, events: [] });
+  let answer;
+  await act(async () => { m.page.api.ask(q, { name: "garden" }).then((a) => (answer = a)); });
+  await m.draw({ answers: true, events: [told(s.sent[0], 1)] });
+  assert.deepEqual(variantsOf(m.box), [null, null, "primary"]);
+  await typeName(m.box, "garden");
+  await enterName(m.box);
+  assert.deepEqual(answer, { asked: true, value: "go" });
+  m.done();
+});
+
 test("Enter in the name box picks nothing while the name does not match, and the last choice once it does", async () => {
   const s = server();
   const m = await mount({ answers: true, events: [] });

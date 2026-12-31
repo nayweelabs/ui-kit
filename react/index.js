@@ -210,7 +210,7 @@ const lasted = (ms) => {
 function Asked({ id, event, page = {}, variants = Object.create(null), suggested, onPick }) {
   const d = event.data;
   const choices = d.choices || [];
-  const sug = choices.findIndex((c) => c.value === suggested);
+  const sug = suggested == null ? -1 : choices.findIndex((c) => c.value === suggested);
   const go = sug >= 0 ? sug : choices.length - 1;
   const [typed, setTyped] = useState("");
   const [ticked, setTicked] = useState(false);
