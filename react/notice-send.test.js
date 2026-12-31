@@ -1255,6 +1255,7 @@ test("a question not yet drawn when the server stops answering leaves asking, an
   assert.deepEqual(m.page.rendered, []);
   await act(async () => m.page.api.ask(leave));
   assert.deepEqual(m.page.rendered, []);
+  assert.deepEqual(m.page.api.asking, [], "not in the live map either");
   m.done();
 });
 
@@ -1288,6 +1289,7 @@ test("a question asked with no url is never in asking", async () => {
   const m = await mount({ answers: true, events: [], url: null });
   await act(async () => m.page.api.ask(leave));
   assert.deepEqual(m.page.rendered, []);
+  assert.deepEqual(m.page.api.asking, [], "not in the live map either");
   assert.equal(s.calls, 0);
   m.done();
 });
