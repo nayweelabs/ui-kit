@@ -154,12 +154,12 @@ function Toast({ event, actions = [], onLeave }) {
     const timer = setTimeout(leave, s * 1000);
     return () => clearTimeout(timer);
   }, [event.id, s, held, acted]);
-  // back is the element that had the focus before it came into the toast; a toast that goes with the focus in it (an action or Close) gives it back, if it is still in the page.
+  // back is the element that had the focus before it came into the toast (focus from outside the page, as after an app switch, keeps it); a toast that goes with the focus in it (an action or Close) gives it back, if it is still in the page.
   const back = useRef(null);
   const inside = useRef(false);
   useLayoutEffect(() => () => { if (inside.current && back.current && back.current.isConnected) back.current.focus(); }, []);
   return h("div", { className: "ui-toast", onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false),
-    onFocus: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) back.current = e.relatedTarget; inside.current = true; setFocus(true); },
+    onFocus: (e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) back.current = e.relatedTarget; inside.current = true; setFocus(true); },
     onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) { inside.current = false; setFocus(false); } } },
   h(Notice, shownNotice(event, { actions: actions.map((a) => ({ ...a, onClick: (ev) => { try { if (a.onClick) a.onClick(ev); } finally { leave(); } } })),
     onClose: event[noClose] ? undefined : leave, live: noticeLook(event.data.meaning, event.data.shownAs) === "error" })));
@@ -484,6 +484,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
   });
   // page is the dialog's own options (remember, name, cancel, what), variants each choice's variant, and suggested the question's suggested choice; they stay in the page and are never sent.
   const ask = (question, page = {}) => {
+    // !url as at notify: "" is none, not the default.
     if (!now.current || !url || gone.current) return Promise.resolve({ asked: false });
     const trace = newTrace();
     return new Promise((resolve) => {
