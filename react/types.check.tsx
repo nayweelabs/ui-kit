@@ -1,5 +1,5 @@
 // Compiles only if the types in index.d.ts fit the way an app uses the wrappers.
-import { Shell, Section, PrList, Products, Pill, Count, Field, Dialog, ConfirmForm, ConfirmSettings, resolveConfirm, Locations, License, LicenseAdd, ConfigEditor, YamlEditor, EventsConsole, Notice, Toasts, NotificationCenter, useNotices, LicenseFeatures, Light, RulesPanel, RuleForm, type Rule, type RuleSaved, type RuleDeleted, type PR, type Product } from "./index";
+import { Shell, Section, PrList, Products, Pill, Count, Field, Dialog, ConfirmForm, ConfirmSettings, resolveConfirm, Locations, License, LicenseAdd, ConfigEditor, YamlEditor, EventsConsole, Notice, Toasts, NotificationCenter, useNotices, LicenseFeatures, Light, RulesPanel, RuleForm, type Rule, type RuleSaved, type RuleDeleted, type PR, type Product, type NoticeRefusal } from "./index";
 
 const prs: PR[] = [{ repo: "checkman", number: "5", title: "chore: close the accepted review cards", review: { tone: "accent", label: "your review" }, ci: { tone: "good", label: "CI passing" } }];
 const products: Product[] = [{ name: "hubman", href: "/p/hubman", focus: true, facts: [{ label: "Installed", tone: "good", num: { text: "v0.7.0" }, text: "current" }] }];
@@ -24,8 +24,9 @@ export const page = (
     <ConfigEditor problem="config.yaml line 4: the key port is written twice" />
     <YamlEditor title="Bed" name="bed.yaml" text="plant: fern\n" readOnly note="Shown read only." />
     <YamlEditor title="Bed" name="bed.yaml" text="plant: fern\n" kind="example/garden/v1:Bed" form={false} values={(path) => (path[0] === "colour" ? [{ value: "moss", label: "Moss", swatch: "#4a7a3a", doc: "A soft green" }] : undefined)} onDirty={(dirty: boolean) => void dirty} onSave={async (text, replaces) => (text === replaces ? undefined : { errors: [{ detail: "plant must be fern or moss", at: [{ line: 1 }] }] })} onReload={() => ({ text: "plant: moss\n" })} />
+    <Notice meaning="celebration" shownAs="info" title="Board saved" />
     <Notice meaning="error" title="Could not save the board" details={{ detail: "column Review has no name", at: [{ file: "manifest.json", line: 12 }] }} traceparent="00-aa-bb-01" actions={[{ label: "Try again", size: "sm" }]} onClose={() => {}} />
-    <Toasts events={[{ id: "e1", time: "2026-12-18T09:14:05Z", traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", type: "shop.notice.shown", subject: "notice", data: { text: "Arranged 6 boxes", meaning: "success", kind: "toast" as const, place: "bottom-right", time: "10s" } }]} onLeave={(e) => void e.id} />
+    <Toasts events={[{ id: "e1", time: "2026-12-18T09:14:05Z", traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", type: "shop.notice.shown", subject: "notice", data: { text: "Arranged 6 boxes", meaning: "success", kind: "toast" as const, place: "bottom-right", time: "10s" } }]} onLeave={(e) => void e.id} actions={{ "4bf92f3577b34da6a3ce929d0e0e4736": [{ label: "Undo", onClick: () => {} }] }} />
     <NotificationCenter events={[{ id: "e1", time: "2026-12-18T09:14:05Z", traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", type: "shop.notice.shown", subject: "notice", data: { text: "Arranged 6 boxes", meaning: "success", kind: "toast" as const, place: "bottom-right", time: "10s" } }]} empty={{ title: "Nothing yet." }} />
     <EventsConsole />
     <RulesPanel />
@@ -49,6 +50,15 @@ export const page = (
 
 export function NoticePage() {
   const n = useNotices({ answers: false, events: [], name: "board" });
-  const leave = async () => { const a = await n.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }] }); if (a.asked) return a.value; void n.notify({ text: "Saved", meaning: "success" }); return null; };
-  return <div onClick={leave}>{n.toasts}<NotificationCenter events={n.waiting} /></div>;
+  const leave = async () => { const a = await n.ask({ text: "Leave with unsaved changes?", choices: [{ value: "stay", label: "Stay" }, { value: "leave", label: "Leave" }], suggested: "stay" }); if (a.asked) return a.value; const d = await n.ask({ text: "Delete design garden?", choices: [{ value: "cancel", label: "Cancel" }, { value: "delete", label: "Delete" }] }, { remember: "Remember my answer", name: "garden", cancel: "cancel", what: "Deletes the design garden and its 12 views." }); if (d.asked && d.remember) return d.value; void n.notify({ text: "Saved", meaning: "success" }); void n.notify({ text: "Arranged 6 boxes", meaning: "success" }, { actions: [{ label: "Undo", onClick: () => {} }, { label: "Keep" }] }); return null; };
+  const refusedAsk = async () => { const a = await n.ask({ text: "Pick one", choices: [{ value: "a", label: "A" }] }); if (!a.asked) { const code: string | undefined = a.code; const status: number | undefined = a.status; return [code, status]; } return a.value; };
+  const mine = (traceparent: string) => n.asking.some((t: string) => traceparent.includes(t));
+  return <div onClick={leave} onDoubleClick={refusedAsk} onContextMenu={() => mine("")}>{n.toasts}<NotificationCenter events={n.waiting} /></div>;
+}
+
+export function NoticeAnswerPage() {
+  const n = useNotices({ answers: true, events: [], url: null });
+  const undo = async () => { const shown = await n.notify({ text: "Arranged 6 boxes", meaning: "success" }); const trace: string | undefined = shown?.traceparent; const id: string | undefined = shown && shown.id; return [trace, id]; };
+  const refused = () => n.notify({ text: "Saved the board", meaning: "success" }).catch((err: NoticeRefusal) => { const code: string | undefined = err.code; const status: number = err.status; return [code, status, err.message]; });
+  return <div onClick={undo} onDoubleClick={refused}>{n.toasts}</div>;
 }
