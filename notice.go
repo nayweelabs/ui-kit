@@ -51,8 +51,12 @@ type NoticeFact struct {
 
 var noticeWords = map[string]string{"question": "Question", "success": "Success", "info": "Info", "warning": "Warning", "error": "Error"}
 
-// Look is the meaning the notice is drawn as: its own when the kit has a look for it, else the meaning it was shown as when the kit has a look for that, else warning.
+// Look is the meaning the notice is drawn as: its own when the kit has a look for it, else the meaning it was shown as when the kit has a look for that, else warning;
+// "" for a notice with no Meaning, which keeps its tone look, as React's Notice does.
 func (n Notice) Look() string {
+	if n.Meaning == "" {
+		return ""
+	}
 	if _, ok := noticeWords[n.Meaning]; ok {
 		return n.Meaning
 	}

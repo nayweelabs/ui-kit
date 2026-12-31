@@ -751,7 +751,7 @@ func TestNoticeFactsShowTheTraceIdOfTheTraceparent(t *testing.T) {
 	}
 }
 
-// A word the kit has no look for is drawn as ShownAs when the kit has a look for that, else as a warning; the sender's word stays in Facts; react/notice.test.js asserts the same.
+// A word the kit has no look for is drawn as ShownAs when the kit has a look for that, else as a warning, and a notice with no Meaning has no look; the sender's word stays in Facts; react/notice.test.js asserts the same.
 func TestNoticeLookAndFactsFollowShownAs(t *testing.T) {
 	for _, c := range []struct {
 		n     kit.Notice
@@ -762,7 +762,8 @@ func TestNoticeLookAndFactsFollowShownAs(t *testing.T) {
 		{kit.Notice{Meaning: "celebration", ShownAs: "party"}, "warning", []kit.NoticeFact{{Label: "Meaning", Value: "celebration"}}},
 		{kit.Notice{Meaning: "celebration"}, "warning", []kit.NoticeFact{{Label: "Meaning", Value: "celebration"}}},
 		{kit.Notice{Meaning: "success", ShownAs: "error"}, "success", nil},
-		{kit.Notice{ShownAs: "error"}, "error", nil},
+		{kit.Notice{ShownAs: "error"}, "", nil},
+		{kit.Notice{Tone: "warn"}, "", nil},
 	} {
 		if got := c.n.Look(); got != c.look {
 			t.Errorf("%+v Look() = %q, want %q", c.n, got, c.look)
