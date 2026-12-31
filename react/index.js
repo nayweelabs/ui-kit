@@ -147,13 +147,20 @@ function Toast({ event, actions = [], onLeave }) {
   const s = own && actions.length ? Math.max(own, actionSeconds) : own;
   // The time holds while the pointer is on the toast or focus is in it, and starts again when both leave (WCAG 2.2.1).
   const held = hover || focus;
+  // Actions that arrive or go after the toast is drawn start its time again in full, also when they leave its length as it was.
+  const acted = actions.length > 0;
   useEffect(() => {
     if (!s || held) return undefined;
     const timer = setTimeout(leave, s * 1000);
     return () => clearTimeout(timer);
-  }, [event.id, s, held]);
+  }, [event.id, s, held, acted]);
+  // back is the element that had the focus before it came into the toast; a toast that goes with the focus in it (an action or Close) gives it back, if it is still in the page.
+  const back = useRef(null);
+  const inside = useRef(false);
+  useLayoutEffect(() => () => { if (inside.current && back.current && back.current.isConnected) back.current.focus(); }, []);
   return h("div", { className: "ui-toast", onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false),
-    onFocus: () => setFocus(true), onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocus(false); } },
+    onFocus: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) back.current = e.relatedTarget; inside.current = true; setFocus(true); },
+    onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) { inside.current = false; setFocus(false); } } },
   h(Notice, shownNotice(event, { actions: actions.map((a) => ({ ...a, onClick: (ev) => { try { if (a.onClick) a.onClick(ev); } finally { leave(); } } })),
     onClose: event[noClose] ? undefined : leave, live: noticeLook(event.data.meaning, event.data.shownAs) === "error" })));
 }
@@ -201,7 +208,8 @@ const lasted = (ms) => {
 };
 
 // Asked draws a page question the server asked (mankit/v5 notice.asked) as the kit's dialog at its place, one button per choice in the order given, and under them its details,
-// type, reason, detail, places and trace id, in the closed Technical details a Notice has, so the dialog's focus lands on a choice (with no name box, the suggested choice unless it is danger, else the cancel choice, else the first that is not danger); Escape closes it with no choice.
+// type, reason, detail, places and trace id, in the closed Technical details a Notice has, so the dialog's focus lands on a choice (with no name box, the suggested choice unless it is danger, else the cancel choice unless it is danger, else the first that is not danger;
+// a question with no choices, or only danger ones, opens on its title); Escape closes it with no choice.
 // page is ask()'s page-side options: name puts "Type <name> to go ahead" above the choices, where it takes the focus, and keeps every choice but cancel off until it matches
 // (with no cancel among the choices, only Escape closes it before then);
 // remember puts a box with that label under the choices, and onPick gets whether it was ticked; what is the exact change, a line under the question.
@@ -232,19 +240,25 @@ function Asked({ id, event, page = {}, variants = Object.create(null), suggested
     window.addEventListener("keyup", hold, true);
     return () => { window.removeEventListener("keypress", hold, true); window.removeEventListener("keyup", hold, true); };
   }, []);
-  // With no name box the dialog opens on the suggested choice if one is named and is not danger, else on the cancel choice if one is given, else the first choice that is not danger,
-  // else on the dialog itself (every choice is danger),
-  // so one fresh Enter never lands on a danger choice and Tab still reaches the choices; it is set here and not left to the browser's own first focus.
-  // With a name box the browser's focus, the name box, stays.
+  // With no name box the dialog opens on the suggested choice if one is named and is not danger, else on the cancel choice if one is given and is not danger,
+  // else the first choice that is not danger, else on its title (no choices, or every choice is danger), never on the dialog itself, which takes no tabIndex;
+  // so one fresh Enter never lands on a danger choice and Tab still reaches the choices. With a name box it opens on the name box. It is set here, not left to the browser's first focus.
   const box = useRef(null);
   const modal = useModal(true, () => onPick(null, false));
   useLayoutEffect(() => {
-    if (page.name || !box.current) return;
-    const at = sug >= 0 && variants[suggested] !== "danger" ? sug : choices.findIndex((c) => c.value === page.cancel);
-    const i = at >= 0 ? at : choices.findIndex((c) => variants[c.value] !== "danger");
-    const b = i >= 0 ? box.current.querySelector(`.ui-dialog-acts [data-choice="${i}"]`) : null;
-    (b || box.current).focus();
+    if (!box.current) return;
+    if (page.name) { box.current.querySelector(".ui-field input").focus(); return; }
+    const safe = (c) => variants[c.value] !== "danger";
+    const at = sug >= 0 && safe(choices[sug]) ? sug : choices.findIndex((c) => c.value === page.cancel && safe(c));
+    const i = at >= 0 ? at : choices.findIndex(safe);
+    box.current.querySelector(i >= 0 ? `.ui-dialog-acts [data-choice="${i}"]` : ".ui-dialog-title").focus();
   }, []);
+  // Asked closes its dialog before it goes, so the browser gives the focus back to where it was; its close event is let go first, so the close answers nothing.
+  useLayoutEffect(() => {
+    const el = box.current;
+    return () => { if (el && el.open && el.close) { el.onclose = null; el.close(); } };
+  }, []);
+  // A browser presses a focused button on Space's keyup unless that keyup's default is prevented, so stopping it here is what keeps the Space from before the dialog from answering.
   const guardUp = (e) => {
     if (e.key !== " ") return;
     if (!spaceHere.current) { e.preventDefault(); e.stopPropagation(); }
@@ -262,9 +276,9 @@ function Asked({ id, event, page = {}, variants = Object.create(null), suggested
     if (named && choices[go]) onPick(choices[go].value, ticked);
   };
   return h("dialog", { className: "ui-dialog", id, "data-place": d.place, "aria-labelledby": id + "-title",
-    "aria-describedby": page.what ? id + "-what" : undefined, tabIndex: -1, ref: (el) => { box.current = el; modal(el); }, onKeyDownCapture: guard, onKeyUpCapture: guardUp, onKeyDown: keys },
+    "aria-describedby": page.what ? id + "-what" : undefined, ref: (el) => { box.current = el; modal(el); }, onKeyDownCapture: guard, onKeyUpCapture: guardUp, onKeyDown: keys },
     h("div", null,
-      h("h2", { className: "ui-dialog-title", id: id + "-title" }, d.text),
+      h("h2", { className: "ui-dialog-title", id: id + "-title", tabIndex: -1 }, d.text),
       page.what ? h("p", { className: "ui-dialog-text", id: id + "-what" }, page.what) : null,
       page.name ? h("div", { className: "ui-field" }, h("label", { htmlFor: id + "-name" }, "Type ", h("code", null, page.name), " to go ahead"),
         h("div", { className: "ui-input" }, h("input", { id: id + "-name", value: typed, onChange: (e) => setTyped(e.target.value), onKeyDown: enter, autoComplete: "off", spellCheck: false, autoCapitalize: "off" }))) : null,
@@ -456,6 +470,7 @@ export function useNotices({ answers, events = [], onLeave, name = "app", url = 
 
   // notify resolves with the notice.shown the module answers, or with nothing when nothing was sent: no url, the page went away (before or since the call), or an answer with none.
   const notify = (notice, { actions } = {}) => new Promise((resolve, reject) => {
+    // !url is none, null or "": the default /api/notices stands in only for a url left out, so "" is none here and in ask(), not the default.
     if (!url || gone.current) { resolve(undefined); return; }
     const trace = newTrace();
     if (actions && actions.length) {
