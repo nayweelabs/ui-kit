@@ -182,7 +182,7 @@ test("a new rule starts empty; Create sends POST /api/rules, and after it the fo
   const rule = answers.created.body.data.rule;
   assert.deepEqual(changes(sent).map(([method, url]) => method + " " + url), ["POST /api/rules", "POST /api/rules?confirm=rule-make-q-0001"]);
   assert.deepEqual(changes(sent).map(([, , body]) => Object.keys(body)), [["text"], ["text"]], "the body is { text } alone");
-  assert.deepEqual(sentRule(sent), rule);
+  assert.deepEqual(sentRule(sent), { ...rule, apiVersion: "naywee/rule-kit/rule/v2" }, "a new rule is written as rule/v2, so its tell may say what it means");
   assert.deepEqual(saved, [answers.created.body.data]);
   assert.equal(m.box.querySelector("h3").textContent, "tell-at-dusk");
   assert.equal(m.box.querySelector(".ui-rules-file").textContent, "rules/tell-at-dusk.json");
@@ -600,4 +600,44 @@ test("the Changed line says what an empty or a non-text value was: empty, or as 
   assert.equal(n.box.querySelector(".ui-rule-form-changed").textContent, "Changed: the description (was empty).");
   delete answers["rule no description"];
   n.done();
+});
+
+// asRule makes water-ferns a rule/v2 whose tell says what it means, and has GET /api/rules/water-ferns answer it as "rule v2". The made-up answers hold rule/v1 rules,
+// the form rule-kit/v1's answer schemas fix at this kit's contracts, so this rule is made here and not kept in testdata.
+function asRule(as) {
+  const rule = structuredClone(shown);
+  rule.apiVersion = "naywee/rule-kit/rule/v2";
+  rule.spec.then[1].notify.as = as;
+  const a = structuredClone(answers.rule);
+  a.body.data.rule = rule;
+  a.body.data.text = stringify(rule);
+  answers["rule v2"] = a;
+  return rule;
+}
+const notes = (box) => [...box.querySelectorAll(".ui-rule-form-note")].map((p) => p.textContent);
+
+test("a tell that says what it means notes it is on the YAML tab, and a tell that does not has no such note", async () => {
+  asRule("warning");
+  routes({ "GET /api/rule-menu": "menu", "GET /api/rules/water-ferns": "rule v2" });
+  const m = await mount(h(RuleForm, { rule: "water-ferns" }));
+  assert.ok(notes(m.box).includes("What it means is on the YAML tab."));
+  m.done();
+  routes(reads);
+  const n = await mount(h(RuleForm, { rule: "water-ferns" }));
+  assert.ok(!notes(n.box).includes("What it means is on the YAML tab."), "a rule/v1 tell has no as");
+  n.done();
+});
+
+test("the form's Save of a rule/v2 keeps its version and what its tell means", async () => {
+  const rule = asRule("warning");
+  const sent = routes({ "GET /api/rule-menu": "menu", "GET /api/rules/water-ferns": "rule v2", "PUT /api/rules/water-ferns": (url) => (url.includes("confirm=") ? "edited" : "edit question") });
+  const m = await mount(h(RuleForm, { rule: "water-ferns" }));
+  await type(m.box.querySelector("#rule-act-1-text"), "Bed 3 was watered: check it now");
+  await submit(form(m.box));
+  await yes(m.box, "Save the rule");
+  const want = structuredClone(rule);
+  want.spec.then[1].notify.text = "Bed 3 was watered: check it now";
+  assert.deepEqual(sentRule(sent), want);
+  assert.equal(sentRule(sent).spec.then[1].notify.as, "warning");
+  m.done();
 });

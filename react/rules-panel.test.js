@@ -283,3 +283,17 @@ test("Run log always asks ?order=newest with the limit, never a limit alone, and
   assert.equal(m.box.querySelectorAll(".ui-rules-run").length, 2);
   m.done();
 });
+
+test("a rule/v2's tell that says what it means shows it on the rule's page: Tell owner as warning, while a tell without as shows none", async () => {
+  const a = structuredClone(answers.rule);
+  a.body.data.rule.apiVersion = "naywee/rule-kit/rule/v2";
+  a.body.data.rule.spec.then[1].notify.as = "warning";
+  answers["rule v2"] = a; // the made-up answers hold rule/v1, the form rule-kit/v1's answer schemas fix at this kit's contracts, so this rule is made here
+  routes({ ...lists, "GET /api/rules/water-ferns": "rule v2", "GET /api/rule-log?rule=water-ferns&order=newest&limit=1": "no runs" });
+  const m = await mount(h(RulesPanel, {}));
+  await click([...m.box.querySelectorAll(".ui-rules-id")].find((b) => b.textContent === "water-ferns"));
+  const then = [...m.box.querySelectorAll(".ui-rules-does dd")].at(-1);
+  assert.equal(then.textContent, "Run garden water bed-3Tell owner as warning: Bed 3 was watered");
+  assert.equal([...then.querySelectorAll("code")].at(-1).textContent, "warning");
+  m.done();
+});
