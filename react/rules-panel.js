@@ -1,4 +1,4 @@
-// RulesPanel is a machine's rules, as rule-kit's routes answer them in contracts rule-kit/v1, each rule a rule-kit rule/v2: the rule list with each refused rule file, one rule's page, Test with an event and the run log.
+// RulesPanel is a machine's rules, as rule-kit's routes answer them in contracts rule-kit (v2 for the answers that carry a rule, v1 for the rest), each rule a rule-kit rule/v2: the rule list with each refused rule file, one rule's page, Test with an event and the run log.
 // Its own module, exported by index.js. It draws with the kit's parts from index.js, which imports this file back: only function declarations are taken, and only while drawing, so the cycle is safe.
 import { createElement as h, Fragment, useEffect, useState } from "react";
 import { Button, problemOf, said, useGate } from "./parts.js";

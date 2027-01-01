@@ -2,16 +2,16 @@
  "about": "Made-up answers of rule-kit's routes (contracts rule-kit/v1), by name: status and body, and the Questions serve's gate asks before rule test, create, edit and delete (question/v2). react/rules-panel.test.js and react/rule-form.test.js mock the routes with them, and contracttest holds each body to its schema. requests are bodies the page sends, by name, which the tests check a sent body against and contracttest holds to its schema too.",
  "answers": {
   "rules": {
-   "schema": "rule-kit/v1/rule-list.schema.json",
+   "schema": "rule-kit/v2/rule-list.schema.json",
    "status": 200,
    "body": {
-    "apiVersion": "naywee/rule-kit/app/v1",
+    "apiVersion": "naywee/rule-kit/app/v2",
     "kind": "RuleList",
     "source": {
      "name": "garden",
      "app": "example",
      "version": "1.0.0",
-     "contract": "v1"
+     "contract": "v2"
     },
     "data": {
      "rows": [
@@ -96,16 +96,16 @@
    }
   },
   "rules found": {
-   "schema": "rule-kit/v1/rule-list.schema.json",
+   "schema": "rule-kit/v2/rule-list.schema.json",
    "status": 200,
    "body": {
-    "apiVersion": "naywee/rule-kit/app/v1",
+    "apiVersion": "naywee/rule-kit/app/v2",
     "kind": "RuleList",
     "source": {
      "name": "garden",
      "app": "example",
      "version": "1.0.0",
-     "contract": "v1"
+     "contract": "v2"
     },
     "data": {
      "rows": [
@@ -162,16 +162,16 @@
    }
   },
   "no rules": {
-   "schema": "rule-kit/v1/rule-list.schema.json",
+   "schema": "rule-kit/v2/rule-list.schema.json",
    "status": 200,
    "body": {
-    "apiVersion": "naywee/rule-kit/app/v1",
+    "apiVersion": "naywee/rule-kit/app/v2",
     "kind": "RuleList",
     "source": {
      "name": "garden",
      "app": "example",
      "version": "1.0.0",
-     "contract": "v1"
+     "contract": "v2"
     },
     "data": {
      "rows": [],
@@ -240,16 +240,16 @@
    }
   },
   "rule": {
-   "schema": "rule-kit/v1/rule-show.schema.json",
+   "schema": "rule-kit/v2/rule-show.schema.json",
    "status": 200,
    "body": {
-    "apiVersion": "naywee/rule-kit/app/v1",
+    "apiVersion": "naywee/rule-kit/app/v2",
     "kind": "RuleShow",
     "source": {
      "name": "garden",
      "app": "example",
      "version": "1.0.0",
-     "contract": "v1"
+     "contract": "v2"
     },
     "data": {
      "rule": {
@@ -687,16 +687,16 @@
    }
   },
   "edited": {
-   "schema": "rule-kit/v1/rule-saved.schema.json",
+   "schema": "rule-kit/v2/rule-saved.schema.json",
    "status": 200,
    "body": {
-    "apiVersion": "naywee/rule-kit/app/v1",
+    "apiVersion": "naywee/rule-kit/app/v2",
     "kind": "RuleSaved",
     "source": {
      "name": "garden",
      "app": "example",
      "version": "1.0.0",
-     "contract": "v1"
+     "contract": "v2"
     },
     "data": {
      "rule": {
@@ -741,17 +741,17 @@
    }
   },
   "created": {
-   "schema": "rule-kit/v1/rule-saved.schema.json",
+   "schema": "rule-kit/v2/rule-saved.schema.json",
    "status": 201,
    "statusText": "Created",
    "body": {
-    "apiVersion": "naywee/rule-kit/app/v1",
+    "apiVersion": "naywee/rule-kit/app/v2",
     "kind": "RuleSaved",
     "source": {
      "name": "garden",
      "app": "example",
      "version": "1.0.0",
-     "contract": "v1"
+     "contract": "v2"
     },
     "data": {
      "rule": {

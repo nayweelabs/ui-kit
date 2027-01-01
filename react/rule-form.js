@@ -1,4 +1,4 @@
-// RuleForm is one rule, made or changed in a form or as YAML, both on the same rule, over rule-kit's routes (contracts rule-kit/v1), each rule a rule-kit rule/v2: GET /api/rules/{id} reads it, GET /api/rule-menu gives the lists,
+// RuleForm is one rule, made or changed in a form or as YAML, both on the same rule, over rule-kit's routes (contracts rule-kit: v2 for the answers that carry a rule, v1 for the rest and for the save it sends), each rule a rule-kit rule/v2: GET /api/rules/{id} reads it, GET /api/rule-menu gives the lists,
 // POST /api/rules and PUT /api/rules/{id} save it and DELETE /api/rules/{id} deletes it, each through serve's gate. What a rule may hold is the rule schema's and the menu's; rule-kit checks it and refuses what is wrong.
 // Its own module, exported by index.js. Like RulesPanel it draws with the kit's parts from index.js, which imports this file back: only function declarations are taken, and only while drawing (card 20261224-cdc3 ends the loop).
 import { createElement as h, Fragment, useEffect, useState } from "react";
