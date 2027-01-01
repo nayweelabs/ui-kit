@@ -13,7 +13,9 @@ const { createElement: h, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { RulesPanel } = await import("./index.js");
 
-const answers = JSON.parse(readFileSync(new URL("../testdata/rules-answers.json", import.meta.url), "utf8")).answers;
+// testdataOnly refuses a run answer a test makes itself: every run answer comes from testdata, which contracttest holds to rule-kit/v1 rule-run-list.schema.json.
+const testdataOnly = (all) => new Proxy(all, { set(t, k, v) { if (String(v?.schema).startsWith("rule-kit/v1/rule-run")) throw new Error(`run answer ${String(k)} is made in a test: put it in testdata/rules-answers.json`); t[k] = v; return true; } });
+const answers = testdataOnly(JSON.parse(readFileSync(new URL("../testdata/rules-answers.json", import.meta.url), "utf8")).answers);
 const answer = (name) => { const a = answers[name]; return [a.status, a.body, a.statusText]; };
 
 async function mount(el) {
@@ -284,20 +286,24 @@ test("Run log always asks ?order=newest with the limit, never a limit alone, and
   m.done();
 });
 
-test("a rule/v2's tell that says what it means shows it on the rule's page and in its last run: Tell owner as warning", async () => {
+test("a rule/v2's tell that says what it means shows it on the rule's page, and its last run, whose tell holds no as, says only who and what: Tell owner as warning", async () => {
   const a = structuredClone(answers.rule);
   a.body.data.rule.spec.then[1].notify.as = "warning";
-  const log = structuredClone(answers["rule log"]);
-  log.body.data[0].spec.actions[1].notify.as = "warning";
-  // the made-up answers' tells say no as, so this rule and its run are made here
+  // the made-up answers' tells say no as, so this rule is made here; its run is testdata's, as a run's tell holds only to and text (rule-kit/v1 rule-run)
   answers["rule with as"] = a;
-  answers["rule log with as"] = log;
-  routes({ ...lists, "GET /api/rules/water-ferns": "rule with as", "GET /api/rule-log?rule=water-ferns&order=newest&limit=1": "rule log with as" });
+  routes({ ...lists, "GET /api/rules/water-ferns": "rule with as", "GET /api/rule-log?rule=water-ferns&order=newest&limit=1": "rule log" });
   const m = await mount(h(RulesPanel, {}));
   await click([...m.box.querySelectorAll(".ui-rules-id")].find((b) => b.textContent === "water-ferns"));
   const then = [...m.box.querySelectorAll(".ui-rules-does dd")].at(-1);
   assert.equal(then.textContent, "Run garden water bed-3Tell owner as warning: Bed 3 was watered");
   assert.equal([...then.querySelectorAll("code")].at(-1).textContent, "warning");
-  assert.deepEqual([...m.box.querySelectorAll(".ui-rules-last .ui-rules-acts li")].map((li) => li.textContent), ["dry Run garden water bed-3", "failed Tell owner as warning: Bed 3 was watered notify_off"]);
+  assert.deepEqual([...m.box.querySelectorAll(".ui-rules-last .ui-rules-acts li")].map((li) => li.textContent), ["dry Run garden water bed-3", "failed Tell owner: Bed 3 was watered notify_off"]);
   m.done();
+});
+
+test("a test cannot make a run answer itself, so every run it routes is one contracttest holds to rule-run-list.schema.json", () => {
+  const log = structuredClone(answers["rule log"]);
+  log.body.data[0].spec.actions[1].notify.as = "warning";
+  assert.throws(() => { answers["rule log made here"] = log; }, /run answer rule log made here is made in a test/);
+  assert.equal(answers["rule log made here"], undefined);
 });

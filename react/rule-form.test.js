@@ -14,7 +14,11 @@ const { createRoot } = await import("react-dom/client");
 const { parse, stringify } = await import("yaml");
 const { RuleForm } = await import("./index.js");
 
-const { answers, requests } = JSON.parse(readFileSync(new URL("../testdata/rules-answers.json", import.meta.url), "utf8"));
+// testdataOnly refuses a run answer a test makes itself: every run answer comes from testdata, which contracttest holds to rule-kit/v1 rule-run-list.schema.json.
+const testdataOnly = (all) => new Proxy(all, { set(t, k, v) { if (String(v?.schema).startsWith("rule-kit/v1/rule-run")) throw new Error(`run answer ${String(k)} is made in a test: put it in testdata/rules-answers.json`); t[k] = v; return true; } });
+const read = JSON.parse(readFileSync(new URL("../testdata/rules-answers.json", import.meta.url), "utf8"));
+const answers = testdataOnly(read.answers);
+const { requests } = read;
 const answer = (name) => { const a = answers[name]; return [a.status, a.body, a.statusText]; };
 const shown = answers.rule.body.data.rule;
 const shownText = answers.rule.body.data.text;

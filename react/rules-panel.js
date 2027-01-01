@@ -48,7 +48,8 @@ function useRead(url, kind) {
 // resultTone is the colour of an action's result: ok good, failed bad, dry (rule test: it would run) info, skipped none.
 const resultTone = { ok: "good", failed: "bad", dry: "info" };
 
-// What is one action of a rule's then, or of a run, as written: run its program with its arguments, send an event of its type, or tell someone its text, with what it means (as) when the rule says.
+// What is one action of a rule's then, or of a run, as written: run its program with its arguments, send an event of its type, or tell someone its text, with what it means (as) when the rule says;
+// a run's tell holds only to and text (rule-kit/v1 rule-run), so only a rule's then shows an as.
 function What({ action: a }) {
   if (a.run) return h(Fragment, null, "Run ", h("code", null, [a.run.program, ...(a.run.args || [])].join(" ")));
   if (a.event) return h(Fragment, null, "Send ", h("code", null, a.event.type));
