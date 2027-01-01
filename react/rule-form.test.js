@@ -1,5 +1,5 @@
 // Tests RuleForm in a browser-like DOM (jsdom): what it reads from rule-kit's routes, the lists the menu gives, and what it sends through serve's gate to save and delete a rule, for each answer.
-// The answers are testdata/rules-answers.json's, made up, which contracttest holds to the rule-kit/v1 schemas and the Questions to question/v2's.
+// The answers are testdata/rules-answers.json's, made up, which contracttest holds to the rule-kit schemas (v2 for a rule list, show or saved, v1 for the rest) and the Questions to question/v2's.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

@@ -1,5 +1,5 @@
 // Tests RulesPanel in a browser-like DOM (jsdom): what it asks rule-kit's routes, what it sends to rule test through serve's gate, and what it shows for each answer.
-// The answers are testdata/rules-answers.json's, made up, which contracttest holds to the rule-kit/v1 schemas and the Question to question/v2's.
+// The answers are testdata/rules-answers.json's, made up, which contracttest holds to the rule-kit schemas (v2 for a rule list, show or saved, v1 for the rest) and the Question to question/v2's.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

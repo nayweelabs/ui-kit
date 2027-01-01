@@ -9,8 +9,8 @@ import (
 	"go.naywee.com/contracts/v2"
 )
 
-// The answers RulesPanel's and RuleForm's tests mock (testdata/rules-answers.json) are answers rule-kit/v1 takes (its rules rule/v2, as its answer schemas hold them), and the Questions serve's gate asks before rule test, create, edit and delete question/v2's, each held to its schema;
-// its requests, the bodies RuleForm's tests check a sent body against, are rule-kit/v1's too.
+// The answers RulesPanel's and RuleForm's tests mock (testdata/rules-answers.json) are answers rule-kit gives: RuleList, RuleShow and RuleSaved in rule-kit/v2, carrying rule/v2, the others in rule-kit/v1, and the Questions serve's gate asks before rule test, create, edit and delete question/v2's, each held to its schema;
+// its requests, the bodies RuleForm's tests check a sent body against, are rule-kit/v1's.
 func TestRuleAnswersAreRuleKitAnswers(t *testing.T) {
 	raw, err := os.ReadFile("../testdata/rules-answers.json")
 	if err != nil {
@@ -31,8 +31,8 @@ func TestRuleAnswersAreRuleKitAnswers(t *testing.T) {
 		t.Fatal("testdata/rules-answers.json has no answers")
 	}
 	for name, a := range doc.Answers {
-		if !strings.HasPrefix(a.Schema, "rule-kit/v1/") && a.Schema != "question/v2/question.schema.json" {
-			t.Errorf("answer %s: schema %q is neither a rule-kit/v1 one nor question/v2's", name, a.Schema)
+		if !ruleKitAnswer(a.Schema) && a.Schema != "question/v2/question.schema.json" {
+			t.Errorf("answer %s: schema %q is neither a rule-kit one (v2 for a rule list, show or saved, else v1) nor question/v2's", name, a.Schema)
 			continue
 		}
 		if err := contracts.Validate(a.Schema, a.Body); err != nil {
@@ -48,4 +48,15 @@ func TestRuleAnswersAreRuleKitAnswers(t *testing.T) {
 			t.Errorf("request %s breaks %s: %v", name, r.Schema, err)
 		}
 	}
+}
+
+// ruleKitAnswer is whether schema is one rule-kit answers in: rule-kit/v2 for the answers that carry a rule (RuleList, RuleShow, RuleSaved), rule-kit/v1 for every other.
+func ruleKitAnswer(schema string) bool {
+	switch schema {
+	case "rule-kit/v2/rule-list.schema.json", "rule-kit/v2/rule-show.schema.json", "rule-kit/v2/rule-saved.schema.json":
+		return true
+	case "rule-kit/v1/rule-list.schema.json", "rule-kit/v1/rule-show.schema.json", "rule-kit/v1/rule-saved.schema.json":
+		return false
+	}
+	return strings.HasPrefix(schema, "rule-kit/v1/")
 }
