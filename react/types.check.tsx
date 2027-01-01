@@ -1,5 +1,5 @@
 // Compiles only if the types in index.d.ts fit the way an app uses the wrappers.
-import { Shell, Section, PrList, Products, Pill, Count, Field, Dialog, ConfirmForm, ConfirmSettings, resolveConfirm, Locations, License, LicenseAdd, ConfigEditor, YamlEditor, EventsConsole, Notice, Toasts, NotificationCenter, useNotices, LicenseFeatures, Light, type PR, type Product, type NoticeRefusal } from "./index";
+import { Shell, Section, PrList, Products, Pill, Count, Field, Dialog, ConfirmForm, ConfirmSettings, resolveConfirm, Locations, License, LicenseAdd, ConfigEditor, YamlEditor, EventsConsole, Notice, Toasts, NotificationCenter, useNotices, LicenseFeatures, Light, RulesPanel, RuleForm, type Rule, type RuleSaved, type RuleDeleted, type PR, type Product, type NoticeRefusal } from "./index";
 
 const prs: PR[] = [{ repo: "checkman", number: "5", title: "chore: close the accepted review cards", review: { tone: "accent", label: "your review" }, ci: { tone: "good", label: "CI passing" } }];
 const products: Product[] = [{ name: "hubman", href: "/p/hubman", focus: true, facts: [{ label: "Installed", tone: "good", num: { text: "v0.7.0" }, text: "current" }] }];
@@ -29,6 +29,10 @@ export const page = (
     <Toasts events={[{ id: "e1", time: "2026-12-18T09:14:05Z", traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", type: "shop.notice.shown", subject: "notice", data: { text: "Arranged 6 boxes", meaning: "success", kind: "toast" as const, place: "bottom-right", time: "10s" } }]} onLeave={(e) => void e.id} actions={{ "4bf92f3577b34da6a3ce929d0e0e4736": [{ label: "Undo", onClick: () => {} }] }} />
     <NotificationCenter events={[{ id: "e1", time: "2026-12-18T09:14:05Z", traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", type: "shop.notice.shown", subject: "notice", data: { text: "Arranged 6 boxes", meaning: "success", kind: "toast" as const, place: "bottom-right", time: "10s" } }]} empty={{ title: "Nothing yet." }} />
     <EventsConsole />
+    <RulesPanel />
+    <RuleForm />
+    <RuleForm id="edit" rule="water-ferns" schemas="/api/schemas" onSaved={(s: RuleSaved) => void s.file} onDeleted={(d: RuleDeleted) => void d.id} tryIt={(r: Rule) => void r.spec.then.length} />
+    <RulesPanel id="rules" on rulesSwitch={<Pill label="on" />} create={{ href: "/rules/new" }} formFor={(id) => ({ label: "Edit", href: "/rules/" + id })} yamlFor={(id) => (id ? { label: "YAML", onClick: () => {} } : undefined)} />
     <EventsConsole subjectAction={(row) => (row.subject === "garden" ? () => void row.raw : undefined)} />
     <EventsConsole subjectAction={(row) => ({ run: () => void row.raw, label: `Select ${row.subject} on the board` })} />
     <EventsConsole subjectAction={() => ({ run: () => {}, label: "Select Payments on the board", text: "Payments", title: "garden" })} sources={{ events: (on) => { on.open(); return () => {}; } }} />

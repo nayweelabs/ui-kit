@@ -1,4 +1,4 @@
-// Package contracttest holds the kit's answer types, the license and config file ones, in Go and in React, to the contracts schemas.
+// Package contracttest holds the kit's answer types, the license and config file ones, in Go and in React, to the contracts schemas, and the rule-kit answers the RulesPanel's tests mock.
 // It is a module of its own so that the kit's module never requires contracts and an app's module graph stays as it is (V-12).
 package contracttest
 
