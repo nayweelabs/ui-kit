@@ -1,5 +1,5 @@
 {
- "about": "Made-up answers of rule-kit's routes (contracts rule-kit/v1), by name: status and body, and the Questions serve's gate asks before rule test, create, edit and delete (question/v2). react/rules-panel.test.js and react/rule-form.test.js mock the routes with them, and contracttest holds each body to its schema. requests are bodies the page sends, by name, which the tests check a sent body against and contracttest holds to its schema too.",
+ "about": "Made-up answers of rule-kit's routes (contracts rule-kit: v2 for the answers that carry a rule, v1 for the rest), by name: status and body, and the Questions serve's gate asks before rule test, create, edit and delete (question/v2). react/rules-panel.test.js and react/rule-form.test.js mock the routes with them, and contracttest holds each body to its schema. requests are bodies the page sends, by name, which the tests check a sent body against and contracttest holds to its schema too.",
  "answers": {
   "rules": {
    "schema": "rule-kit/v2/rule-list.schema.json",
