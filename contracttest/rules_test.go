@@ -9,7 +9,7 @@ import (
 	"go.naywee.com/contracts/v2"
 )
 
-// The answers RulesPanel's and RuleForm's tests mock (testdata/rules-answers.json) are answers rule-kit/v1 takes, and the Questions serve's gate asks before rule test, create, edit and delete question/v2's, each held to its schema;
+// The answers RulesPanel's and RuleForm's tests mock (testdata/rules-answers.json) are answers rule-kit/v1 takes (its rules rule/v2, as its answer schemas hold them), and the Questions serve's gate asks before rule test, create, edit and delete question/v2's, each held to its schema;
 // its requests, the bodies RuleForm's tests check a sent body against, are rule-kit/v1's too.
 func TestRuleAnswersAreRuleKitAnswers(t *testing.T) {
 	raw, err := os.ReadFile("../testdata/rules-answers.json")

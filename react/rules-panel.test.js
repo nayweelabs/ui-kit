@@ -286,14 +286,13 @@ test("Run log always asks ?order=newest with the limit, never a limit alone, and
 
 test("a rule/v2's tell that says what it means shows it on the rule's page and in its last run: Tell owner as warning", async () => {
   const a = structuredClone(answers.rule);
-  a.body.data.rule.apiVersion = "naywee/rule-kit/rule/v2";
   a.body.data.rule.spec.then[1].notify.as = "warning";
   const log = structuredClone(answers["rule log"]);
   log.body.data[0].spec.actions[1].notify.as = "warning";
-  // the made-up answers hold rule/v1, the form rule-kit/v1's answer schemas fix at this kit's contracts, so this rule and its run are made here
-  answers["rule v2"] = a;
-  answers["rule log v2"] = log;
-  routes({ ...lists, "GET /api/rules/water-ferns": "rule v2", "GET /api/rule-log?rule=water-ferns&order=newest&limit=1": "rule log v2" });
+  // the made-up answers' tells say no as, so this rule and its run are made here
+  answers["rule with as"] = a;
+  answers["rule log with as"] = log;
+  routes({ ...lists, "GET /api/rules/water-ferns": "rule with as", "GET /api/rule-log?rule=water-ferns&order=newest&limit=1": "rule log with as" });
   const m = await mount(h(RulesPanel, {}));
   await click([...m.box.querySelectorAll(".ui-rules-id")].find((b) => b.textContent === "water-ferns"));
   const then = [...m.box.querySelectorAll(".ui-rules-does dd")].at(-1);
