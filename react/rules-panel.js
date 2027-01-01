@@ -67,7 +67,7 @@ function Runs({ runs }) {
 }
 
 // RuleList is GET /api/rules's rows, ?q= the search when one is typed, then each rule file GET /api/rule-check refuses, as a row of its own with its problem's detail;
-// while a search is typed the refused files are a Notice above the table instead, so a search that matches no rule still says so.
+// while a search is typed the refused files are a Notice above the table instead, so a search that matches no rule still says so. A check that fails with no file refused, such as one that cannot reach the server, is a Notice of its own.
 // Above the table is the answer's summary as rule-kit counts it: rules (matched of them while a search is typed), runs today and need a fix; each row shows when it last fired, or never.
 function RuleList({ q, search, open, formFor, yamlFor }) {
   const list = useRead(withQuery(ruleRoutes.rules, { q }), "RuleList");
@@ -75,7 +75,8 @@ function RuleList({ q, search, open, formFor, yamlFor }) {
   const toolbar = h(Toolbar, { key: q, search: { name: "q", value: q, label: "Search the rules", placeholder: "Search the rules" }, clear: q ? { onClick: () => search("") } : undefined,
     onSubmit: (data) => search(String(data.get("q") || "").trim()) });
   if (list && list.problem) return h(Fragment, null, toolbar, h(ErrorBox, { title: "Can’t read the rules.", cause: list.problem }));
-  const refused = check && check.problem ? (check.errors.length ? check.errors.map((p) => ({ error: p.detail || p.title || check.problem })) : [{ error: check.problem }]) : [];
+  const refused = check && check.problem ? check.errors.map((p) => ({ error: p.detail || p.title || check.problem })) : [];
+  const unchecked = check && check.problem && !check.errors.length ? h(Notice, { tone: "warn", title: "Can’t check the rule files", text: check.problem }) : null;
   const rows = ((list && list.data && list.data.rows) || []).map((row) => {
     const id = row.rule.metadata.id, spec = row.rule.spec;
     const opens = [formFor && formFor(id), yamlFor && yamlFor(id)].filter(Boolean);
@@ -92,7 +93,7 @@ function RuleList({ q, search, open, formFor, yamlFor }) {
   const summary = h("p", { className: "ui-rules-summary", role: "status", "aria-live": "polite" }, sum ? [q ? sum.matched + " of " + count(sum.rules, "rule", "rules") + " match" : count(sum.rules, "rule", "rules"),
     count(sum.runsToday, "run today", "runs today"), count(sum.needFix, "needs a fix", "need a fix")].join(" · ") : null);
   const apart = q && refused.length ? h(Notice, { tone: "warn", title: "Rule files the check refuses", text: refused.map((r) => r.error).join(" · ") }) : null;
-  return h(Fragment, null, toolbar, summary, apart, h(Table, { label: "Rules", loading: !list, columns: [{ label: "Rule" }, { label: "Event" }, { label: "Description" }, { label: "Runs", num: true }, { label: "Last fired" }, { label: "Open", hidden: true }],
+  return h(Fragment, null, toolbar, summary, unchecked, apart, h(Table, { label: "Rules", loading: !list, columns: [{ label: "Rule" }, { label: "Event" }, { label: "Description" }, { label: "Runs", num: true }, { label: "Last fired" }, { label: "Open", hidden: true }],
     rows: apart ? rows : [...rows, ...refused], empty: q ? { title: "No rule holds “" + q + "”" } : { title: "No rules yet", text: "A rule is a file in the config folder’s rules/." } }));
 }
 
@@ -153,7 +154,7 @@ function LogView({ rule, pick }) {
   const toolbar = h(Toolbar, { key: rule + ":" + ids.length, filters: [{ name: "rule", label: "Rule", active: !!rule, onChange: (e) => pick(e.target.value),
     options: [{ value: "", label: "All rules", selected: !rule }, ...ids.map((v) => ({ value: v, label: v, selected: v === rule }))] }], clear: rule ? { onClick: () => pick("") } : undefined });
   let body;
-  if (!got) body = h(Table, { loading: true });
+  if (!got) body = h(Table, { label: "Run log", loading: true });
   else if (got.problem) body = h(ErrorBox, { title: "Can’t read the run log.", cause: got.problem });
   else body = got.data.length ? h(Runs, { runs: got.data }) : h(Empty, { title: "No runs yet", text: rule ? "The rule " + rule + " has not run." : "A rule runs when an event it watches for comes in." });
   return h(Fragment, null, toolbar, h("p", { className: "ui-rules-note" }, "Shows the newest " + logLimit + " runs."), body);

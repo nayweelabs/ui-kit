@@ -717,17 +717,18 @@ export function Toolbar({ search, filters = [], clear, count, view, onView, prim
     primary ? h(Button, primary) : null);
 }
 
-// Tabs moves with the arrow keys, Home and End, as a tablist does: the tab reached gets focus and, when it is no link, is selected (onSelect). It stops the key there, so kit.js does not move the tabs again.
+// Tabs moves with the arrow keys, Home and End, as a tablist does, from the focused tab as kit.js does: the tab reached gets focus and, when it is no link, is selected (onSelect). It stops the key there, so kit.js does not move the tabs again.
 export function Tabs({ label, items = [], onSelect }) {
   const onKey = (e) => {
-    const at = Math.max(0, items.findIndex((t) => t.selected));
+    const tabs = Array.from(e.currentTarget.querySelectorAll("[role=tab]"));
+    const focused = tabs.indexOf(e.target.closest("[role=tab]"));
+    const at = focused >= 0 ? focused : Math.max(0, items.findIndex((t) => t.selected));
     const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: items.length - 1 }[e.key];
     if (to === undefined || !items.length) return;
     e.preventDefault();
     e.stopPropagation();
     const i = (to + items.length) % items.length;
-    const tab = e.currentTarget.querySelectorAll("[role=tab]")[i];
-    if (tab) tab.focus();
+    if (tabs[i]) tabs[i].focus();
     if (!items[i].href && onSelect) onSelect(items[i]);
   };
   return h("div", { className: "ui-tabs", role: "tablist", "aria-label": label, onKeyDown: onKey },

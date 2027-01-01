@@ -127,6 +127,16 @@ test("search sends what was typed as ?q= and shows rule-kit's answer; Clear read
   m.done();
 });
 
+test("a rule check that fails with no file refused is a Notice, not a refused file's row", async () => {
+  routes({ "GET /api/rules": "rules" });
+  const m = await mount(h(RulesPanel, {}));
+  assert.equal(m.box.querySelector("tbody [data-error]"), null);
+  assert.equal(m.box.querySelectorAll("tbody .ui-rules-id").length, 2);
+  const notice = m.box.querySelector(".ui-box[data-tone=warn]");
+  assert.equal(notice.querySelector(".ui-box-title").textContent, "Can’t check the rule files");
+  m.done();
+});
+
 test("while a search is typed, the refused files are a Notice above the table, so a search that matches no rule still says so", async () => {
   routes({ ...lists, "GET /api/rule-check": "check refused", "GET /api/rules?q=moss": "no rules" });
   const m = await mount(h(RulesPanel, {}));
