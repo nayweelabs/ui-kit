@@ -1,4 +1,4 @@
-// RulesPanel is a machine's rules, as rule-kit's routes answer them in contracts rule-kit/v1: the rule list with each refused rule file, one rule's page, Test with an event and the run log.
+// RulesPanel is a machine's rules, as rule-kit's routes answer them in contracts rule-kit/v1, each rule a rule-kit rule/v2: the rule list with each refused rule file, one rule's page, Test with an event and the run log.
 // Its own module, exported by index.js. It draws with the kit's parts from index.js, which imports this file back: only function declarations are taken, and only while drawing, so the cycle is safe.
 import { createElement as h, Fragment, useEffect, useState } from "react";
 import { Button, problemOf, said, useGate } from "./parts.js";
@@ -48,11 +48,11 @@ function useRead(url, kind) {
 // resultTone is the colour of an action's result: ok good, failed bad, dry (rule test: it would run) info, skipped none.
 const resultTone = { ok: "good", failed: "bad", dry: "info" };
 
-// What is one action of a rule's then, or of a run, as written: run its program with its arguments, send an event of its type, or tell someone its text.
+// What is one action of a rule's then, or of a run, as written: run its program with its arguments, send an event of its type, or tell someone its text, with what it means (as) when the rule says.
 function What({ action: a }) {
   if (a.run) return h(Fragment, null, "Run ", h("code", null, [a.run.program, ...(a.run.args || [])].join(" ")));
   if (a.event) return h(Fragment, null, "Send ", h("code", null, a.event.type));
-  if (a.notify) return h(Fragment, null, "Tell ", h("b", null, a.notify.to), ": ", a.notify.text);
+  if (a.notify) return h(Fragment, null, "Tell ", h("b", null, a.notify.to), a.notify.as ? h(Fragment, null, " as ", h("code", null, a.notify.as)) : null, ": ", a.notify.text);
   return null;
 }
 

@@ -1,4 +1,4 @@
-// RuleForm is one rule, made or changed in a form or as YAML, both on the same rule, over rule-kit's routes (contracts rule-kit/v1): GET /api/rules/{id} reads it, GET /api/rule-menu gives the lists,
+// RuleForm is one rule, made or changed in a form or as YAML, both on the same rule, over rule-kit's routes (contracts rule-kit/v1), each rule a rule-kit rule/v2: GET /api/rules/{id} reads it, GET /api/rule-menu gives the lists,
 // POST /api/rules and PUT /api/rules/{id} save it and DELETE /api/rules/{id} deletes it, each through serve's gate. What a rule may hold is the rule schema's and the menu's; rule-kit checks it and refuses what is wrong.
 // Its own module, exported by index.js. Like RulesPanel it draws with the kit's parts from index.js, which imports this file back: only function declarations are taken, and only while drawing (card 20261224-cdc3 ends the loop).
 import { createElement as h, Fragment, useEffect, useState } from "react";
@@ -8,8 +8,8 @@ import { YamlEditor } from "./yaml-editor.js";
 import { readRules, ruleRoutes } from "./rules-panel.js";
 import { ErrorBox, Notice, Skeleton, Tabs } from "./index.js";
 
-// fresh is a new rule as it starts: the apiVersion and kind rule-kit/v1's rule.schema.json fixes (their home) and its required fields empty, for the person to fill in.
-const fresh = () => ({ apiVersion: "naywee/rule-kit/rule/v1", kind: "Rule", metadata: { id: "" }, spec: { description: "", given: { source: "" }, when: { event: "" }, then: [] } });
+// fresh is a new rule as it starts: the apiVersion and kind rule-kit's rule/v2 schema fixes (their home), so a notify may write as, and its required fields empty, for the person to fill in.
+const fresh = () => ({ apiVersion: "naywee/rule-kit/rule/v2", kind: "Rule", metadata: { id: "" }, spec: { description: "", given: { source: "" }, when: { event: "" }, then: [] } });
 
 // partsOf is a GIVEN source's product and thing, as the rule schema writes it (/<product>/<thing>), so the form shows which menu it names; a source of another form has neither.
 const partsOf = (source) => {
@@ -143,7 +143,7 @@ function Conditions({ id, data, fields, set, focus, held, hold }) {
 const kinds = [["run", "Run", () => ({ run: { program: "" } })], ["event", "Send", () => ({ event: { type: "" } })], ["notify", "Tell", () => ({ notify: { to: "", text: "" } })]];
 
 // Action is one action of then: Run a command (the menu's commands, or Other…) with its arguments one by one, Send an event (the menu's events), or Tell a place (the menu's) a text.
-// What the form has no field for, a run's env or an event's data, is kept as it is and changed on the YAML tab.
+// What the form has no field for, a run's env, an event's data or a notify's as (what the note means), is kept as it is and changed on the YAML tab.
 // focus(id) is the form's: after an argument's Remove, + argument takes the focus.
 function Action({ id, n, action: a, menu, set, remove, up, focus }) {
   const kind = kinds.find(([k]) => a[k]) || kinds[0];
@@ -169,7 +169,8 @@ function Action({ id, n, action: a, menu, set, remove, up, focus }) {
   } else if (a.notify) {
     body = h(Fragment, null,
       h(Pick, { id: id + "-to", label: "To", value: a.notify.to, options: menu.notifyTo.map((p) => ({ value: p.to, label: p.name })), onChange: (v) => set({ notify: { ...a.notify, to: v } }) }),
-      h(Text, { id: id + "-text", label: "Text", value: a.notify.text, onChange: (v) => set({ notify: { ...a.notify, text: v } }) }));
+      h(Text, { id: id + "-text", label: "Text", value: a.notify.text, onChange: (v) => set({ notify: { ...a.notify, text: v } }) }),
+      a.notify.as ? h("p", { className: "ui-rule-form-note" }, "What it means is on the YAML tab.") : null);
   }
   return h("li", { className: "ui-rule-form-act" },
     h("div", { className: "ui-rule-form-act-head" }, h("b", null, n + ". " + kind[1]),
@@ -190,7 +191,7 @@ const was = (v) => {
   return " (was “" + (t.length > 40 ? t.slice(0, 39) + "…" : t) + "”)";
 };
 // words are the form's words for an action's fields, as the Changed line names them.
-const words = { program: "command", args: "arguments", env: "environment", type: "event", data: "data", to: "place", text: "text" };
+const words = { program: "command", args: "arguments", env: "environment", type: "event", data: "data", to: "place", text: "text", as: "meaning" };
 // changed is the Changed line's parts: what the rule now differs in from the rule before, in the form's words, such as "the text of action 2 (was …)". Display only: it compares, it checks nothing.
 function changed(before, now) {
   if (same(before, now)) return [];
