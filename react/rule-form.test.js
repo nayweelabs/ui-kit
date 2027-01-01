@@ -602,11 +602,9 @@ test("the Changed line says what an empty or a non-text value was: empty, or as 
   n.done();
 });
 
-// asRule makes water-ferns a rule/v2 whose tell says what it means, and has GET /api/rules/water-ferns answer it as "rule v2". The made-up answers hold rule/v1 rules,
-// the form rule-kit/v1's answer schemas fix at this kit's contracts, so this rule is made here and not kept in testdata.
+// asRule makes water-ferns a rule whose tell says what it means, and has GET /api/rules/water-ferns answer it as "rule v2".
 function asRule(as) {
   const rule = structuredClone(shown);
-  rule.apiVersion = "naywee/rule-kit/rule/v2";
   rule.spec.then[1].notify.as = as;
   const a = structuredClone(answers.rule);
   a.body.data.rule = rule;
@@ -624,7 +622,7 @@ test("a tell that says what it means notes it is on the YAML tab, and a tell tha
   m.done();
   routes(reads);
   const n = await mount(h(RuleForm, { rule: "water-ferns" }));
-  assert.ok(!notes(n.box).includes("What it means is on the YAML tab."), "a rule/v1 tell has no as");
+  assert.ok(!notes(n.box).includes("What it means is on the YAML tab."), "a tell with no as has no note");
   n.done();
 });
 
