@@ -421,5 +421,5 @@ export interface RuleFormProps {
   /** GET /api/commands's data, when the app has read it; else the form reads it. Save or Delete whose command (rule create, rule edit, rule delete) is CLI only is disabled, with a line to run it in a terminal. */
   commands?: CommandList;
 }
-/** One rule made or changed, in a form with the menu's lists or as YAML, saved as its file's text ({ text }, rule-kit/v1 rule-save) and deleted through serve's gate; editing, a Changed line says what differs from the rule as read. */
+/** One rule made or changed, in a form with the menu's lists or as YAML, saved as its file's text ({ text }, rule-kit/v2 rule-save) and deleted through serve's gate; editing, a Changed line says what differs from the rule as read. */
 export function RuleForm(props: RuleFormProps): ReactElement;

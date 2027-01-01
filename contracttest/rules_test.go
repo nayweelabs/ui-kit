@@ -10,7 +10,7 @@ import (
 )
 
 // The answers RulesPanel's and RuleForm's tests mock (testdata/rules-answers.json) are answers rule-kit gives: RuleList, RuleShow and RuleSaved in rule-kit/v2, carrying rule/v2, the others in rule-kit/v1, and the Questions serve's gate asks before rule test, create, edit and delete question/v2's, each held to its schema;
-// its requests, the bodies RuleForm's tests check a sent body against, are rule-kit/v1's.
+// its requests, the bodies RuleForm's tests check a sent body against, are rule-kit/v2's rule save, as the text they carry is a rule/v2.
 func TestRuleAnswersAreRuleKitAnswers(t *testing.T) {
 	raw, err := os.ReadFile("../testdata/rules-answers.json")
 	if err != nil {
@@ -40,8 +40,8 @@ func TestRuleAnswersAreRuleKitAnswers(t *testing.T) {
 		}
 	}
 	for name, r := range doc.Requests {
-		if !strings.HasPrefix(r.Schema, "rule-kit/v1/") {
-			t.Errorf("request %s: schema %q is no rule-kit/v1 one", name, r.Schema)
+		if r.Schema != "rule-kit/v2/rule-save.schema.json" {
+			t.Errorf("request %s: schema %q is not rule-kit/v2's rule save", name, r.Schema)
 			continue
 		}
 		if err := contracts.Validate(r.Schema, r.Body); err != nil {

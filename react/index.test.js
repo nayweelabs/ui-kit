@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createElement as h } from "react";
+import { createElement as h, act } from "react";
 import { renderToStaticMarkup as render } from "react-dom/server";
+import { JSDOM } from "jsdom";
 import * as kit from "./index.js";
 
 test("pill draws the same classes and tone as the Go partial", () => {
@@ -146,4 +147,24 @@ test("a bar action is a form that posts its button, left of the theme switch, as
   for (const attr of ['method="post"', 'action="/product/room/open/design"', 'target="_blank"', 'rel="noopener"']) assert.ok(form[0].includes(attr), attr);
   assert.match(form[1], /^<button class="ui-btn" data-size="sm" type="submit">Open design<\/button><span class="ui-count" data-tone="accent">3<\/span>$/);
   assert.ok(bar.indexOf("ui-bar-action") < bar.indexOf('aria-label="Switch light or dark theme"'));
+});
+
+test("link tabs move the focus from the focused tab: ArrowRight twice moves it two tabs", async () => {
+  const dom = new JSDOM("<!doctype html><body></body>", { url: "http://localhost/" });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const { createRoot } = await import("react-dom/client");
+  const box = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(box);
+  const items = [{ label: "Rules", href: "#rules", selected: true }, { label: "Runs", href: "#runs" }, { label: "Log", href: "#log" }];
+  await act(async () => root.render(h(kit.Tabs, { label: "Pages", items })));
+  const tabs = [...box.querySelectorAll("[role=tab]")];
+  tabs[0].focus();
+  const key = async (k) => act(async () => document.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key: k, bubbles: true })));
+  await key("ArrowRight");
+  assert.equal(document.activeElement, tabs[1]);
+  await key("ArrowRight");
+  assert.equal(document.activeElement, tabs[2]);
+  assert.equal(box.querySelector("[aria-selected=true]"), tabs[0]);
+  act(() => root.unmount());
+  box.remove();
 });

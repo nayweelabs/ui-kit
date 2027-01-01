@@ -1,5 +1,5 @@
 // Tests RuleForm in a browser-like DOM (jsdom): what it reads from rule-kit's routes, the lists the menu gives, and what it sends through serve's gate to save and delete a rule, for each answer.
-// The answers are testdata/rules-answers.json's, made up, which contracttest holds to the rule-kit schemas (v2 for a rule list, show or saved, v1 for the rest) and the Questions to question/v2's.
+// The answers are testdata/rules-answers.json's, made up, which contracttest holds to the rule-kit schemas (v2 for a rule list, show or saved and for the save request, v1 for the rest) and the Questions to question/v2's.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -28,7 +28,7 @@ async function mount(el) {
   const root = createRoot(box);
   await act(async () => root.render(el));
   await settle();
-  return { box, done: () => { act(() => root.unmount()); box.remove(); } };
+  return { box, again: async (next) => { await act(async () => root.render(next)); await settle(); }, done: () => { act(() => root.unmount()); box.remove(); } };
 }
 const settle = () => act(async () => { for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r, 0)); });
 const click = async (el) => { await act(async () => el.click()); await settle(); };
@@ -192,6 +192,22 @@ test("a new rule starts empty; Create sends POST /api/rules, and after it the fo
   assert.equal(m.box.querySelector(".ui-rules-file").textContent, "rules/tell-at-dusk.json");
   assert.equal(m.box.querySelector("#rule-id").readOnly, true);
   assert.ok(button(m.box, "Delete"));
+  m.done();
+});
+
+test("drawn again with no rule after rule x, the form is a new rule: no id kept, and Create sends POST /api/rules", async () => {
+  const sent = routes({ ...reads, "POST /api/rules": "create question" });
+  const m = await mount(h(RuleForm, { rule: "water-ferns" }));
+  assert.equal(m.box.querySelector("h3").textContent, "water-ferns");
+  await m.again(h(RuleForm, {}));
+  assert.equal(m.box.querySelector("h3").textContent, "New rule");
+  assert.equal(m.box.querySelector(".ui-rules-file"), null);
+  assert.equal(m.box.querySelector("#rule-id").value, "");
+  assert.equal(m.box.querySelector("#rule-id").readOnly, false);
+  assert.equal(button(m.box, "Delete"), undefined);
+  assert.ok(button(m.box, "Create"));
+  await submit(form(m.box));
+  assert.deepEqual(changes(sent).map(([method, url]) => method + " " + url), ["POST /api/rules"]);
   m.done();
 });
 
