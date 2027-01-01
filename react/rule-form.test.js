@@ -602,21 +602,21 @@ test("the Changed line says what an empty or a non-text value was: empty, or as 
   n.done();
 });
 
-// asRule makes water-ferns a rule whose tell says what it means, and has GET /api/rules/water-ferns answer it as "rule v2".
+// asRule makes water-ferns a rule whose tell says what it means, and has GET /api/rules/water-ferns answer it as "rule with as".
 function asRule(as) {
   const rule = structuredClone(shown);
   rule.spec.then[1].notify.as = as;
   const a = structuredClone(answers.rule);
   a.body.data.rule = rule;
   a.body.data.text = stringify(rule);
-  answers["rule v2"] = a;
+  answers["rule with as"] = a;
   return rule;
 }
 const notes = (box) => [...box.querySelectorAll(".ui-rule-form-note")].map((p) => p.textContent);
 
 test("a tell that says what it means notes it is on the YAML tab, and a tell that does not has no such note", async () => {
   asRule("warning");
-  routes({ "GET /api/rule-menu": "menu", "GET /api/rules/water-ferns": "rule v2" });
+  routes({ "GET /api/rule-menu": "menu", "GET /api/rules/water-ferns": "rule with as" });
   const m = await mount(h(RuleForm, { rule: "water-ferns" }));
   assert.ok(notes(m.box).includes("What it means is on the YAML tab."));
   m.done();
@@ -628,7 +628,7 @@ test("a tell that says what it means notes it is on the YAML tab, and a tell tha
 
 test("the form's Save of a rule/v2 keeps its version and what its tell means", async () => {
   const rule = asRule("warning");
-  const sent = routes({ "GET /api/rule-menu": "menu", "GET /api/rules/water-ferns": "rule v2", "PUT /api/rules/water-ferns": (url) => (url.includes("confirm=") ? "edited" : "edit question") });
+  const sent = routes({ "GET /api/rule-menu": "menu", "GET /api/rules/water-ferns": "rule with as", "PUT /api/rules/water-ferns": (url) => (url.includes("confirm=") ? "edited" : "edit question") });
   const m = await mount(h(RuleForm, { rule: "water-ferns" }));
   await type(m.box.querySelector("#rule-act-1-text"), "Bed 3 was watered: check it now");
   await submit(form(m.box));
