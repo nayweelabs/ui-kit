@@ -363,8 +363,8 @@ export function fetchJSON(url: string, init?: { signal?: AbortSignal }): Promise
 export function eventRow(e: Record<string, unknown>): ConsoleEventRow;
 export function logRow(r: Record<string, unknown>): ConsoleLogRow;
 
-/** A rule as contracts rule-kit/v1 rule.schema.json writes it (naywee/rule-kit/rule/v1). */
-export interface RuleAction { run?: { program: string; args?: string[]; env?: Record<string, string> }; event?: { type: string; data?: Record<string, unknown> }; notify?: { to: string; text: string } }
+/** A rule as contracts rule-kit/v2 rule.schema.json writes it (naywee/rule-kit/rule/v2); a notify may say what it means in as, and a rule/v1 file reads as its upgrade. */
+export interface RuleAction { run?: { program: string; args?: string[]; env?: Record<string, string> }; event?: { type: string; data?: Record<string, unknown> }; notify?: { to: string; text: string; as?: string } }
 export interface Rule { apiVersion: string; kind: "Rule"; metadata: { id: string }; spec: { description: string; given: { source: string }; when: { event: string; data?: Record<string, unknown> }; then: RuleAction[] } }
 /** What GET /api/rules answers as data (RuleList): the rules as rows, each with its file, runs and lastFired (null when it never ran), and the summary rule-kit counts. */
 export interface RuleListRow { rule: Rule; file: string; runs: number; lastFired: string | null }
